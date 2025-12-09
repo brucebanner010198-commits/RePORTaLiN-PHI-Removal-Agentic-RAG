@@ -11,17 +11,17 @@ Architecture Philosophy:
     from the directory structure (e.g., `data/Indo-VAP/`) rather than requiring
     manual configuration. This reduces setup friction while maintaining flexibility
     for multi-study deployments.
-    
+
     **Fail-Fast Validation**: The `validate_config()` function checks all critical
     paths at startup and raises descriptive errors immediately if anything is
     missing. This prevents silent failures deep in the pipeline.
-    
+
     **Immutable Constants**: All paths are computed once at import time and should
     be treated as immutable. This ensures consistency across all modules.
 
 Directory Structure:
     The expected project structure is::
-    
+
         RePORTaLiN/
         ├── data/
         │   └── {STUDY_NAME}/              # Auto-detected study (e.g., Indo-VAP)
@@ -52,7 +52,7 @@ Vector Database Integration:
     Supports dual-backend architecture:
     - **ChromaDB** (primary): Pure-Python, easy setup, good for development
     - **Qdrant** (fallback): Production-grade, supports cloud deployment
-    
+
     Auto-selection tries ChromaDB first, then Qdrant if ChromaDB fails.
     Set `PREFERRED_VECTOR_BACKEND` to override auto-selection.
 
@@ -71,7 +71,7 @@ Module Attributes:
     STUDY_NAME (str): Auto-detected current study name (e.g., "Indo-VAP")
     DATASETS_DIR (str): Directory containing Excel/CSV dataset files
     EMBEDDING_MODEL (str): Sentence transformer model for vector embeddings
-    
+
     See `__all__` for complete list of exported symbols.
 
 Example:
@@ -81,14 +81,14 @@ Example:
     'Indo-VAP'
     >>> print(config.DATASETS_DIR)  # doctest: +SKIP
     '/path/to/RePORTaLiN/data/Indo-VAP/datasets'
-    
+
     >>> # Validate configuration before processing
     >>> try:
     ...     config.validate_config()
     ...     print("Configuration valid!")
     ... except FileNotFoundError as e:  # doctest: +SKIP
     ...     print(f"Configuration error: {e}")
-    
+
     >>> # Ensure output directories exist
     >>> config.ensure_directories()  # Creates output/, .logs/, tmp/, etc.
 
@@ -127,13 +127,34 @@ __all__ = [
     'DATASETS_DIR', 'ANNOTATED_PDFS_DIR', 'DATA_DICTIONARY_DIR',
     # Output directories
     'DICTIONARY_EXCEL_FILE', 'DICTIONARY_JSON_OUTPUT_DIR',
-    # Vector database configuration
+    # Vector database configuration (legacy)
     'VECTOR_DB_DIR', 'QDRANT_STORAGE_PATH',
     'CHROMA_DB_PATH', 'PREFERRED_VECTOR_BACKEND',
     'CHUNK_SIZE', 'CHUNK_OVERLAP', 'CHUNK_STRATEGY',
     'EMBEDDING_MODEL', 'EMBEDDING_DIM', 'BATCH_SIZE',
-    'PDF_COLLECTION', 'JSONL_COLLECTION', 'JSONL_COLLECTION_CLEANED', 
+    'PDF_COLLECTION', 'JSONL_COLLECTION', 'JSONL_COLLECTION_CLEANED',
     'JSONL_COLLECTION_ORIGINAL', 'DEFAULT_SEARCH_LIMIT',
+    # FAISS/BM25 Hybrid Search configuration (v2.0)
+    'FAISS_INDEX_DIR', 'FAISS_GLOBAL_INDEX', 'FAISS_SESSION_INDEX_DIR',
+    'FAISS_EMBEDDING_MODEL', 'FAISS_EMBEDDING_DIM', 'FAISS_USE_GPU',
+    'BM25_INDEX_DIR', 'BM25_GLOBAL_INDEX', 'BM25_TOKENIZER',
+    'RERANKER_MODEL', 'RERANKER_TOP_K',
+    'RRF_K', 'DENSE_WEIGHT', 'SPARSE_WEIGHT',
+    'RETRIEVAL_TOP_K', 'FINAL_TOP_K',
+    # Local LLM configuration (v2.0)
+    'MODELS_DIR', 'GGUF_MODEL_PATH', 'GGUF_MODEL_ALTERNATIVES',
+    'LLM_CONTEXT_WINDOW', 'LLM_MAX_TOKENS', 'LLM_GPU_LAYERS', 'LLM_CPU_THREADS',
+    'LLM_TEMPERATURE', 'LLM_TOP_P', 'LLM_TOP_K', 'LLM_REPEAT_PENALTY',
+    'LLM_USE_MMAP', 'LLM_USE_MLOCK', 'LLM_BATCH_SIZE',
+    # LLM Provider configuration (v2.0)
+    'LLM_PROVIDER',
+    'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_BASE_URL', 'OPENAI_ORGANIZATION',
+    'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_BASE_URL',
+    'GOOGLE_API_KEY', 'GOOGLE_MODEL',
+    'OLLAMA_BASE_URL', 'OLLAMA_MODEL',
+    # RAG configuration (v2.0)
+    'RAG_USE_ROUTER', 'RAG_USE_QUERY_TRANSFORM', 'RAG_USE_GRADING',
+    'RAG_MAX_RETRIES', 'RAG_MIN_RETRIEVAL_DOCS', 'RAG_GRADING_STRICTNESS',
     # Configuration constants
     'LOG_LEVEL', 'LOG_NAME', 'DEFAULT_DATASET_NAME',
     # Public functions
@@ -166,15 +187,15 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 
 def detect_study_name() -> str:
     """Detect and return the active study name from the data directory structure.
-    
+
     This function implements automatic study detection by scanning the `data/`
     directory for subdirectories that contain a valid study structure. A valid
     study must have a `datasets/` subdirectory containing Excel/CSV files.
-    
+
     The detection algorithm prioritizes alphabetically-first valid studies and
     falls back to `DEFAULT_DATASET_NAME` if no valid study is found. This
     fail-safe behavior ensures the configuration never fails at import time.
-    
+
     Detection Algorithm:
         1. Check if `DATA_DIR` exists; return default if not
         2. List all subdirectories in `DATA_DIR`
@@ -182,46 +203,46 @@ def detect_study_name() -> str:
         4. Sort candidates alphabetically for deterministic selection
         5. Check each candidate for a `datasets/` subdirectory
         6. Return first valid candidate, or default if none found
-    
+
     Excluded Directories:
         - `.backup`: Backup directories
         - `.DS_Store`: macOS metadata
         - `output`: Pipeline output (not a study)
         - Any directory starting with `.` (hidden directories)
-    
+
     Returns:
         str: The detected study name (e.g., "Indo-VAP"), or DEFAULT_DATASET_NAME
             ("Indo-VAP") if no valid study is found. Never returns None.
-    
+
     Example:
         >>> # Assume data/ contains: data/Indo-VAP/datasets/, data/Study-B/
         >>> import config
         >>> config.detect_study_name()  # doctest: +SKIP
         'Indo-VAP'
-        
+
         >>> # If no valid study exists, falls back to default
         >>> # (Empty data/ directory case)
         >>> config.DEFAULT_DATASET_NAME
         'Indo-VAP'
-    
+
     Notes:
         - This function is called once at module import time
         - Silent fallback on OSError/PermissionError (returns default)
         - No exceptions raised - always returns a valid string
         - Uses sorted() for deterministic ordering across platforms
         - Changes to data/ directory require module reload to take effect
-    
+
     See Also:
         validate_config: Validates that the detected study actually exists
         STUDY_NAME: Module-level constant storing the detected study name
     """
     if not os.path.exists(DATA_DIR):
         return DEFAULT_DATASET_NAME
-    
+
     try:
         # Exclude system/backup directories
         exclude_dirs = {'.backup', '.DS_Store', 'output'}
-        
+
         # Get all potential study directories
         candidates = [
             d for d in os.listdir(DATA_DIR)
@@ -229,19 +250,19 @@ def detect_study_name() -> str:
             and not d.startswith('.')
             and d not in exclude_dirs
         ]
-        
+
         # Find first directory with valid study structure
         for candidate in sorted(candidates):
             study_path = os.path.join(DATA_DIR, candidate)
             datasets_path = os.path.join(study_path, 'datasets')
-            
+
             # Valid study must have datasets/ directory
             if os.path.isdir(datasets_path):
                 return candidate
-        
+
         # No valid study found
         return DEFAULT_DATASET_NAME
-        
+
     except (OSError, PermissionError):
         # Silent fallback on errors during initialization
         return DEFAULT_DATASET_NAME
@@ -298,6 +319,69 @@ DICTIONARY_JSON_OUTPUT_DIR = os.path.join(OUTPUT_DIR, "data_dictionary_mappings"
 VECTOR_DB_DIR = os.path.join(OUTPUT_DIR, "vector_db")
 """Base directory for vector database storage."""
 
+# ============================================================================
+# FAISS/BM25 HYBRID SEARCH CONFIGURATION (v2.0)
+# ============================================================================
+# Added: December 8, 2025
+# Purpose: Phase 1 hybrid search infrastructure for RePORTaLiN v2.0
+
+FAISS_INDEX_DIR = os.path.join(VECTOR_DB_DIR, "faiss")
+"""Directory for FAISS index files."""
+
+FAISS_GLOBAL_INDEX = os.path.join(FAISS_INDEX_DIR, "global_index")
+"""Path to the global FAISS index (pre-computed, read-only)."""
+
+FAISS_SESSION_INDEX_DIR = os.path.join(TMP_DIR, "session_indexes")
+"""Directory for ephemeral session FAISS indexes."""
+
+# BM25 Index Configuration
+BM25_INDEX_DIR = os.path.join(VECTOR_DB_DIR, "bm25")
+"""Directory for BM25 index files."""
+
+BM25_GLOBAL_INDEX = os.path.join(BM25_INDEX_DIR, "global_bm25")
+"""Path to the global BM25 index (pre-computed, read-only)."""
+
+# Hybrid Search Embedding Model
+FAISS_EMBEDDING_MODEL = "BAAI/bge-m3"
+"""Embedding model for FAISS dense retrieval (1024 dimensions)."""
+
+FAISS_EMBEDDING_DIM = 1024
+"""Dimension of bge-m3 embeddings."""
+
+FAISS_USE_GPU = False
+"""Whether to use GPU for FAISS operations (requires faiss-gpu package)."""
+
+# BM25 Tokenizer Configuration
+BM25_TOKENIZER = "medical"
+"""Tokenizer type for BM25: 'medical', 'word_punct', or 'simple'."""
+
+# Cross-Encoder Reranker Configuration
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+"""Cross-Encoder model for re-ranking retrieved documents."""
+
+RERANKER_TOP_K = 5
+"""Number of documents to keep after re-ranking."""
+
+# Reciprocal Rank Fusion Configuration
+RRF_K = 60
+"""RRF constant k (standard value for balanced fusion)."""
+
+DENSE_WEIGHT = 0.5
+"""Weight for dense (FAISS) retrieval in hybrid search."""
+
+SPARSE_WEIGHT = 0.5
+"""Weight for sparse (BM25) retrieval in hybrid search."""
+
+# Retrieval Parameters
+RETRIEVAL_TOP_K = 20
+"""Number of candidates to retrieve before re-ranking."""
+
+FINAL_TOP_K = 5
+"""Number of final results to return after re-ranking."""
+
+# ============================================================================
+# LEGACY VECTOR DATABASE CONFIGURATION (ChromaDB/Qdrant)
+# ============================================================================
 QDRANT_STORAGE_PATH = os.path.join(VECTOR_DB_DIR, "qdrant_storage")
 """Storage path for Qdrant vector database (fallback)."""
 
@@ -351,6 +435,161 @@ DEFAULT_SEARCH_LIMIT = 10
 
 
 # ============================================================================
+# LOCAL LLM CONFIGURATION (llama-cpp-python)
+# ============================================================================
+# Added: December 8, 2025
+# Purpose: Phase 3 local LLM inference for air-gapped HPC environments
+
+MODELS_DIR = os.path.join(BASE_DIR, "models")
+"""Directory containing GGUF model files."""
+
+# GGUF Model Path - Default to Llama 3 8B if available
+GGUF_MODEL_PATH = os.path.join(MODELS_DIR, "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf")
+"""Path to the default GGUF model file for local inference."""
+
+# Alternative model paths (fallbacks)
+GGUF_MODEL_ALTERNATIVES = [
+    os.path.join(MODELS_DIR, "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"),
+    os.path.join(MODELS_DIR, "llama-3-8b-instruct.Q4_K_M.gguf"),
+    os.path.join(MODELS_DIR, "mistral-7b-instruct.Q4_K_M.gguf"),
+]
+"""List of alternative GGUF model paths to try if primary not found."""
+
+# Context Window Configuration
+LLM_CONTEXT_WINDOW = 4096
+"""Maximum context window size in tokens (default: 4096)."""
+
+LLM_MAX_TOKENS = 1024
+"""Maximum tokens to generate per response."""
+
+# GPU Configuration
+LLM_GPU_LAYERS = 0
+"""
+Number of layers to offload to GPU:
+  - 0: CPU only (safest for memory-constrained systems)
+  - -1: All layers on GPU (fastest, requires sufficient VRAM)
+  - N: Specific number of layers (partial offload)
+
+Recommended settings by GPU VRAM:
+  - 8GB VRAM: 20-25 layers for 8B model
+  - 16GB VRAM: All layers (-1) for 8B model
+  - 24GB+ VRAM: All layers (-1) for larger models
+"""
+
+LLM_CPU_THREADS = None
+"""
+Number of CPU threads for inference.
+None = auto-detect (uses all available cores).
+Set explicitly for HPC job scheduler compatibility.
+"""
+
+# Generation Parameters
+LLM_TEMPERATURE = 0.7
+"""Sampling temperature (0.0 = deterministic, 1.0 = creative)."""
+
+LLM_TOP_P = 0.95
+"""Top-p (nucleus) sampling parameter."""
+
+LLM_TOP_K = 40
+"""Top-k sampling parameter."""
+
+LLM_REPEAT_PENALTY = 1.1
+"""Repetition penalty to reduce redundant text."""
+
+# Memory Management
+LLM_USE_MMAP = True
+"""Use memory mapping for model loading (recommended for large models)."""
+
+LLM_USE_MLOCK = False
+"""Lock model in RAM (prevents swapping, requires sufficient memory)."""
+
+LLM_BATCH_SIZE = 512
+"""Batch size for prompt processing (higher = faster, more memory)."""
+
+# Provider Configuration
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "llamacpp")
+"""
+Default LLM provider. Supported providers:
+  - 'openai': OpenAI API (GPT-4, GPT-3.5-turbo) - requires OPENAI_API_KEY
+  - 'anthropic': Anthropic API (Claude 3) - requires ANTHROPIC_API_KEY
+  - 'google': Google AI (Gemini) - requires GOOGLE_API_KEY
+  - 'ollama': Local Ollama server - no API key required
+  - 'llamacpp': Local GGUF model via llama-cpp-python - no API key required
+  - 'custom': OpenAI-compatible custom endpoint
+"""
+
+# ============================================================================
+# OPENAI CONFIGURATION
+# ============================================================================
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+"""OpenAI API key for GPT model access."""
+
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4")
+"""Default OpenAI model (gpt-4, gpt-4-turbo, gpt-3.5-turbo)."""
+
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL")
+"""Custom OpenAI API endpoint (for Azure, proxies, etc.)."""
+
+OPENAI_ORGANIZATION = os.environ.get("OPENAI_ORGANIZATION")
+"""OpenAI organization ID (optional)."""
+
+# ============================================================================
+# ANTHROPIC CONFIGURATION
+# ============================================================================
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
+"""Anthropic API key for Claude model access."""
+
+ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-3-5-sonnet-20241022")
+"""Default Anthropic model (claude-3-opus, claude-3-sonnet, claude-3-haiku)."""
+
+ANTHROPIC_BASE_URL = os.environ.get("ANTHROPIC_BASE_URL")
+"""Custom Anthropic API endpoint (optional)."""
+
+# ============================================================================
+# GOOGLE AI CONFIGURATION
+# ============================================================================
+GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
+"""Google AI API key for Gemini model access."""
+
+GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-1.5-pro")
+"""Default Google AI model (gemini-1.5-pro, gemini-pro)."""
+
+# ============================================================================
+# OLLAMA CONFIGURATION
+# ============================================================================
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+"""Base URL for Ollama server."""
+
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3:8b")
+"""Default Ollama model."""
+
+
+# ============================================================================
+# RAG CONFIGURATION
+# ============================================================================
+# Added: December 8, 2025
+# Purpose: Phase 2 RAG workflow configuration
+
+RAG_USE_ROUTER = True
+"""Enable intent router for query classification."""
+
+RAG_USE_QUERY_TRANSFORM = True
+"""Enable LLM-based query transformation."""
+
+RAG_USE_GRADING = True
+"""Enable hallucination grading with self-correction."""
+
+RAG_MAX_RETRIES = 2
+"""Maximum generation retries on grading failure."""
+
+RAG_MIN_RETRIEVAL_DOCS = 1
+"""Minimum documents required to attempt answer generation."""
+
+RAG_GRADING_STRICTNESS = 0.7
+"""Grading strictness (0.0 = lenient, 1.0 = strict)."""
+
+
+# ============================================================================
 # LOGGING CONFIGURATION
 # ============================================================================
 
@@ -367,11 +606,11 @@ LOG_NAME = "reportalin"
 
 def ensure_directories() -> None:
     """Create all necessary output directories if they don't already exist.
-    
+
     This function ensures the required directory structure exists before any
     pipeline operations begin. It creates directories idempotently (safe to
     call multiple times) and never raises errors if directories already exist.
-    
+
     The function creates the following directories:
         - `output/`: Base directory for all pipeline outputs
         - `.logs/`: Application log files
@@ -379,34 +618,34 @@ def ensure_directories() -> None:
         - `output/data_dictionary_mappings/`: Parsed JSON dictionaries
         - `output/vector_db/`: Vector database storage base
         - `output/vector_db/qdrant_storage/`: Qdrant backend storage
-    
+
     All directories are created with `exist_ok=True`, making this function
     safe to call at any point in the pipeline without side effects.
-    
+
     Returns:
         None: This function has no return value. It performs directory creation
             as a side effect and never raises exceptions.
-    
+
     Example:
         >>> import config
         >>> # Safe to call multiple times - idempotent operation
         >>> config.ensure_directories()
         >>> config.ensure_directories()  # No error, no duplicate creation
-        
+
         >>> # Verify directories were created
         >>> import os
         >>> os.path.exists(config.OUTPUT_DIR)  # doctest: +SKIP
         True
         >>> os.path.exists(config.LOGS_DIR)  # doctest: +SKIP
         True
-    
+
     Notes:
         - Uses `os.makedirs(exist_ok=True)` for idempotent creation
         - Never raises OSError even if directories already exist
         - Creates parent directories automatically (recursive creation)
         - Should be called early in main.py after configuration validation
         - Does NOT create study data directories (those must exist beforehand)
-    
+
     See Also:
         validate_config: Validates that input directories exist
         main.py: Calls this function after validate_config() at startup
@@ -418,6 +657,10 @@ def ensure_directories() -> None:
         DICTIONARY_JSON_OUTPUT_DIR,
         VECTOR_DB_DIR,
         QDRANT_STORAGE_PATH,
+        # FAISS/BM25 directories (v2.0)
+        FAISS_INDEX_DIR,
+        FAISS_SESSION_INDEX_DIR,
+        BM25_INDEX_DIR,
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)
@@ -425,38 +668,38 @@ def ensure_directories() -> None:
 
 def validate_config() -> None:
     """Validate that all required directories and files exist before processing.
-    
+
     This function implements fail-fast validation by checking that the expected
     directory structure and critical files are in place before any pipeline
     operations begin. It raises descriptive FileNotFoundError exceptions with
     helpful messages indicating exactly what's missing and where it should be.
-    
+
     Validation Rules:
         The function checks the following in order:
-        
+
         1. **DATA_DIR** (`data/`): Base directory for all study data
         2. **STUDY_DATA_DIR** (`data/{STUDY_NAME}/`): Detected study directory
         3. **DATASETS_DIR** (`data/{STUDY_NAME}/datasets/`): Excel/CSV files
         4. **ANNOTATED_PDFS_DIR** (`data/{STUDY_NAME}/annotated_pdfs/`): PDF forms
         5. **DATA_DICTIONARY_DIR** (`data/{STUDY_NAME}/data_dictionary/`): Mappings
         6. **DICTIONARY_EXCEL_FILE**: The data dictionary Excel file itself
-    
+
     Each check provides a detailed error message showing:
         - What is missing (path and purpose)
         - Where it should be located (expected structure)
         - How to fix it (create the directory or file)
-    
+
     Returns:
         None: Returns nothing if validation passes. All checks are performed
             via side effects (raising exceptions on failure).
-    
+
     Raises:
         FileNotFoundError: Raised immediately when any required directory or
             file is missing. The error message includes:
             - The missing path (absolute)
             - The expected directory structure
             - Guidance on how to resolve the issue
-    
+
     Example:
         >>> import config
         >>> # Successful validation (requires actual data setup)
@@ -465,21 +708,21 @@ def validate_config() -> None:
         ...     print("Configuration is valid!")
         ... except FileNotFoundError as e:  # doctest: +SKIP
         ...     print(f"Missing: {e}")
-        
+
         >>> # Example error message when data/ is missing:
         >>> # FileNotFoundError: Data directory not found: /path/to/data
-        
+
         >>> # Example error message when datasets/ is missing:
         >>> # FileNotFoundError: Datasets directory not found: /path/to/data/Indo-VAP/datasets
         >>> # Expected structure: data/Indo-VAP/datasets/
-    
+
     Notes:
         - Call this BEFORE `ensure_directories()` to validate inputs first
         - Does NOT create any directories (read-only validation)
         - Checks are ordered from general to specific (data/ → study/ → subdirs)
         - Used in main.py to prevent silent failures during processing
         - Error messages are designed for end-user troubleshooting
-    
+
     See Also:
         ensure_directories: Creates output directories (call after validation)
         main.py: Calls this at startup and handles FileNotFoundError
@@ -487,31 +730,31 @@ def validate_config() -> None:
     """
     if not os.path.exists(DATA_DIR):
         raise FileNotFoundError(f"Data directory not found: {DATA_DIR}")
-    
+
     if not os.path.exists(STUDY_DATA_DIR):
         raise FileNotFoundError(
             f"Study directory not found: {STUDY_DATA_DIR}\n"
             f"Expected structure: data/{STUDY_NAME}/"
         )
-    
+
     if not os.path.exists(DATASETS_DIR):
         raise FileNotFoundError(
             f"Datasets directory not found: {DATASETS_DIR}\n"
             f"Expected structure: data/{STUDY_NAME}/datasets/"
         )
-    
+
     if not os.path.exists(ANNOTATED_PDFS_DIR):
         raise FileNotFoundError(
             f"Annotated PDFs directory not found: {ANNOTATED_PDFS_DIR}\n"
             f"Expected structure: data/{STUDY_NAME}/annotated_pdfs/"
         )
-    
+
     if not os.path.exists(DATA_DICTIONARY_DIR):
         raise FileNotFoundError(
             f"Data dictionary directory not found: {DATA_DICTIONARY_DIR}\n"
             f"Expected structure: data/{STUDY_NAME}/data_dictionary/"
         )
-    
+
     if not os.path.exists(DICTIONARY_EXCEL_FILE):
         raise FileNotFoundError(
             f"Data dictionary file not found: {DICTIONARY_EXCEL_FILE}\n"

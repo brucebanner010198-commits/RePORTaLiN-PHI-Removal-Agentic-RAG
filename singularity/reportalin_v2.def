@@ -1,0 +1,108 @@
+Bootstrap: docker
+From: python:3.11-slim
+
+%labels
+    Author RePORTaLiN Team
+    Version 2.0
+    Description Secure Agentic RAG System for Clinical Research
+
+%help
+    RePORTaLiN v2.0 - Secure Clinical Research Analysis System
+
+    Usage modes:
+      - User Mode (default): Streamlit web interface with session isolation
+      - Debug Mode: Extended logging and interactive shell access
+
+    Environment Variables:
+      REPORTALIN_MODE: "user" (default) or "debug"
+      REPORTALIN_PORT: Web interface port (default: 8501)
+      REPORTALIN_DATA_DIR: Path to data directory
+      REPORTALIN_CONFIG: Path to config.yaml
+
+    Example SLURM submission:
+      sbatch slurm/submit_reportalin.sbatch
+
+%environment
+    export LC_ALL=C.UTF-8
+    export LANG=C.UTF-8
+    export PYTHONUNBUFFERED=1
+    export PYTHONDONTWRITEBYTECODE=1
+    export REPORTALIN_HOME=/app
+    export REPORTALIN_MODE=${REPORTALIN_MODE:-user}
+    export REPORTALIN_PORT=${REPORTALIN_PORT:-8501}
+
+%files
+    # Copy application code
+    . /app
+
+%post
+    # System updates
+    apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        curl \
+        git \
+        libffi-dev \
+        libssl-dev \
+        && rm -rf /var/lib/apt/lists/*
+
+    # Create application directory
+    cd /app
+
+    # Install Python dependencies
+    pip install --no-cache-dir --upgrade pip wheel setuptools
+
+    # Install main requirements
+    if [ -f requirements.txt ]; then
+        pip install --no-cache-dir -r requirements.txt
+    fi
+
+    # Install additional HPC-specific dependencies
+    pip install --no-cache-dir \
+        gunicorn \
+        python-multipart \
+        cryptography \
+        pynacl
+
+    # Create necessary directories
+    mkdir -p /app/cache/global_index
+    mkdir -p /app/output
+    mkdir -p /app/logs
+    mkdir -p /tmp/reportalin_sessions
+
+    # Set permissions
+    chmod -R 755 /app
+    chmod 1777 /tmp/reportalin_sessions
+
+    # Verify installation
+    python -c "import streamlit; import faiss; import langchain; print('Core imports OK')"
+
+%runscript
+    #!/bin/bash
+    exec /app/singularity/entrypoint.sh "$@"
+
+%startscript
+    #!/bin/bash
+    exec /app/singularity/entrypoint.sh "$@"
+
+%test
+    # Basic tests to verify container integrity
+    python --version
+    python -c "import sys; assert sys.version_info >= (3, 10), 'Python 3.10+ required'"
+    python -c "import streamlit; print(f'Streamlit version: {streamlit.__version__}')"
+    python -c "import faiss; print('FAISS OK')"
+    python -c "from cryptography.hazmat.primitives import hashes; print('Cryptography OK')"
+    echo "All container tests passed!"
+
+%apprun user
+    # User mode - standard web interface
+    export REPORTALIN_MODE=user
+    exec /app/singularity/entrypoint.sh
+
+%apprun debug
+    # Debug mode - extended logging
+    export REPORTALIN_MODE=debug
+    exec /app/singularity/entrypoint.sh
+
+%apprun shell
+    # Interactive shell for debugging
+    exec /bin/bash

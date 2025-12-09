@@ -51,12 +51,17 @@ else
 	BROWSER := echo "Please manually open:"
 endif
 
-.PHONY: help install clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test venv check-python version bump-patch bump-minor bump-major show-version lint format status commit
+.PHONY: help install clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test venv check-python version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
 
 help:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo "$(BLUE)    RePORTaLiN Project - Available Commands    $(NC)"
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@echo "$(CYAN)Quick Start:$(NC)"
+	@echo "  make setup-all                - 🚀 DO IT ALL: venv + install + ingest data"
+	@echo "  make fresh-start              - 🧹 Clean everything + setup-all (full reset)"
+	@echo "  make nuke                     - 💣 Remove ALL generated files (venv, output, logs, cache)"
 	@echo ""
 	@echo "$(GREEN)Setup:$(NC)"
 	@echo "  make venv                     - Create virtual environment"
@@ -583,3 +588,124 @@ docs-maintenance:
 # Show advanced Sphinx documentation options (delegates to Sphinx Makefile)
 docs-help:
 	@cd docs/sphinx && $(MAKE) help
+
+# =============================================================================
+# COMPREHENSIVE SETUP TARGETS
+# =============================================================================
+
+# Setup everything from scratch (venv + install + ingest)
+setup-all:
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo "$(BLUE)   🚀 RePORTaLiN Complete Setup                $(NC)"
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@echo "$(CYAN)Step 1/4: Creating virtual environment...$(NC)"
+	@if [ -d "$(VENV_DIR)" ]; then \
+		echo "$(YELLOW)⚠ Virtual environment already exists at $(VENV_DIR)$(NC)"; \
+	else \
+		echo "$(BLUE)Creating virtual environment...$(NC)"; \
+		$(PYTHON) -m venv $(VENV_DIR); \
+		echo "$(GREEN)✓ Virtual environment created$(NC)"; \
+	fi
+	@echo ""
+	@echo "$(CYAN)Step 2/4: Installing dependencies...$(NC)"
+	@$(VENV_PIP) install --upgrade pip
+	@$(VENV_PIP) install -r requirements.txt
+	@echo "$(GREEN)✓ Dependencies installed$(NC)"
+	@echo ""
+	@echo "$(CYAN)Step 3/4: Checking environment...$(NC)"
+	@$(VENV_PYTHON) --version
+	@echo "$(GREEN)✓ Python environment ready$(NC)"
+	@echo ""
+	@echo "$(CYAN)Step 4/4: Ingesting data into vector database...$(NC)"
+	@$(VENV_PYTHON) -m scripts.vector_db.ingest_pdfs || echo "$(YELLOW)⚠ PDF ingestion skipped (may need data files)$(NC)"
+	@$(VENV_PYTHON) -m scripts.vector_db.ingest_records --dataset-type cleaned || echo "$(YELLOW)⚠ Records ingestion skipped (may need data files)$(NC)"
+	@echo ""
+	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
+	@echo "$(GREEN)✓ Setup complete!$(NC)"
+	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@echo "$(YELLOW)To activate the virtual environment:$(NC)"
+	@echo "  source $(VENV_DIR)/bin/activate"
+	@echo ""
+	@echo "$(YELLOW)To run the pipeline:$(NC)"
+	@echo "  make run"
+	@echo ""
+
+# Nuclear option: remove EVERYTHING (venv, output, logs, cache, tmp)
+nuke:
+	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
+	@echo "$(RED)💣 NUCLEAR CLEAN - This will remove EVERYTHING:$(NC)"
+	@echo "$(RED)   - Virtual environment ($(VENV_DIR))$(NC)"
+	@echo "$(RED)   - All output files$(NC)"
+	@echo "$(RED)   - All log files$(NC)"
+	@echo "$(RED)   - All cache files$(NC)"
+	@echo "$(RED)   - All temp files$(NC)"
+	@echo "$(RED)   - Documentation builds$(NC)"
+	@echo "$(RED)   - Vector database$(NC)"
+	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
+	@printf "Are you SURE? Type 'yes' to confirm: "; \
+	read -r response; \
+	if [ "$$response" = "yes" ]; then \
+		echo "$(BLUE)Removing virtual environment...$(NC)"; \
+		rm -rf $(VENV_DIR); \
+		echo "$(GREEN)✓ Virtual environment removed$(NC)"; \
+		echo "$(BLUE)Removing output files...$(NC)"; \
+		rm -rf output/; \
+		echo "$(GREEN)✓ Output files removed$(NC)"; \
+		echo "$(BLUE)Removing log files...$(NC)"; \
+		rm -rf .logs/ logs/; \
+		echo "$(GREEN)✓ Log files removed$(NC)"; \
+		echo "$(BLUE)Removing cache files...$(NC)"; \
+		find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true; \
+		find . -type f -name "*.pyc" -delete 2>/dev/null || true; \
+		find . -type f -name "*.pyo" -delete 2>/dev/null || true; \
+		find . -type f -name ".DS_Store" -delete 2>/dev/null || true; \
+		rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true; \
+		echo "$(GREEN)✓ Cache files removed$(NC)"; \
+		echo "$(BLUE)Removing temp files...$(NC)"; \
+		rm -rf tmp/* tmp/.* 2>/dev/null || true; \
+		echo "$(GREEN)✓ Temp files removed$(NC)"; \
+		echo "$(BLUE)Removing documentation builds...$(NC)"; \
+		rm -rf docs/sphinx/_build/; \
+		echo "$(GREEN)✓ Documentation builds removed$(NC)"; \
+		echo ""; \
+		echo "$(GREEN)═══════════════════════════════════════════════$(NC)"; \
+		echo "$(GREEN)💣 Nuclear clean complete! Workspace is pristine.$(NC)"; \
+		echo "$(GREEN)═══════════════════════════════════════════════$(NC)"; \
+		echo ""; \
+		echo "$(YELLOW)To set up again, run:$(NC)"; \
+		echo "  make setup-all"; \
+	else \
+		echo "$(YELLOW)Cancelled. Nothing was deleted.$(NC)"; \
+	fi
+
+# Fresh start: nuke everything and set up from scratch
+fresh-start:
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo "$(BLUE)   🧹 Fresh Start - Complete Reset + Setup     $(NC)"
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@echo "$(YELLOW)This will:$(NC)"
+	@echo "  1. Remove virtual environment, output, logs, cache"
+	@echo "  2. Create fresh virtual environment"
+	@echo "  3. Install all dependencies"
+	@echo "  4. Ingest data into vector database"
+	@echo ""
+	@printf "Continue? [y/N]: "; \
+	read -r response; \
+	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
+	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
+		echo ""; \
+		echo "$(BLUE)Step 1: Cleaning up...$(NC)"; \
+		rm -rf $(VENV_DIR) output/ .logs/ logs/ tmp/* 2>/dev/null || true; \
+		find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true; \
+		find . -type f -name "*.pyc" -delete 2>/dev/null || true; \
+		find . -type f -name ".DS_Store" -delete 2>/dev/null || true; \
+		rm -rf docs/sphinx/_build/ 2>/dev/null || true; \
+		echo "$(GREEN)✓ Cleanup complete$(NC)"; \
+		echo ""; \
+		$(MAKE) setup-all; \
+	else \
+		echo "$(YELLOW)Cancelled.$(NC)"; \
+	fi

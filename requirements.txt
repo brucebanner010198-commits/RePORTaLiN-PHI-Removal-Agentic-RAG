@@ -2,7 +2,7 @@
 # RePORTaLiN - Python Dependencies
 # ============================================================================
 
-# Version Notes (Updated: January 12, 2025)
+# Version Notes (Updated: December 8, 2025)
 # ============================================================================
 # Phase 0 Dependencies (NEW):
 # ---------------------------
@@ -25,7 +25,7 @@
 # sphinx >=7.0.0: Required for Python 3.13+ support=======================
 # Version: See __version__.py for current project version
 # Python: 3.13+
-# Last Updated: January 12, 2025 (Verified against PyPI)
+# Last Updated: December 8, 2025 (Verified against PyPI)
 #
 # Installation:
 #   pip install -r requirements.txt
@@ -157,6 +157,46 @@ google-generativeai>=0.8.3,<1.0.0
 httpx>=0.27.0,<1.0.0
 
 # ============================================================================
+# Phase 1: Hybrid Search & Agentic RAG Infrastructure (v2.0)
+# ============================================================================
+# Added: December 8, 2025
+# Purpose: FAISS/BM25 hybrid search, LangGraph RAG, local LLM inference, Streamlit UI
+
+# Hybrid Search Infrastructure
+# -----------------------------
+# faiss-cpu: Dense vector search with FAISS (use faiss-gpu for GPU acceleration)
+faiss-cpu>=1.8.0,<2.0.0
+
+# rank_bm25: Sparse keyword retrieval using BM25 algorithm
+rank_bm25>=0.2.2,<1.0.0
+
+# Agentic RAG Orchestration
+# --------------------------
+# langgraph: Cyclical graph execution for self-correcting RAG workflows
+langgraph>=0.2.0,<1.0.0
+
+# langchain-core: Core abstractions for LangGraph integration
+langchain-core>=0.3.0,<1.0.0
+
+# Local LLM Inference
+# --------------------
+# llama-cpp-python: High-performance GGUF model inference for HPC environments
+llama-cpp-python>=0.3.0,<1.0.0
+
+# Streamlit Web Interface
+# ------------------------
+# streamlit: Pure Python web UI framework with session state support
+streamlit>=1.32.0,<2.0.0
+
+# streamlit-authenticator: Local file-based authentication for air-gapped deployments
+streamlit-authenticator>=0.3.0,<1.0.0
+
+# Configuration Management
+# -------------------------
+# pyyaml: YAML configuration file parsing
+pyyaml>=6.0.0,<7.0.0
+
+# ============================================================================
 # Optional Dependencies
 # ============================================================================
 # Uncomment the following if you need additional functionality:
@@ -183,7 +223,7 @@ sphinx-autobuild>=2021.3.14  # Auto-rebuild docs on file changes (watch mode)
 # line-profiler>=4.1.0       # Line-by-line profiling
 
 # ============================================================================
-# Version Notes (Updated: January 12, 2025)
+# Version Notes (Updated: December 8, 2025)
 # ============================================================================
 # pandas <2.4.0: Updated upper bound to allow 2.3.x releases
 # numpy >=1.26.0: Required for Python 3.13 compatibility (stays <2.0 for stability)

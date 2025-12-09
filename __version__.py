@@ -12,19 +12,19 @@ provides automated validation to ensure strict adherence to semantic versioning
 
 Semantic Versioning Philosophy:
     RePORTaLiN follows SemVer 2.0.0 (https://semver.org/):
-    
+
     **MAJOR.MINOR.PATCH** format where:
     - MAJOR: Incompatible API changes (e.g., breaking configuration changes)
     - MINOR: Backward-compatible new features (e.g., new de-identification patterns)
     - PATCH: Backward-compatible bug fixes (e.g., regex pattern corrections)
-    
+
     Examples:
         0.9.1 → 0.9.2  (bug fix)
         0.9.2 → 0.10.0 (new feature, backward-compatible)
         0.10.0 → 1.0.0 (breaking changes, production-ready API)
 
 Auto-Derivation Mechanism:
-    The module automatically derives `__version_info__` tuple from the 
+    The module automatically derives `__version_info__` tuple from the
     `__version__` string to prevent inconsistencies. This ensures there's
     a single source of truth for version information.
 
@@ -36,7 +36,7 @@ Validation:
 Module Attributes:
     __version__ (str): The canonical version string in MAJOR.MINOR.PATCH format.
         This is the single source of truth for all version information.
-    
+
     __version_info__ (tuple[int, int, int]): Auto-derived version tuple for
         programmatic comparison (e.g., `if __version_info__ >= (1, 0, 0)`).
 
@@ -45,7 +45,7 @@ Example:
     >>> from __version__ import __version__
     >>> print(__version__)
     0.9.1
-    
+
     >>> # Access version tuple (for comparisons)
     >>> from __version__ import __version_info__
     >>> __version_info__
@@ -54,7 +54,7 @@ Example:
     True
     >>> __version_info__ < (1, 0, 0)
     True
-    
+
     >>> # Validation happens automatically at import
     >>> # Invalid version would raise ValueError:
     >>> # __version__ = "1.0"  # Missing PATCH - would fail validation
@@ -78,7 +78,7 @@ See Also:
 
 import re
 
-__version__: str = "0.9.3"
+__version__: str = "0.10.0"
 """Canonical version string following semantic versioning (MAJOR.MINOR.PATCH).
 
 This is the single source of truth for RePORTaLiN's version. Update this when

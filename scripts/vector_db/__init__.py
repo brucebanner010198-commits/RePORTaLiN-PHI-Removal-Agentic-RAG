@@ -9,14 +9,14 @@ Package Architecture:
     **Embedding Generation**:
         - embeddings.py: Core embedding model wrapper (SentenceTransformers)
         - adaptive_embeddings.py: Multi-model adaptive embedder with fallback
-    
+
     **Document Chunking**:
         - pdf_chunking.py: PDF document chunking with structure awareness
         - jsonl_chunking_nl.py: JSONL record chunking with field-level control
-    
+
     **Vector Storage**:
         - vector_store.py: Unified interface for ChromaDB/Qdrant backends
-    
+
     **Ingestion Pipelines**:
         - ingest_pdfs.py: PDF form ingestion to vector database
         - ingest_records.py: JSONL patient record ingestion
@@ -26,7 +26,7 @@ Lazy Loading Design:
     dependencies (sentence-transformers, chromadb, qdrant-client) until they
     are actually needed. This significantly improves import time and allows
     the main pipeline to start faster.
-    
+
     Benefits:
         - Faster startup (no heavy ML model loading at import)
         - Memory efficiency (models loaded only when used)
@@ -37,14 +37,14 @@ Public API:
         - EmbeddingModel: SentenceTransformer wrapper
         - AdaptiveEmbedder: Multi-model embedder with automatic fallback
         - ModelType: Enum for model selection (SMALL, MEDIUM, LARGE)
-    
+
     **Chunking**:
         - TextChunker: JSONL/text chunking with semantic awareness
         - PDFChunker: PDF chunking preserving document structure
-    
+
     **Storage**:
         - VectorStore: Unified vector DB interface (ChromaDB + Qdrant)
-    
+
     **Future APIs** (not yet implemented):
         - IngestionPipeline: Unified ingestion interface
         - search_dual_db: Cross-collection search
@@ -55,14 +55,14 @@ Module Attributes:
 Example:
     >>> # Lazy loading - no imports until actually used
     >>> from scripts.vector_db import EmbeddingModel, TextChunker
-    >>> 
+    >>>
     >>> # Create embedder (loads SentenceTransformers at this point)
     >>> embedder = EmbeddingModel(model_name="all-MiniLM-L6-v2")  # doctest: +SKIP
-    >>> 
+    >>>
     >>> # Chunk text
     >>> chunker = TextChunker(chunk_size=512, chunk_overlap=50)  # doctest: +SKIP
     >>> chunks = chunker.chunk_text("Long document text...")  # doctest: +SKIP
-    >>> 
+    >>>
     >>> # Generate embeddings
     >>> embeddings = embedder.embed(chunks)  # doctest: +SKIP
 
@@ -99,6 +99,34 @@ def __getattr__(name):
     elif name == "VectorStore":
         from .vector_store import VectorStore
         return VectorStore
+    # Phase 1: Hybrid Search Infrastructure (v2.0)
+    elif name == "FAISSBackend":
+        from .faiss_backend import FAISSBackend
+        return FAISSBackend
+    elif name == "FAISSConfig":
+        from .faiss_backend import FAISSConfig
+        return FAISSConfig
+    elif name == "BM25Backend":
+        from .bm25_backend import BM25Backend
+        return BM25Backend
+    elif name == "BM25Config":
+        from .bm25_backend import BM25Config
+        return BM25Config
+    elif name == "MedicalTokenizer":
+        from .bm25_backend import MedicalTokenizer
+        return MedicalTokenizer
+    elif name == "HybridRetriever":
+        from .hybrid_retriever import HybridRetriever
+        return HybridRetriever
+    elif name == "HybridConfig":
+        from .hybrid_retriever import HybridConfig
+        return HybridConfig
+    elif name == "CrossEncoderReranker":
+        from .cross_encoder_reranker import CrossEncoderReranker
+        return CrossEncoderReranker
+    elif name == "RerankerConfig":
+        from .cross_encoder_reranker import RerankerConfig
+        return RerankerConfig
     elif name == "IngestionPipeline":
         # Placeholder for future implementation
         raise NotImplementedError("IngestionPipeline not yet implemented")
@@ -109,12 +137,24 @@ def __getattr__(name):
 
 # Expose main components for easy import
 __all__ = [
+    # Legacy embedding/chunking
     "EmbeddingModel",
-    "AdaptiveEmbedder",  # New: Adaptive multi-model embedder
-    "ModelType",  # New: Model type enum for adaptive selection
+    "AdaptiveEmbedder",
+    "ModelType",
     "TextChunker",
     "PDFChunker",
     "VectorStore",
+    # Phase 1: Hybrid Search Infrastructure (v2.0)
+    "FAISSBackend",
+    "FAISSConfig",
+    "BM25Backend",
+    "BM25Config",
+    "MedicalTokenizer",
+    "HybridRetriever",
+    "HybridConfig",
+    "CrossEncoderReranker",
+    "RerankerConfig",
+    # Future placeholders
     "IngestionPipeline",
     "search_dual_db",
 ]

@@ -1,0 +1,246 @@
+# RePORTaLiN v2.0 Configuration
+# YAML-based runtime configuration for HPC deployment
+
+# ============================================================
+# Application Settings
+# ============================================================
+app:
+  name: RePORTaLiN
+  version: "2.0"
+  mode: user  # user | debug
+  log_level: INFO  # DEBUG | INFO | WARNING | ERROR
+
+# ============================================================
+# LLM Provider Configuration
+# ============================================================
+llm:
+  # Default provider (can be overridden by environment variable LLM_PROVIDER)
+  provider: llamacpp  # llamacpp | ollama | openai | anthropic | google
+
+  # LlamaCpp settings (for local GGUF models)
+  llamacpp:
+    model_path: models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf
+    context_window: 8192
+    max_tokens: 2048
+    temperature: 0.7
+    n_gpu_layers: -1  # -1 for all layers on GPU, 0 for CPU only
+    n_threads: 4
+    verbose: false
+
+  # Ollama settings (for local Ollama server)
+  ollama:
+    base_url: http://localhost:11434
+    model: llama3:8b
+    context_window: 8192
+    max_tokens: 2048
+    temperature: 0.7
+
+  # OpenAI settings (requires OPENAI_API_KEY environment variable)
+  openai:
+    model: gpt-4o
+    max_tokens: 4096
+    temperature: 0.7
+
+  # Anthropic settings (requires ANTHROPIC_API_KEY environment variable)
+  anthropic:
+    model: claude-3-5-sonnet-20241022
+    max_tokens: 4096
+    temperature: 0.7
+
+  # Google settings (requires GOOGLE_API_KEY environment variable)
+  google:
+    model: gemini-1.5-pro
+    max_tokens: 4096
+    temperature: 0.7
+
+# ============================================================
+# Embedding Model Configuration
+# ============================================================
+embeddings:
+  provider: sentence-transformers
+  model: all-MiniLM-L6-v2
+  dimension: 384
+  batch_size: 32
+  normalize: true
+
+# ============================================================
+# Search & Retrieval Configuration
+# ============================================================
+search:
+  # Hybrid search settings
+  hybrid:
+    enabled: true
+    dense_weight: 0.7  # Weight for FAISS dense search
+    sparse_weight: 0.3  # Weight for BM25 sparse search
+
+  # FAISS settings
+  faiss:
+    index_type: IVFFlat  # Flat | IVFFlat | IVFPQ | HNSW
+    nlist: 100  # Number of clusters for IVF
+    nprobe: 10  # Number of clusters to search
+    use_gpu: false
+
+  # BM25 settings
+  bm25:
+    k1: 1.5
+    b: 0.75
+
+  # Reranking settings
+  reranker:
+    enabled: true
+    model: cross-encoder/ms-marco-MiniLM-L-6-v2
+    top_k: 10  # Number of results to rerank
+
+  # Retrieval settings
+  retrieval:
+    top_k: 10  # Number of results to return
+    min_score: 0.3  # Minimum similarity score
+
+# ============================================================
+# RAG Pipeline Configuration
+# ============================================================
+rag:
+  # Query transformation
+  query_transformer:
+    enabled: true
+    max_rewrites: 3
+
+  # Grading settings
+  grading:
+    hallucination_threshold: 0.7
+    relevance_threshold: 0.5
+    max_retries: 2
+
+  # Generation settings
+  generation:
+    include_citations: true
+    max_context_length: 4000
+
+# ============================================================
+# Agent Configuration
+# ============================================================
+agents:
+  # Analyst agent settings
+  analyst:
+    max_code_retries: 3
+    code_timeout: 60  # seconds
+
+  # Sandbox settings
+  sandbox:
+    timeout_seconds: 60
+    max_output_size: 1048576  # 1MB
+    max_memory_mb: 512
+    allow_network: false
+
+    # Allowed Python imports
+    allowed_imports:
+      - numpy
+      - pandas
+      - scipy
+      - matplotlib
+      - seaborn
+      - sklearn
+      - statistics
+      - math
+      - datetime
+      - json
+      - csv
+      - re
+      - collections
+      - itertools
+      - functools
+
+# ============================================================
+# Web Interface Configuration
+# ============================================================
+web:
+  port: 8501
+  host: "0.0.0.0"
+  headless: true
+
+  # Session settings
+  session:
+    timeout_minutes: 60
+    max_sessions_per_user: 5
+
+  # Upload settings
+  upload:
+    max_file_size_mb: 100
+    allowed_extensions:
+      - csv
+      - xlsx
+      - xls
+      - json
+      - pdf
+      - txt
+
+# ============================================================
+# Security Configuration
+# ============================================================
+security:
+  # Authentication
+  auth:
+    enabled: true
+    method: local  # local | ldap | oauth
+    session_timeout_minutes: 480
+
+  # Encryption
+  encryption:
+    enabled: true
+    log_encryption: true
+    public_key_path: config/keys/log_public.pem
+
+  # RBAC settings
+  rbac:
+    enabled: true
+    default_role: clinician
+    users_file: config/users.json
+
+  # Audit logging
+  audit:
+    enabled: true
+    log_file: logs/audit.log
+
+# ============================================================
+# Data Paths Configuration
+# ============================================================
+paths:
+  # Data directories
+  data_dir: data/
+  cache_dir: cache/
+  output_dir: output/
+  logs_dir: logs/
+
+  # Index paths
+  faiss_index: cache/global_index/faiss_index.bin
+  bm25_index: cache/global_index/bm25_index.pkl
+
+  # Model paths
+  models_dir: models/
+
+  # Session storage
+  sessions_dir: /tmp/reportalin_sessions
+
+# ============================================================
+# HPC/SLURM Configuration
+# ============================================================
+hpc:
+  # SLURM settings
+  slurm:
+    default_partition: interactive
+    default_time: "08:00:00"
+    default_cpus: 4
+    default_memory: "16G"
+
+  # Singularity settings
+  singularity:
+    image_path: ~/containers/reportalin_v2.sif
+    bind_paths:
+      - /scratch
+      - /home
+
+  # Nuclear clean settings
+  cleanup:
+    enabled: true
+    shred_passes: 3
+    trap_signals: true
