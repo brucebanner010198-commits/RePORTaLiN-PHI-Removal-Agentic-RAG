@@ -75,19 +75,24 @@ RePORTaLiN is a comprehensive data processing system designed for handling sensi
 
 ### Installation
 
-**Prerequisites**: Python 3.13+
+**Prerequisites**:
+- Python 3.11+ (3.13 recommended)
+- [uv](https://docs.astral.sh/uv/) - Fast Python package manager
 
 ```bash
-# 1. Clone and navigate
+# 1. Install uv (if not already installed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Clone and navigate
 git clone https://github.com/solomonsjoseph/RePORTaLiN.git
 cd RePORTaLiN
 
-# 2. Create virtual environment (recommended)
-python3 -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+# 3. Quick start (syncs dependencies + launches app)
+make quickstart
 
-# 3. Install dependencies
-pip install -r requirements.txt
+# Or step-by-step:
+uv sync                    # Install dependencies (creates .venv automatically)
+make app                   # Launch the web application
 ```
 
 ### Basic Usage
@@ -180,8 +185,8 @@ python3 -m scripts.vector_db.ingest_pdfs
 - **Context-aware chunking**: Preserves document structure and relationships
 - **Batch processing**: Efficient parallel processing with progress tracking
 
-**Input:** `data/Indo-VAP/annotated_pdfs/*.pdf`  
-**Collection:** `clinical_forms`  
+**Input:** `data/Indo-VAP/annotated_pdfs/*.pdf`
+**Collection:** `clinical_forms`
 **Metadata:** `form_name`, `page_number`, `section_title`, `chunk_type`
 
 #### JSONL Ingestion (Clinical Records)
@@ -202,8 +207,8 @@ python3 -m scripts.vector_db.ingest_records
 - **Metadata preservation**: Retains record IDs, form names, and field context
 - **Smart filtering**: Skips empty fields and technical metadata
 
-**Input:** `output/Indo-VAP/cleaned/*.jsonl`  
-**Collection:** `clinical_records`  
+**Input:** `output/Indo-VAP/cleaned/*.jsonl`
+**Collection:** `clinical_records`
 **Metadata:** `record_id`, `form_name`, `field_name`, `record_number`
 
 #### Verify Ingestion
@@ -288,10 +293,11 @@ for result in results:
 
 #### Requirements
 
-The vector database requires these additional dependencies (already in `requirements.txt`):
+The vector database requires these additional dependencies (already included in `pyproject.toml`):
 
 ```bash
-pip install qdrant-client sentence-transformers pymupdf
+# Dependencies are automatically installed with:
+uv sync
 ```
 
 #### Troubleshooting
@@ -336,7 +342,7 @@ Processing Indo-vap dataset...
 RePORTaLiN/
 ├── main.py                          # Main pipeline entry point
 ├── config.py                        # Configuration settings
-├── requirements.txt                 # Python dependencies
+├── pyproject.toml                   # Python dependencies (managed by uv)
 ├── scripts/                         # Core processing modules
 │   ├── __init__.py
 │   ├── load_dictionary.py          # Data dictionary processor
@@ -488,7 +494,7 @@ git commit -m "feat: add user authentication"
 
 # Or use VS Code:
 # 1. Stage your changes
-# 2. Type: "feat: add user authentication" 
+# 2. Type: "feat: add user authentication"
 # 3. Click Commit
 # → Version automatically bumps to 0.1.0 ✓
 ```
@@ -591,10 +597,10 @@ python3 -m scripts.deidentify \
 
 ### Common Issues
 
-**Issue**: `ModuleNotFoundError` or package not found errors  
-**Solution**: Install all required packages: `pip install -r requirements.txt` or `make install`
+**Issue**: `ModuleNotFoundError` or package not found errors
+**Solution**: Install all required packages: `uv sync` or `make sync`
 
-**Issue**: Date format warnings during processing  
+**Issue**: Date format warnings during processing
 **Solution**: The system handles date ambiguity intelligently with country-specific format priority:
 
 **Date Interpretation Strategy:**
@@ -614,29 +620,32 @@ python3 -m scripts.deidentify \
 
 Falls back to [DATE-HASH] placeholders only when all format parsing attempts fail.
 
-**Issue**: Permission denied when accessing files  
+**Issue**: Permission denied when accessing files
 **Solution**: Check file permissions and ensure you have read/write access to input/output directories.
 
-**Issue**: Out of memory errors with large datasets  
+**Issue**: Out of memory errors with large datasets
 **Solution**: The pipeline uses efficient streaming for large files. If issues persist, process files in smaller batches or increase available RAM.
 
 ## Requirements
 
 ### System Requirements
-- **Python**: 3.13+
+- **Python**: 3.11+ (3.13 recommended)
+- **Package Manager**: [uv](https://docs.astral.sh/uv/) (required)
 - **OS**: macOS, Linux, or Windows
 - **Memory**: 4GB RAM minimum (8GB+ recommended)
 - **Disk**: 1GB+ free space
 
 ### Key Python Dependencies
-- `pandas` (>=2.0.0, <2.3.0) - Data manipulation
-- `openpyxl` (>=3.1.0, <4.0.0) - Excel handling
-- `numpy` (>=1.24.0, <2.3.0) - Numerical operations
-- `tqdm` (>=4.66.0, <5.0.0) - Progress bars
-- `cryptography` (>=41.0.0, <43.0.0) - Encryption
-- `sphinx` (>=7.0.0, <8.0.0) - Documentation
+- `pandas` (>=2.0.0) - Data manipulation
+- `openpyxl` (>=3.1.0) - Excel handling
+- `numpy` (>=2.0.0) - Numerical operations
+- `tqdm` (>=4.66.0) - Progress bars
+- `cryptography` (>=41.0.0) - Encryption
+- `faiss-cpu` (>=1.8.0) - Vector search
+- `sentence-transformers` (>=3.0.0) - Embeddings
+- `streamlit` (>=1.32.0) - Web interface
 
-See `requirements.txt` for complete list with version constraints.
+See `pyproject.toml` for complete list with version constraints.
 
 > 📖 **Installation and setup details**: See [Installation Guide](docs/sphinx/user_guide/installation.rst)
 
@@ -647,7 +656,7 @@ We welcome contributions! To contribute:
 1. **Fork** the repository
 2. **Create** a feature branch
 3. **Make** your changes
-4. **Test** thoroughly  
+4. **Test** thoroughly
 5. **Update** documentation
 6. **Submit** a pull request
 

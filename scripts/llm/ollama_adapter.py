@@ -150,7 +150,7 @@ class OllamaAdapter(BaseLLMAdapter):
                 import httpx
             except ImportError:
                 raise ImportError(
-                    "httpx package is required. Install with: pip install httpx"
+                    "httpx package is required. Run: uv sync"
                 )
 
             self._client = httpx.AsyncClient(

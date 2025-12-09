@@ -6,8 +6,8 @@ Prerequisites
 
 Before installing RePORTaLiN, ensure you have:
 
-* Python 3.8 or higher
-* pip package manager
+* Python 3.11 or higher (3.13 recommended)
+* `uv <https://docs.astral.sh/uv/>`_ package manager
 * Git (for cloning the repository)
 
 System Requirements
@@ -20,7 +20,14 @@ System Requirements
 Installation Steps
 ------------------
 
-1. Clone the Repository
+1. Install uv (if not already installed)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+
+2. Clone the Repository
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
@@ -28,20 +35,19 @@ Installation Steps
    git clone https://github.com/your-org/RePORTaLiN.git
    cd RePORTaLiN
 
-2. Create a Virtual Environment
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3. Quick Start (Recommended)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\\Scripts\\activate
+   make quickstart    # Syncs dependencies and launches the app
 
-3. Install Dependencies
-~~~~~~~~~~~~~~~~~~~~~~~
+Or step-by-step:
 
 .. code-block:: bash
 
-   pip install -r requirements.txt
+   uv sync            # Install all dependencies (creates .venv automatically)
+   make app           # Launch the web application
 
 Required Dependencies
 ~~~~~~~~~~~~~~~~~~~~~
@@ -50,10 +56,10 @@ The main dependencies include:
 
 * **pandas**: Data manipulation and analysis
 * **openpyxl**: Excel file reading/writing
-* **chromadb**: Vector database for semantic search
+* **faiss-cpu**: Vector database for semantic search
 * **sentence-transformers**: Text embeddings
-* **PyPDF2/pypdf**: PDF processing
-* **python-dotenv**: Environment variable management
+* **pypdf/pdfplumber**: PDF processing
+* **streamlit**: Web interface
 
 Optional Dependencies
 ~~~~~~~~~~~~~~~~~~~~~
@@ -62,21 +68,21 @@ For development:
 
 .. code-block:: bash
 
-   pip install -r requirements-dev.txt
+   uv sync --group dev
 
 This includes:
 
 * pytest: Testing framework
 * sphinx: Documentation generation
 * black: Code formatting
-* flake8: Linting
+* ruff: Fast Python linter
 
 4. Verify Installation
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
-   python -c "import scripts; print('Installation successful!')"
+   uv run python -c "import scripts; print('Installation successful!')"
 
 Configuration
 -------------

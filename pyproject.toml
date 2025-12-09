@@ -1,19 +1,18 @@
 # ============================================================================
-# RePORTaLiN - Project Configuration (uv/pip compatible)
+# RePORTaLiN - Project Configuration (uv)
 # ============================================================================
-# Package manager: uv (recommended) or pip
+# Package manager: uv (required)
 # Python: 3.11+ (3.13 recommended)
-# Last Updated: December 8, 2025
+# Last Updated: December 9, 2025
 #
-# Installation with uv:
+# Installation:
 #   uv sync                    # Install all dependencies
 #   uv sync --group dev        # Include development dependencies
 #   uv sync --group docs       # Include documentation dependencies
 #   uv sync --all-groups       # Install everything
 #
-# Installation with pip:
-#   pip install -e .           # Install package in editable mode
-#   pip install -e ".[dev]"    # Include development dependencies
+# Quick start:
+#   make quickstart            # Sync deps + launch app
 # ============================================================================
 
 [project]
@@ -169,7 +168,7 @@ profiling = [
 ]
 
 # GPU acceleration (install manually based on CUDA version)
-# Use: pip install faiss-gpu or CMAKE_ARGS="-DGGML_CUDA=on" pip install llama-cpp-python
+# Use: uv add faiss-gpu or CMAKE_ARGS="-DGGML_CUDA=on" uv add llama-cpp-python
 gpu = [
     # faiss-gpu is not on PyPI, must be installed via conda or built from source
     # llama-cpp-python with CUDA requires CMAKE_ARGS build

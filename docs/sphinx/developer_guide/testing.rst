@@ -89,18 +89,18 @@ Examples:
 .. code-block:: python
 
    # tests/unit/test_extract_data.py
-   
+
    def test_extract_from_pdf_success():
        """Test successful PDF extraction."""
        pass
-   
+
    def test_extract_from_pdf_missing_file():
        """Test extraction with missing file."""
        pass
-   
+
    class TestPDFExtractor:
        """Tests for PDFExtractor class."""
-       
+
        def test_init(self):
            """Test PDFExtractor initialization."""
            pass
@@ -114,34 +114,34 @@ Unit Test Example
 .. code-block:: python
 
    # tests/unit/test_extract_data.py
-   
+
    import pytest
    from unittest.mock import Mock, patch
    from scripts.extract_data import extract_field_from_text
-   
-   
+
+
    def test_extract_field_from_text_success():
        """Test successful field extraction from text."""
        text = "Patient ID: 12345"
        field_name = "patient_id"
        pattern = r"Patient ID: (\\d+)"
-       
+
        result = extract_field_from_text(text, field_name, pattern)
-       
+
        assert result == "12345"
-   
-   
+
+
    def test_extract_field_from_text_no_match():
        """Test field extraction when pattern doesn't match."""
        text = "No ID here"
        field_name = "patient_id"
        pattern = r"Patient ID: (\\d+)"
-       
+
        result = extract_field_from_text(text, field_name, pattern)
-       
+
        assert result is None
-   
-   
+
+
    @pytest.mark.parametrize("text,expected", [
        ("Patient ID: 123", "123"),
        ("Patient ID: 456", "456"),
@@ -160,13 +160,13 @@ Integration Test Example
 .. code-block:: python
 
    # tests/integration/test_pipeline_integration.py
-   
+
    import pytest
    import pandas as pd
    from scripts.load_dictionary import load_data_dictionary
    from scripts.extract_data import extract_from_excel
-   
-   
+
+
    @pytest.fixture
    def sample_dictionary(tmp_path):
        """Create a sample data dictionary."""
@@ -178,8 +178,8 @@ Integration Test Example
        })
        df.to_excel(dict_path, index=False)
        return dict_path
-   
-   
+
+
    @pytest.fixture
    def sample_data(tmp_path):
        """Create sample data file."""
@@ -190,18 +190,18 @@ Integration Test Example
        })
        df.to_excel(data_path, index=False)
        return data_path
-   
-   
+
+
    def test_dictionary_and_extraction_integration(
        sample_dictionary, sample_data
    ):
        """Test integration between dictionary loading and extraction."""
        # Load dictionary
        dictionary = load_data_dictionary(sample_dictionary)
-       
+
        # Extract data
        extracted = extract_from_excel(sample_data, dictionary)
-       
+
        # Verify integration
        assert len(extracted) == 2
        assert "patient_id" in extracted.columns
@@ -213,25 +213,25 @@ End-to-End Test Example
 .. code-block:: python
 
    # tests/e2e/test_full_pipeline.py
-   
+
    import pytest
    import os
    from pathlib import Path
-   
-   
+
+
    @pytest.mark.e2e
    def test_full_pipeline_execution(tmp_path):
        """Test complete pipeline execution."""
        # Setup test data
        setup_test_environment(tmp_path)
-       
+
        # Run pipeline
        result = run_full_pipeline(
            dict_path=tmp_path / "dictionary",
            input_path=tmp_path / "input",
            output_path=tmp_path / "output",
        )
-       
+
        # Verify results
        assert result.success is True
        assert (tmp_path / "output" / "extracted_data.xlsx").exists()
@@ -248,11 +248,11 @@ Fixtures provide reusable test data and setup:
 .. code-block:: python
 
    # tests/conftest.py
-   
+
    import pytest
    import pandas as pd
-   
-   
+
+
    @pytest.fixture
    def sample_dataframe():
        """Provide a sample DataFrame for testing."""
@@ -261,8 +261,8 @@ Fixtures provide reusable test data and setup:
            "name": ["Alice", "Bob", "Charlie"],
            "age": [25, 30, 35],
        })
-   
-   
+
+
    @pytest.fixture
    def temp_directory(tmp_path):
        """Provide a temporary directory."""
@@ -278,17 +278,17 @@ Use mocks to isolate tests from external services:
 .. code-block:: python
 
    from unittest.mock import Mock, patch, MagicMock
-   
-   
+
+
    @patch('scripts.extract_data.call_llm_api')
    def test_extract_with_llm_mock(mock_llm):
        """Test extraction with mocked LLM."""
        # Configure mock
        mock_llm.return_value = {"patient_id": "12345"}
-       
+
        # Run test
        result = extract_from_pdf("sample.pdf")
-       
+
        # Verify
        assert result["patient_id"] == "12345"
        mock_llm.assert_called_once()
@@ -305,7 +305,7 @@ Run tests with coverage:
 
    # Run with coverage
    pytest --cov=scripts --cov-report=html
-   
+
    # View report
    open htmlcov/index.html
 
@@ -326,34 +326,32 @@ GitHub Actions Workflow
 .. code-block:: yaml
 
    # .github/workflows/tests.yml
-   
+
    name: Tests
-   
+
    on: [push, pull_request]
-   
+
    jobs:
      test:
        runs-on: ubuntu-latest
-       
+
        steps:
-       - uses: actions/checkout@v2
-       
+       - uses: actions/checkout@v4
+
+       - name: Install uv
+         uses: astral-sh/setup-uv@v4
+
        - name: Set up Python
-         uses: actions/setup-python@v2
-         with:
-           python-version: '3.8'
-       
+         run: uv python install 3.13
+
        - name: Install dependencies
-         run: |
-           pip install -r requirements.txt
-           pip install -r requirements-dev.txt
-       
+         run: uv sync --all-groups
+
        - name: Run tests
-         run: |
-           pytest --cov=scripts --cov-report=xml
-       
+         run: uv run pytest --cov=scripts --cov-report=xml
+
        - name: Upload coverage
-         uses: codecov/codecov-action@v2
+         uses: codecov/codecov-action@v4
 
 Pre-commit Hooks
 ~~~~~~~~~~~~~~~~
@@ -363,18 +361,18 @@ Set up pre-commit hooks:
 .. code-block:: bash
 
    # .pre-commit-config.yaml
-   
+
    repos:
      - repo: https://github.com/psf/black
        rev: 22.10.0
        hooks:
          - id: black
-     
+
      - repo: https://github.com/pycqa/flake8
        rev: 5.0.4
        hooks:
          - id: flake8
-     
+
      - repo: local
        hooks:
          - id: pytest
@@ -400,21 +398,21 @@ Test Independence
    def test_create_user():
        user = create_user("alice")
        assert user.name == "alice"
-   
+
    def test_get_user():
        user = get_user("alice")  # Assumes previous test ran
        assert user is not None
-   
+
    # Good: Tests are independent
    @pytest.fixture
    def created_user():
        user = create_user("alice")
        yield user
        delete_user("alice")
-   
+
    def test_create_user(created_user):
        assert created_user.name == "alice"
-   
+
    def test_get_user(created_user):
        user = get_user("alice")
        assert user is not None
@@ -429,14 +427,14 @@ Test names should describe what they test:
    # Bad: Unclear what's being tested
    def test_1():
        pass
-   
+
    def test_extract():
        pass
-   
+
    # Good: Clear description
    def test_extract_patient_id_from_valid_pdf():
        pass
-   
+
    def test_extract_returns_none_when_field_missing():
        pass
 
@@ -451,10 +449,10 @@ Structure tests clearly:
        # Arrange
        input_data = pd.DataFrame({"col": [1, 2, 3]})
        expected_output = pd.DataFrame({"col": [2, 4, 6]})
-       
+
        # Act
        result = process_data(input_data)
-       
+
        # Assert
        pd.testing.assert_frame_equal(result, expected_output)
 
@@ -485,16 +483,16 @@ Loading Fixtures
 
    import pytest
    from pathlib import Path
-   
+
    FIXTURES_DIR = Path(__file__).parent / "fixtures"
-   
-   
+
+
    @pytest.fixture
    def sample_pdf():
        """Load sample PDF fixture."""
        return FIXTURES_DIR / "pdfs" / "sample_form.pdf"
-   
-   
+
+
    def test_extract_from_sample_pdf(sample_pdf):
        """Test extraction with sample PDF."""
        result = extract_from_pdf(sample_pdf)
@@ -510,16 +508,16 @@ Basic Test Execution
 
    # Run all tests
    pytest
-   
+
    # Run with verbose output
    pytest -v
-   
+
    # Run specific test file
    pytest tests/unit/test_extract_data.py
-   
+
    # Run specific test
    pytest tests/unit/test_extract_data.py::test_extract_from_pdf_success
-   
+
    # Run tests matching pattern
    pytest -k "extract"
 
@@ -531,17 +529,17 @@ Use markers to categorize tests:
 .. code-block:: python
 
    import pytest
-   
+
    @pytest.mark.slow
    def test_large_dataset_processing():
        """Slow test processing large dataset."""
        pass
-   
+
    @pytest.mark.integration
    def test_database_integration():
        """Integration test with database."""
        pass
-   
+
    @pytest.mark.e2e
    def test_full_pipeline():
        """End-to-end pipeline test."""
@@ -553,10 +551,10 @@ Run tests by marker:
 
    # Run only fast tests (skip slow ones)
    pytest -m "not slow"
-   
+
    # Run only integration tests
    pytest -m integration
-   
+
    # Run e2e tests
    pytest -m e2e
 
@@ -567,13 +565,13 @@ Debugging Failed Tests
 
    # Stop on first failure
    pytest -x
-   
+
    # Enter debugger on failure
    pytest --pdb
-   
+
    # Show local variables on failure
    pytest -l
-   
+
    # Increase verbosity
    pytest -vv
 

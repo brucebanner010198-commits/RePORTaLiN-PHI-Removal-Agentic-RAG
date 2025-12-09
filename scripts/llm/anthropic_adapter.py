@@ -151,7 +151,7 @@ class AnthropicAdapter(BaseLLMAdapter):
                 from anthropic import AsyncAnthropic
             except ImportError:
                 raise ImportError(
-                    "anthropic package is required. Install with: pip install anthropic"
+                    "anthropic package is required. Run: uv sync"
                 )
 
             client_kwargs = {

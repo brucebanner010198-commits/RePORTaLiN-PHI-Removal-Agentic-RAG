@@ -279,7 +279,7 @@ class BM25Backend:
         """
         if not BM25_AVAILABLE:
             raise ImportError(
-                "rank_bm25 is not installed. Install with: pip install rank_bm25"
+                "rank_bm25 is not installed. Run: uv sync"
             )
 
         # If tokenizer is explicitly provided, update config

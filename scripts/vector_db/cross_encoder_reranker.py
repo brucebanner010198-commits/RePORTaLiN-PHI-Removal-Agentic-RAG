@@ -176,7 +176,7 @@ class CrossEncoderReranker:
         if not CROSSENCODER_AVAILABLE:
             raise ImportError(
                 "sentence-transformers is required for CrossEncoderReranker. "
-                "Install with: pip install sentence-transformers"
+                "Run: uv sync"
             )
 
         # Resolve model name shortcuts

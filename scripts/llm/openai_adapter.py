@@ -150,7 +150,7 @@ class OpenAIAdapter(BaseLLMAdapter):
                 from openai import OpenAI
             except ImportError:
                 raise ImportError(
-                    "openai package is required. Install with: pip install openai"
+                    "openai package is required. Run: uv sync"
                 )
 
             client_kwargs = {
@@ -175,7 +175,7 @@ class OpenAIAdapter(BaseLLMAdapter):
                 from openai import AsyncOpenAI
             except ImportError:
                 raise ImportError(
-                    "openai package is required. Install with: pip install openai"
+                    "openai package is required. Run: uv sync"
                 )
 
             client_kwargs = {

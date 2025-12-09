@@ -24,26 +24,24 @@ Setting Up Your Development Environment
 
       git remote add upstream https://github.com/original-org/RePORTaLiN.git
 
-4. **Create a virtual environment:**
+4. **Install uv (if not already installed):**
 
    .. code-block:: bash
 
-      python -m venv venv
-      source venv/bin/activate  # On Windows: venv\\Scripts\\activate
+      curl -LsSf https://astral.sh/uv/install.sh | sh
 
 5. **Install development dependencies:**
 
    .. code-block:: bash
 
-      pip install -r requirements.txt
-      pip install -r requirements-dev.txt
+      uv sync --all-groups    # Installs all dependencies including dev and docs
 
 6. **Verify installation:**
 
    .. code-block:: bash
 
-      python -c "import scripts; print('Setup successful!')"
-      pytest --version
+      uv run python -c "import scripts; print('Setup successful!')"
+      uv run pytest --version
 
 Development Workflow
 --------------------
@@ -65,7 +63,7 @@ Creating a Feature Branch
       git checkout -b feature/your-feature-name
 
    Use prefixes:
-   
+
    * ``feature/`` - New features
    * ``bugfix/`` - Bug fixes
    * ``docs/`` - Documentation changes
@@ -93,10 +91,10 @@ Making Changes
 
       # Format code
       black scripts/
-      
+
       # Check linting
       flake8 scripts/
-      
+
       # Type checking
       mypy scripts/
 
@@ -120,14 +118,14 @@ Committing Changes
    .. code-block:: bash
 
       git commit -m "Add feature: brief description
-      
+
       - Detailed change 1
       - Detailed change 2
-      
+
       Closes #123"
 
    Follow commit message conventions:
-   
+
    * First line: Brief summary (<50 chars)
    * Blank line
    * Detailed description
@@ -145,7 +143,7 @@ Submitting a Pull Request
 1. **Go to GitHub** and create a pull request from your fork to the main repository
 
 2. **Fill out the PR template:**
-   
+
    * Description of changes
    * Related issues
    * Testing performed
@@ -175,35 +173,35 @@ Example:
 .. code-block:: python
 
    """Module docstring.
-   
+
    This module does XYZ.
    """
-   
+
    from typing import Dict, List, Optional
-   
+
    import pandas as pd
-   
+
    from scripts.utils import helper_function
-   
-   
+
+
    def process_data(
        data: pd.DataFrame,
        config: Dict[str, str],
        validate: bool = True,
    ) -> pd.DataFrame:
        """Process the input data.
-       
+
        Args:
            data: Input DataFrame to process.
            config: Configuration dictionary.
            validate: Whether to validate results.
-       
+
        Returns:
            Processed DataFrame.
-       
+
        Raises:
            ValueError: If data is empty.
-       
+
        Example:
            >>> df = pd.DataFrame({"col1": [1, 2, 3]})
            >>> result = process_data(df, {"key": "value"})
@@ -212,13 +210,13 @@ Example:
        """
        if data.empty:
            raise ValueError("Data cannot be empty")
-       
+
        # Processing logic
        result = data.copy()
-       
+
        if validate:
            _validate_result(result)
-       
+
        return result
 
 Documentation Standards
@@ -230,26 +228,26 @@ Documentation Standards
 
    def function_name(param1: str, param2: int = 10) -> bool:
        """One-line summary.
-       
+
        Detailed description of what the function does.
        Can span multiple lines.
-       
+
        Args:
            param1: Description of param1.
            param2: Description of param2. Defaults to 10.
-       
+
        Returns:
            Description of return value.
-       
+
        Raises:
            ValueError: When param1 is empty.
            TypeError: When param2 is not an integer.
-       
+
        Example:
            >>> result = function_name("test", 20)
            >>> print(result)
            True
-       
+
        Note:
            Additional notes about usage, edge cases, etc.
        """
@@ -262,7 +260,7 @@ Use type hints for all function signatures:
 .. code-block:: python
 
    from typing import Dict, List, Optional, Union
-   
+
    def process_records(
        records: List[Dict[str, str]],
        max_count: Optional[int] = None,
@@ -286,26 +284,26 @@ Example Test:
 .. code-block:: python
 
    # tests/test_extract_data.py
-   
+
    import pytest
    from scripts.extract_data import extract_from_pdf
-   
-   
+
+
    def test_extract_from_pdf_success():
        """Test successful PDF extraction."""
        result = extract_from_pdf("tests/fixtures/sample.pdf")
-       
+
        assert result is not None
        assert "patient_id" in result
        assert len(result) > 0
-   
-   
+
+
    def test_extract_from_pdf_invalid_file():
        """Test extraction with invalid file."""
        with pytest.raises(FileNotFoundError):
            extract_from_pdf("nonexistent.pdf")
-   
-   
+
+
    @pytest.mark.parametrize("pdf_path,expected_fields", [
        ("tests/fixtures/form1.pdf", ["name", "age"]),
        ("tests/fixtures/form2.pdf", ["id", "date"]),
@@ -313,7 +311,7 @@ Example Test:
    def test_extract_from_pdf_parametrized(pdf_path, expected_fields):
        """Test extraction with multiple inputs."""
        result = extract_from_pdf(pdf_path)
-       
+
        for field in expected_fields:
            assert field in result
 
@@ -324,16 +322,16 @@ Running Tests
 
    # Run all tests
    pytest
-   
+
    # Run with coverage
    pytest --cov=scripts --cov-report=html
-   
+
    # Run specific test file
    pytest tests/test_extract_data.py
-   
+
    # Run specific test
    pytest tests/test_extract_data.py::test_extract_from_pdf_success
-   
+
    # Run with verbose output
    pytest -v
 
@@ -358,7 +356,7 @@ Building Documentation Locally
    # Build HTML docs
    cd docs/sphinx
    make html
-   
+
    # View docs
    open _build/html/index.html  # macOS
    # Or: xdg-open _build/html/index.html  # Linux

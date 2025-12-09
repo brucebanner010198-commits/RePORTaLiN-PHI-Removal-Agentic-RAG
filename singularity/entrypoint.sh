@@ -189,9 +189,9 @@ start_user_mode() {
 
     print_ssh_tunnel_instructions
 
-    # Start Streamlit
+    # Start Streamlit with uv
     cd "$REPORTALIN_HOME"
-    streamlit run app/main.py &
+    uv run streamlit run app/main.py &
     echo $! > "$PID_FILE"
 
     log_info "Streamlit started with PID $(cat $PID_FILE)"
@@ -223,9 +223,9 @@ start_debug_mode() {
     log_info "Log directory: $LOG_DIR"
     echo ""
 
-    # Start Streamlit with debug output
+    # Start Streamlit with uv and debug output
     cd "$REPORTALIN_HOME"
-    streamlit run app/main.py --logger.level=debug 2>&1 | tee "$LOG_DIR/debug_$(date +%Y%m%d_%H%M%S).log" &
+    uv run streamlit run app/main.py --logger.level=debug 2>&1 | tee "$LOG_DIR/debug_$(date +%Y%m%d_%H%M%S).log" &
     echo $! > "$PID_FILE"
 
     log_info "Streamlit started with PID $(cat $PID_FILE)"

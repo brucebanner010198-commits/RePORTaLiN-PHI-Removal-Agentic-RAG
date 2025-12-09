@@ -207,8 +207,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
             from llama_cpp import Llama
         except ImportError:
             raise ImportError(
-                "llama-cpp-python is required. Install with: "
-                "pip install llama-cpp-python"
+                "llama-cpp-python is required. Run: uv sync"
             )
 
         logger.info(f"Loading GGUF model: {self.config.model_path}")

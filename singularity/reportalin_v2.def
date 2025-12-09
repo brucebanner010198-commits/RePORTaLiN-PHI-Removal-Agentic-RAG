@@ -30,6 +30,7 @@ From: python:3.11-slim
     export REPORTALIN_HOME=/app
     export REPORTALIN_MODE=${REPORTALIN_MODE:-user}
     export REPORTALIN_PORT=${REPORTALIN_PORT:-8501}
+    export PATH="/root/.local/bin:$PATH"
 
 %files
     # Copy application code
@@ -45,22 +46,20 @@ From: python:3.11-slim
         libssl-dev \
         && rm -rf /var/lib/apt/lists/*
 
+    # Install uv package manager
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    export PATH="/root/.local/bin:$PATH"
+
     # Create application directory
     cd /app
 
-    # Install Python dependencies
-    pip install --no-cache-dir --upgrade pip wheel setuptools
-
-    # Install main requirements
-    if [ -f requirements.txt ]; then
-        pip install --no-cache-dir -r requirements.txt
-    fi
+    # Install Python dependencies with uv
+    uv sync
 
     # Install additional HPC-specific dependencies
-    pip install --no-cache-dir \
+    uv pip install --no-cache-dir \
         gunicorn \
         python-multipart \
-        cryptography \
         pynacl
 
     # Create necessary directories
@@ -74,7 +73,7 @@ From: python:3.11-slim
     chmod 1777 /tmp/reportalin_sessions
 
     # Verify installation
-    python -c "import streamlit; import faiss; import langchain; print('Core imports OK')"
+    uv run python -c "import streamlit; import faiss; import langchain; print('Core imports OK')"
 
 %runscript
     #!/bin/bash
@@ -86,11 +85,11 @@ From: python:3.11-slim
 
 %test
     # Basic tests to verify container integrity
-    python --version
-    python -c "import sys; assert sys.version_info >= (3, 10), 'Python 3.10+ required'"
-    python -c "import streamlit; print(f'Streamlit version: {streamlit.__version__}')"
-    python -c "import faiss; print('FAISS OK')"
-    python -c "from cryptography.hazmat.primitives import hashes; print('Cryptography OK')"
+    uv run python --version
+    uv run python -c "import sys; assert sys.version_info >= (3, 10), 'Python 3.10+ required'"
+    uv run python -c "import streamlit; print(f'Streamlit version: {streamlit.__version__}')"
+    uv run python -c "import faiss; print('FAISS OK')"
+    uv run python -c "from cryptography.hazmat.primitives import hashes; print('Cryptography OK')"
     echo "All container tests passed!"
 
 %apprun user

@@ -2,13 +2,25 @@
 # =================================
 # Enhanced for cross-platform compatibility and production use
 #
+# Usage:
+#   make              - Show help
+#   make quickstart   - 🚀 ONE-TIME SETUP: sync deps + run app (recommended)
+#   make app          - Run Streamlit web application
+#   make setup-all    - Full setup with data ingestion
+#
+# Package Manager: uv (required)
+# Python: 3.11+ (3.13 recommended)
+#
 # Features:
-# - Auto-detection of Python (python3/python)
-# - Virtual environment support and auto-detection
+# - uv for fast, reproducible dependency management
 # - Cross-platform browser detection
 # - Colored output for better readability
 # - Comprehensive cleaning and testing commands
 # - Documentation building and serving
+
+# =============================================================================
+# VARIABLES
+# =============================================================================
 
 # Color output for better readability
 RED := \033[0;31m
@@ -19,25 +31,18 @@ CYAN := \033[0;36m
 ORANGE := \033[38;5;208m
 NC := \033[0m # No Color
 
-# Detect Python command (python3 preferred, fallback to python)
-PYTHON := $(shell command -v python3 2>/dev/null || command -v python 2>/dev/null)
-
-# Virtual environment settings
-VENV_DIR := .venv
-VENV_PYTHON := $(VENV_DIR)/bin/python
-VENV_PIP := $(VENV_DIR)/bin/pip
-
-# Check if virtual environment exists
-VENV_EXISTS := $(shell test -d $(VENV_DIR) && echo 1 || echo 0)
-
-# Use venv python if it exists, otherwise use system python
-ifeq ($(VENV_EXISTS),1)
-	PYTHON_CMD := $(VENV_PYTHON)
-	PIP_CMD := $(VENV_PIP)
-else
-	PYTHON_CMD := $(PYTHON)
-	PIP_CMD := $(PYTHON) -m pip
+# Require uv package manager
+UV := $(shell command -v uv 2>/dev/null)
+ifndef UV
+$(error uv is required but not found. Install: curl -LsSf https://astral.sh/uv/install.sh | sh)
 endif
+
+# Python commands via uv
+PYTHON_CMD := uv run python
+RUN_PREFIX := uv run
+
+# Virtual environment directory (managed by uv)
+VENV_DIR := .venv
 
 # Detect OS for platform-specific commands
 UNAME_S := $(shell uname -s)
@@ -51,113 +56,148 @@ else
 	BROWSER := echo "Please manually open:"
 endif
 
-.PHONY: help install clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test venv check-python version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
+# Streamlit settings
+STREAMLIT_PORT ?= 8501
+
+# =============================================================================
+# PHONY TARGETS DECLARATION
+# =============================================================================
+
+.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
+
+# =============================================================================
+# DEFAULT GOAL
+# =============================================================================
+
+.DEFAULT_GOAL := help
+
+# =============================================================================
+# HELP
+# =============================================================================
 
 help:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo "$(BLUE)    RePORTaLiN Project - Available Commands    $(NC)"
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo ""
-	@echo "$(CYAN)Quick Start:$(NC)"
-	@echo "  make setup-all                - 🚀 DO IT ALL: venv + install + ingest data"
-	@echo "  make fresh-start              - 🧹 Clean everything + setup-all (full reset)"
-	@echo "  make nuke                     - 💣 Remove ALL generated files (venv, output, logs, cache)"
+	@echo "$(CYAN)🚀 Quick Start (ONE-TIME SETUP):$(NC)"
+	@echo "  make quickstart               - Sync dependencies + launch app (RECOMMENDED)"
+	@echo "  make app                      - Run Streamlit web application"
+	@echo "  make app-headless             - Run app in headless mode (no browser)"
 	@echo ""
-	@echo "$(GREEN)Setup:$(NC)"
-	@echo "  make venv                     - Create virtual environment"
-	@echo "  make install                  - Install all dependencies (auto-detects venv)"
-	@echo "  make check-python             - Check Python and environment status"
+	@echo "$(CYAN)Full Setup:$(NC)"
+	@echo "  make setup-all                - Full setup: sync + ingest data"
+	@echo "  make fresh-start              - Clean everything + setup-all (full reset)"
+	@echo "  make nuke                     - 💣 Remove ALL generated files"
+	@echo ""
+	@echo "$(GREEN)Package Management (uv):$(NC)"
+	@echo "  make sync                     - Sync dependencies with uv (fast)"
+	@echo "  make sync-dev                 - Sync with dev dependencies"
+	@echo "  make sync-all                 - Sync all dependency groups"
+	@echo "  make check-env                - Check Python and uv environment status"
 	@echo "  make version                  - Show project version information"
 	@echo ""
 	@echo "$(GREEN)Version Management:$(NC)"
 	@echo "  make show-version             - Show current version only"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-patch               - Bump patch version (e.g., {} → {}.{}.{})'.format(__version__, parts[0], parts[1], int(parts[2])+1))"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-minor               - Bump minor version (e.g., {} → {}.{}.0)'.format(__version__, parts[0], int(parts[1])+1))"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-major               - Bump major version (e.g., {} → {}.0.0)'.format(__version__, int(parts[0])+1))"
+	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-patch               - Bump patch version (e.g., {} → {}.{}.{})'.format(__version__, parts[0], parts[1], int(parts[2])+1))" 2>/dev/null || echo "  make bump-patch               - Bump patch version"
+	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-minor               - Bump minor version (e.g., {} → {}.{}.0)'.format(__version__, parts[0], int(parts[1])+1))" 2>/dev/null || echo "  make bump-minor               - Bump minor version"
+	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-major               - Bump major version (e.g., {} → {}.0.0)'.format(__version__, int(parts[0])+1))" 2>/dev/null || echo "  make bump-major               - Bump major version"
 	@echo "  make commit MSG=\"msg\"          - Smart commit with auto version bump"
 	@echo ""
-	@echo "$(GREEN)Running:$(NC)"
+	@echo "$(GREEN)Running Pipeline:$(NC)"
 	@echo "  make run                      - Run pipeline (no de-identification)"
-	@echo "  make run-deidentify           - Run pipeline WITH de-identification (simple logging)"
-	@echo "  make run-deidentify-plain     - Run pipeline WITH de-identification (NO encryption)"
+	@echo "  make run-deidentify           - Run pipeline WITH de-identification"
+	@echo "  make run-deidentify-plain     - Run WITH de-identification (NO encryption)"
 	@echo ""
 	@echo "$(ORANGE)Data Ingestion-RAG:$(NC)"
 	@echo "  make ingest-pdfs              - Ingest PDF forms into vector database"
-	@echo "  make ingest-records           - Ingest JSONL records (cleaned dataset, default)"
-	@echo "  make ingest-records-cleaned   - Ingest cleaned JSONL records explicitly"
-	@echo "  make ingest-records-original  - Ingest original JSONL records"
+	@echo "  make ingest-records           - Ingest JSONL records (cleaned dataset)"
 	@echo "  make ingest-all               - Ingest PDFs + cleaned JSONL records"
-	@echo "  make ingest-all-datasets      - Ingest PDFs + both cleaned & original JSONL"
-	@echo "  make ingest-pdfs-verbose      - Ingest PDFs with VERBOSE (DEBUG) logging"
-	@echo "  make ingest-records-verbose   - Ingest cleaned JSONL with VERBOSE logging"
-	@echo "  make ingest-records-cleaned-verbose    - Ingest cleaned JSONL with VERBOSE logging"
-	@echo "  make ingest-records-original-verbose   - Ingest original JSONL with VERBOSE logging"
-	@echo "  make ingest-all-verbose       - Ingest PDFs + cleaned JSONL with VERBOSE logging"
-	@echo "  make ingest-all-datasets-verbose       - Ingest all datasets with VERBOSE logging"
+	@echo "  make ingest-all-datasets      - Ingest PDFs + both cleaned & original"
 	@echo "  make clean-vector-db          - Remove vector database storage"
 	@echo ""
 	@echo "$(GREEN)Development:$(NC)"
-	@echo "  make test                     - Run tests (if available)"
-	@echo "  make lint                     - Check code style (if ruff/flake8 installed)"
-	@echo "  make format                   - Format code (if black installed)"
+	@echo "  make test                     - Run tests"
+	@echo "  make lint                     - Check code style"
+	@echo "  make format                   - Format code"
 	@echo "  make status                   - Show project status summary"
-	@echo ""
-	@echo "$(YELLOW)Logging Modes (For Developers):$(NC)"
-	@echo "  make run-verbose              - Run with VERBOSE (DEBUG) logging - detailed context in .logs/"
-	@echo "  make run-deidentify-verbose   - Run de-identification + VERBOSE logging"
-	@echo "  Note: Simple logging (INFO level, minimal console) is DEFAULT for all commands"
-	@echo "        Use -verbose targets for detailed DEBUG output"
 	@echo ""
 	@echo "$(GREEN)Documentation:$(NC)"
 	@echo "  make docs                     - Build Sphinx HTML documentation"
 	@echo "  make docs-open                - Build docs and open in browser"
-	@echo "  make docs-watch               - Auto-rebuild docs on file changes (requires sphinx-autobuild)"
-	@echo "  make docs-check               - Quick style compliance check (daily use, ~10 sec)"
-	@echo "  make docs-quality             - Comprehensive quality check (quarterly, ~60 sec)"
-	@echo "  make docs-maintenance         - Full maintenance: check + quality + build"
-	@echo "  make docs-help                - Show advanced Sphinx documentation options"
+	@echo "  make docs-check               - Quick style compliance check"
 	@echo ""
 	@echo "$(GREEN)Cleaning:$(NC)"
 	@echo "  make clean                    - Remove Python cache files"
-	@echo "  make clean-logs               - Remove log files"
-	@echo "  make clean-tmp                - Remove tmp files (analysis/reports)"
-	@echo "  make clean-output             - Remove generated output files"
-	@echo "  make clean-docs               - Remove documentation build files"
-	@echo "  make clean-all                - Remove ALL generated files (including tmp)"
+	@echo "  make clean-all                - Remove ALL generated files"
 	@echo ""
-	@echo "$(YELLOW)Using Python:$(NC) $(PYTHON_CMD)"
+	@echo "$(GREEN)Using:$(NC) uv ($(UV))"
 	@echo ""
 
-# Setup commands
-check-python:
-	@echo "$(BLUE)Checking Python environment...$(NC)"
-	@echo "System Python: $(PYTHON)"
-	@echo "Active Python: $(PYTHON_CMD)"
+# =============================================================================
+# ONE-TIME SETUP & APP LAUNCH (PRIMARY TARGETS)
+# =============================================================================
+
+# 🚀 ONE-TIME SETUP: Sync dependencies and launch app
+quickstart: sync
+	@echo ""
+	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
+	@echo "$(GREEN)✓ Dependencies synced! Launching application...$(NC)"
+	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@$(MAKE) app
+
+# Sync dependencies using uv (fast, lockfile-based)
+sync:
+	@echo "$(BLUE)Syncing dependencies with uv...$(NC)"
+	@uv sync
+	@echo "$(GREEN)✓ Dependencies synced$(NC)"
+
+# Sync with dev dependencies
+sync-dev:
+	@echo "$(BLUE)Syncing dependencies with dev group...$(NC)"
+	@uv sync --group dev
+	@echo "$(GREEN)✓ Dependencies synced (including dev)$(NC)"
+
+# Sync all dependency groups
+sync-all:
+	@echo "$(BLUE)Syncing all dependency groups...$(NC)"
+	@uv sync --all-groups
+	@echo "$(GREEN)✓ All dependencies synced$(NC)"
+
+# Run Streamlit application
+app:
+	@echo "$(BLUE)Starting RePORTaLiN web application...$(NC)"
+	@echo "$(YELLOW)URL: http://localhost:$(STREAMLIT_PORT)$(NC)"
+	@echo "$(YELLOW)Press Ctrl+C to stop$(NC)"
+	@echo ""
+	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT)
+
+# Run app in headless mode (for servers/HPC)
+app-headless:
+	@echo "$(BLUE)Starting RePORTaLiN in headless mode...$(NC)"
+	@echo "$(YELLOW)URL: http://localhost:$(STREAMLIT_PORT)$(NC)"
+	@echo ""
+	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT) --server.headless true --browser.gatherUsageStats false
+
+# =============================================================================
+# ENVIRONMENT & VERSION MANAGEMENT
+# =============================================================================
+
+check-env:
+	@echo "$(BLUE)Checking uv environment...$(NC)"
+	@echo "uv: $(UV)"
+	@uv --version
+	@echo ""
+	@echo "$(BLUE)Python environment:$(NC)"
+	@uv run python --version
+	@echo "Virtual env: $(VENV_DIR)"
 	@if [ -d "$(VENV_DIR)" ]; then \
-		echo "$(GREEN)✓ Virtual environment found at: $(VENV_DIR)$(NC)"; \
+		echo "$(GREEN)✓ Virtual environment exists$(NC)"; \
 	else \
-		echo "$(YELLOW)⚠ No virtual environment found. Run 'make venv' to create one.$(NC)"; \
+		echo "$(YELLOW)⚠ Virtual environment will be created on first 'uv sync'$(NC)"; \
 	fi
-	@$(PYTHON_CMD) --version
 	@echo ""
-
-venv:
-	@if [ -d "$(VENV_DIR)" ]; then \
-		echo "$(YELLOW)Virtual environment already exists at $(VENV_DIR)$(NC)"; \
-	else \
-		echo "$(BLUE)Creating virtual environment...$(NC)"; \
-		$(PYTHON) -m venv $(VENV_DIR); \
-		echo "$(GREEN)✓ Virtual environment created at $(VENV_DIR)$(NC)"; \
-		echo "$(YELLOW)Run 'make install' to install dependencies$(NC)"; \
-	fi
-
-install:
-	@echo "$(BLUE)Installing dependencies...$(NC)"
-	@echo "Using Python: $(PYTHON_CMD)"
-	@echo "Using pip: $(PIP_CMD)"
-	@$(PIP_CMD) install --upgrade pip
-	@$(PIP_CMD) install -r requirements.txt
-	@echo "$(GREEN)✓ Dependencies installed$(NC)"
 
 version:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
@@ -169,7 +209,7 @@ version:
 	@echo ""
 	@echo "$(GREEN)Python Environment:$(NC)"
 	@echo "  Python: $$($(PYTHON_CMD) --version)"
-	@echo "  Path:   $(PYTHON_CMD)"
+	@echo "  uv:     $$(uv --version)"
 	@echo ""
 	@echo "$(GREEN)Key Dependencies:$(NC)"
 	@$(PYTHON_CMD) -c "import pandas; print('  pandas:     ', pandas.__version__)" 2>/dev/null || echo "  pandas:      Not installed"
@@ -209,7 +249,10 @@ commit:
 	fi
 	@./scripts/utils/smart-commit "$(MSG)"
 
-# Running commands
+# =============================================================================
+# RUNNING PIPELINE
+# =============================================================================
+
 run:
 	@echo "$(BLUE)Running RePORTaLiN pipeline (without de-identification)...$(NC)"
 	@$(PYTHON_CMD) main.py
@@ -246,7 +289,10 @@ run-deidentify-plain:
 	@$(PYTHON_CMD) main.py --enable-deidentification --no-encryption
 	@echo "$(GREEN)✓ Pipeline completed$(NC)"
 
-# Vector database ingestion commands
+# =============================================================================
+# VECTOR DATABASE INGESTION
+# =============================================================================
+
 ingest-pdfs:
 	@echo "$(BLUE)Ingesting PDF forms into vector database...$(NC)"
 	@echo "$(YELLOW)Collection: clinical_forms_pdf$(NC)"
@@ -392,7 +438,10 @@ clean-vector-db:
 		echo "$(YELLOW)Clean cancelled.$(NC)"; \
 	fi
 
-# Cleaning commands
+# =============================================================================
+# CLEANING
+# =============================================================================
+
 clean:
 	@echo "$(BLUE)Cleaning up Python cache files...$(NC)"
 	@find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
@@ -408,7 +457,6 @@ clean-logs:
 
 clean-tmp:
 	@echo "$(BLUE)Cleaning temp files (analysis and reports)...$(NC)"
-	# TODO : Remove even hidden files in tmp/ like .*
 	@rm -rf tmp/* tmp/.* 2>/dev/null || true
 	@echo "$(GREEN)✓ Temp files cleaned$(NC)"
 
@@ -460,7 +508,10 @@ clean-all-execute:
 	@rm -rf output/
 	@echo "$(GREEN)✓ All generated files cleaned$(NC)"
 
-# Testing commands
+# =============================================================================
+# TESTING & DEVELOPMENT
+# =============================================================================
+
 test:
 	@echo "$(BLUE)Running tests...$(NC)"
 	@if [ -d "tests" ]; then \
@@ -470,25 +521,14 @@ test:
 		echo "$(YELLOW)⚠ No tests directory found. Skipping tests.$(NC)"; \
 	fi
 
-# Development commands
 lint:
-	@echo "$(BLUE)Checking code style...$(NC)"
-	@if $(PYTHON_CMD) -c "import ruff" 2>/dev/null; then \
-		$(PYTHON_CMD) -m ruff check . ; \
-	elif $(PYTHON_CMD) -c "import flake8" 2>/dev/null; then \
-		$(PYTHON_CMD) -m flake8 scripts/ main.py config.py; \
-	else \
-		echo "$(YELLOW)⚠ No linter found. Install ruff or flake8 for code style checking.$(NC)"; \
-	fi
+	@echo "$(BLUE)Checking code style with ruff...$(NC)"
+	@uv run ruff check .
 
 format:
-	@echo "$(BLUE)Formatting code...$(NC)"
-	@if $(PYTHON_CMD) -c "import black" 2>/dev/null; then \
-		$(PYTHON_CMD) -m black scripts/ main.py config.py; \
-		echo "$(GREEN)✓ Code formatted$(NC)"; \
-	else \
-		echo "$(YELLOW)⚠ Black not found. Install black for code formatting: pip install black$(NC)"; \
-	fi
+	@echo "$(BLUE)Formatting code with black...$(NC)"
+	@uv run black scripts/ main.py config.py
+	@echo "$(GREEN)✓ Code formatted$(NC)"
 
 status:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
@@ -496,12 +536,13 @@ status:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo ""
 	@echo "$(GREEN)Environment:$(NC)"
-	@echo "  Python: $(PYTHON_CMD)"
-	@$(PYTHON_CMD) --version
+	@echo "  uv: $(UV)"
+	@uv run python --version
+	@echo "Virtual env: $(VENV_DIR)"
 	@if [ -d "$(VENV_DIR)" ]; then \
 		echo "  Virtual Env: $(GREEN)✓ Active at $(VENV_DIR)$(NC)"; \
 	else \
-		echo "  Virtual Env: $(YELLOW)⚠ Not found$(NC)"; \
+		echo "  Virtual Env: $(YELLOW)⚠ Run 'make sync' to create$(NC)"; \
 	fi
 	@echo ""
 	@echo "$(GREEN)Project Structure:$(NC)"
@@ -513,7 +554,10 @@ status:
 	@echo "  Sphinx Docs: $$([ -f 'docs/sphinx/_build/html/index.html' ] && echo '$(GREEN)✓ Built$(NC)' || echo '$(YELLOW)⚠ Not built (run: make docs)$(NC)')"
 	@echo ""
 
-# Documentation commands
+# =============================================================================
+# DOCUMENTATION
+# =============================================================================
+
 docs:
 	@echo "$(BLUE)Building Sphinx documentation...$(NC)"
 	@cd docs/sphinx && $(MAKE) html
@@ -529,14 +573,7 @@ docs-watch:
 	@echo "$(YELLOW)Documentation will auto-rebuild on file changes$(NC)"
 	@echo "$(YELLOW)Server will be available at http://127.0.0.1:8000$(NC)"
 	@echo ""
-	@if $(PYTHON_CMD) -c "import sphinx_autobuild" 2>/dev/null; then \
-		cd docs/sphinx && ../../$(PYTHON_CMD) -m sphinx_autobuild -b html . _build/html --host 127.0.0.1 --port 8000; \
-	else \
-		echo "$(RED)✗ sphinx-autobuild not installed$(NC)"; \
-		echo "$(YELLOW)Install with: pip install sphinx-autobuild$(NC)"; \
-		echo "$(YELLOW)Or run: make install (if already in requirements.txt)$(NC)"; \
-		exit 1; \
-	fi
+	@uv run sphinx-autobuild -b html docs/sphinx docs/sphinx/_build/html --host 127.0.0.1 --port 8000
 
 # Check documentation style compliance (quick, for daily use)
 docs-check:
@@ -593,43 +630,29 @@ docs-help:
 # COMPREHENSIVE SETUP TARGETS
 # =============================================================================
 
-# Setup everything from scratch (venv + install + ingest)
-setup-all:
+# Setup everything from scratch (sync + ingest)
+setup-all: sync
+	@echo ""
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo "$(BLUE)   🚀 RePORTaLiN Complete Setup                $(NC)"
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
 	@echo ""
-	@echo "$(CYAN)Step 1/4: Creating virtual environment...$(NC)"
-	@if [ -d "$(VENV_DIR)" ]; then \
-		echo "$(YELLOW)⚠ Virtual environment already exists at $(VENV_DIR)$(NC)"; \
-	else \
-		echo "$(BLUE)Creating virtual environment...$(NC)"; \
-		$(PYTHON) -m venv $(VENV_DIR); \
-		echo "$(GREEN)✓ Virtual environment created$(NC)"; \
-	fi
+	@echo "$(CYAN)Step 1/3: Dependencies synced ✓$(NC)"
 	@echo ""
-	@echo "$(CYAN)Step 2/4: Installing dependencies...$(NC)"
-	@$(VENV_PIP) install --upgrade pip
-	@$(VENV_PIP) install -r requirements.txt
-	@echo "$(GREEN)✓ Dependencies installed$(NC)"
-	@echo ""
-	@echo "$(CYAN)Step 3/4: Checking environment...$(NC)"
-	@$(VENV_PYTHON) --version
+	@echo "$(CYAN)Step 2/3: Checking environment...$(NC)"
+	@$(PYTHON_CMD) --version
 	@echo "$(GREEN)✓ Python environment ready$(NC)"
 	@echo ""
-	@echo "$(CYAN)Step 4/4: Ingesting data into vector database...$(NC)"
-	@$(VENV_PYTHON) -m scripts.vector_db.ingest_pdfs || echo "$(YELLOW)⚠ PDF ingestion skipped (may need data files)$(NC)"
-	@$(VENV_PYTHON) -m scripts.vector_db.ingest_records --dataset-type cleaned || echo "$(YELLOW)⚠ Records ingestion skipped (may need data files)$(NC)"
+	@echo "$(CYAN)Step 3/3: Ingesting data into vector database...$(NC)"
+	@uv run python -m scripts.vector_db.ingest_pdfs || echo "$(YELLOW)⚠ PDF ingestion skipped (may need data files)$(NC)"
+	@uv run python -m scripts.vector_db.ingest_records --dataset-type cleaned || echo "$(YELLOW)⚠ Records ingestion skipped (may need data files)$(NC)"
 	@echo ""
 	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
 	@echo "$(GREEN)✓ Setup complete!$(NC)"
 	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
 	@echo ""
-	@echo "$(YELLOW)To activate the virtual environment:$(NC)"
-	@echo "  source $(VENV_DIR)/bin/activate"
-	@echo ""
-	@echo "$(YELLOW)To run the pipeline:$(NC)"
-	@echo "  make run"
+	@echo "$(YELLOW)To run the application:$(NC)"
+	@echo "  make app"
 	@echo ""
 
 # Nuclear option: remove EVERYTHING (venv, output, logs, cache, tmp)
@@ -637,6 +660,7 @@ nuke:
 	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
 	@echo "$(RED)💣 NUCLEAR CLEAN - This will remove EVERYTHING:$(NC)"
 	@echo "$(RED)   - Virtual environment ($(VENV_DIR))$(NC)"
+	@echo "$(RED)   - uv cache$(NC)"
 	@echo "$(RED)   - All output files$(NC)"
 	@echo "$(RED)   - All log files$(NC)"
 	@echo "$(RED)   - All cache files$(NC)"
@@ -675,7 +699,7 @@ nuke:
 		echo "$(GREEN)═══════════════════════════════════════════════$(NC)"; \
 		echo ""; \
 		echo "$(YELLOW)To set up again, run:$(NC)"; \
-		echo "  make setup-all"; \
+		echo "  make quickstart"; \
 	else \
 		echo "$(YELLOW)Cancelled. Nothing was deleted.$(NC)"; \
 	fi
@@ -688,9 +712,8 @@ fresh-start:
 	@echo ""
 	@echo "$(YELLOW)This will:$(NC)"
 	@echo "  1. Remove virtual environment, output, logs, cache"
-	@echo "  2. Create fresh virtual environment"
-	@echo "  3. Install all dependencies"
-	@echo "  4. Ingest data into vector database"
+	@echo "  2. Sync dependencies with uv"
+	@echo "  3. Ingest data into vector database"
 	@echo ""
 	@printf "Continue? [y/N]: "; \
 	read -r response; \

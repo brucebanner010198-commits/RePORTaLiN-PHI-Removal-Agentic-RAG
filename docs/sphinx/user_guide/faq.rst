@@ -29,7 +29,7 @@ Installation & Setup
 What are the system requirements?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Python 3.8 or higher
+* Python 3.11 or higher (3.13 recommended)
 * 8GB RAM minimum (16GB recommended)
 * 2GB disk space for application and dependencies
 * macOS, Linux, or Windows operating system
@@ -39,11 +39,20 @@ How do I install RePORTaLiN?
 
 .. code-block:: bash
 
+   # Install uv (if not already installed)
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+
+   # Clone and setup
    git clone https://github.com/your-org/RePORTaLiN.git
    cd RePORTaLiN
-   python -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
+   make quickstart    # Syncs dependencies and launches the app
+
+Or manually:
+
+.. code-block:: bash
+
+   uv sync            # Install dependencies
+   make app           # Launch the application
 
 See :doc:`installation` for detailed instructions.
 
@@ -138,7 +147,7 @@ Yes! The pipeline includes:
 .. code-block:: python
 
    from scripts.extract_data import validate_extraction
-   
+
    validation_report = validate_extraction(extracted_data, dictionary)
 
 De-identification
@@ -181,7 +190,7 @@ Yes! Add custom patterns:
 .. code-block:: python
 
    from scripts.deidentify import add_custom_pattern
-   
+
    add_custom_pattern(
        name="custom_id",
        pattern=r"ID-\\d{6}",
@@ -210,7 +219,7 @@ How do I ingest documents?
 .. code-block:: python
 
    from scripts.vector_db.ingest_pdfs import ingest_pdfs
-   
+
    ingest_pdfs(
        pdf_dir="data/Indo-VAP/annotated_pdfs",
        collection_name="crf_documents"
@@ -222,7 +231,7 @@ How do I query the vector store?
 .. code-block:: python
 
    from scripts.vector_db.vector_store import VectorStore
-   
+
    store = VectorStore(collection_name="crf_documents")
    results = store.query("tuberculosis screening", n_results=5)
 

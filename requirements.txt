@@ -1,5 +1,21 @@
 # ============================================================================
-# RePORTaLiN - Python Dependencies
+# RePORTaLiN - Python Dependencies (DEPRECATED)
+# ============================================================================
+#
+# ⚠️  THIS FILE IS DEPRECATED - USE uv INSTEAD
+#
+# This project now uses uv for dependency management.
+# Dependencies are defined in pyproject.toml and locked in uv.lock.
+#
+# Installation:
+#   uv sync                    # Install all dependencies
+#   uv sync --group dev        # Include development dependencies
+#   uv sync --all-groups       # Install everything
+#
+# Quick start:
+#   make quickstart            # Sync deps + launch app
+#
+# This file is kept for reference only.
 # ============================================================================
 
 # Version Notes (Updated: December 8, 2025)
@@ -22,15 +38,16 @@
 # pypdf 6.x: Updated for better PDF parsing and Python 3.13 support
 # tiktoken 0.12.x: Updated for latest tokenization improvements
 # cryptography >=41.0.0: Required for Fernet encryption security fixes
-# sphinx >=7.0.0: Required for Python 3.13+ support=======================
+# sphinx >=7.0.0: Required for Python 3.13+ support
+#
+# ============================================================================
 # Version: See __version__.py for current project version
 # Python: 3.13+
 # Last Updated: December 8, 2025 (Verified against PyPI)
 #
-# Installation:
-#   pip install -r requirements.txt
+# ⚠️  USE uv sync INSTEAD - This file is for reference only
 #
-# For development dependencies, see the [development] section below
+# For development dependencies, see pyproject.toml
 
 # ============================================================================
 # Core Dependencies (Required for all functionality)

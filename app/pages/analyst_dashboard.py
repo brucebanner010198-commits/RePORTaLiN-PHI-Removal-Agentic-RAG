@@ -265,7 +265,7 @@ def render_demo_visualization(viz_type: str, prompt: str):
         plt.close(fig)
 
     except ImportError:
-        st.warning("Matplotlib not available. Install with: pip install matplotlib")
+        st.warning("Matplotlib not available. Run: uv sync")
     except Exception as e:
         st.error(f"Error generating visualization: {e}")
 

@@ -164,7 +164,7 @@ except ImportError:
     SENTENCE_TRANSFORMERS_AVAILABLE = False
     warnings.warn(
         "sentence-transformers not installed. "
-        "Install with: pip install sentence-transformers"
+        "Run: uv sync"
     )
 
 # Import model constants from embeddings module (avoid duplication)
@@ -203,17 +203,17 @@ MEDICAL_KEYWORD_THRESHOLD = 0.15  # 15% of tokens must be medical
 
 class QueryType(Enum):
     """Query content classification types for adaptive model routing.
-    
+
     Categorizes text based on medical keyword density to determine optimal
     embedding model. Used by detect_query_type() to route text to BioLORD
     (medical) or MiniLM (general) models.
-    
+
     Attributes:
         MEDICAL: Pure medical content (≥60% medical keywords). Route to BioLORD.
         GENERAL: General/non-medical content (<15% medical keywords). Route to MiniLM.
         MIXED: Mixed medical/general content (15-59% keywords). Route to BioLORD.
         UNKNOWN: Unable to determine (empty/invalid text). No routing.
-    
+
     Example:
         >>> from scripts.vector_db.adaptive_embeddings import QueryType
         >>> query_type = QueryType.MEDICAL
@@ -230,15 +230,15 @@ class QueryType(Enum):
 
 class ModelType(Enum):
     """Available embedding model types for manual selection.
-    
+
     Enumeration of pre-configured embedding models supported by AdaptiveEmbedder.
     Maps to model identifiers from EmbeddingModel constants. Primarily for
     reference; AdaptiveEmbedder automatically selects models based on content.
-    
+
     Attributes:
         BIOLORD: BioLORD-2023-C medical model (768 dims). For clinical text.
         MINILM: all-MiniLM-L6-v2 general model (384 dims). For general text.
-    
+
     Example:
         >>> from scripts.vector_db.adaptive_embeddings import ModelType
         >>> ModelType.BIOLORD.value
@@ -257,11 +257,11 @@ class ModelType(Enum):
 @dataclass
 class EmbeddingResult:
     """Embedding generation result with comprehensive metadata tracking.
-    
+
     Container for embeddings and associated metadata from AdaptiveEmbedder.encode().
     Tracks which model processed each text, detected query types, token counts,
     and total processing time. Enables analysis and debugging of adaptive routing.
-    
+
     Attributes:
         embeddings: Generated embedding vectors as numpy array. Shape: (n_texts, 768).
             All embeddings normalized to 768 dimensions for consistency.
@@ -273,7 +273,7 @@ class EmbeddingResult:
             Length matches n_texts. Useful for performance analysis.
         processing_time: Total time (seconds) to generate all embeddings.
             Includes classification, encoding, and padding.
-    
+
     Example:
         >>> from scripts.vector_db.adaptive_embeddings import AdaptiveEmbedder
         >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
@@ -289,7 +289,7 @@ class EmbeddingResult:
         <QueryType.MEDICAL: 'medical'>
         >>> result.to_dict()  # Serializable format  # doctest: +SKIP
         {'embeddings_shape': (2, 768), 'model_used': [...], ...}
-    
+
     Note:
         Use to_dict() for JSON serialization (numpy arrays not JSON-serializable).
         Model selection visible via model_used and query_types attributes.
@@ -299,18 +299,18 @@ class EmbeddingResult:
     query_types: List[QueryType] = field(default_factory=list)
     token_counts: List[int] = field(default_factory=list)
     processing_time: float = 0.0
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to dictionary for JSON serialization.
-        
+
         Converts EmbeddingResult to plain Python dict with JSON-serializable types.
         Numpy arrays converted to shape tuples, Enum values to strings. Useful
         for logging, API responses, or persistent storage.
-        
+
         Returns:
             Dictionary with keys: embeddings_shape, model_used, query_types
             (as strings), token_counts, processing_time.
-        
+
         Example:
             >>> result = embedder.encode("test text")  # doctest: +SKIP
             >>> result_dict = result.to_dict()  # doctest: +SKIP
@@ -318,7 +318,7 @@ class EmbeddingResult:
             >>> json_str = json.dumps(result_dict)  # doctest: +SKIP
             >>> result_dict['embeddings_shape']  # doctest: +SKIP
             (1, 768)
-        
+
         Note:
             Original embeddings numpy array not included (can be large).
             Only shape metadata preserved. Store embeddings separately if needed.
@@ -338,33 +338,33 @@ class EmbeddingResult:
 
 class AdaptiveEmbedder:
     """Adaptive embedding system with intelligent medical/general model routing.
-    
+
     Dual-model embedder that automatically selects optimal embedding model based
     on content analysis. Routes medical text to specialized BioLORD model and
     general text to fast MiniLM model, with automatic dimension standardization
     to 768 for vector database compatibility.
-    
+
     **Design Pattern:**
     - **Strategy**: Automatic model selection based on content classification
     - **Facade**: Simplifies dual-model usage with unified interface
     - **Adapter**: Standardizes dimensions from heterogeneous models (384→768, 768→768)
-    
+
     **Model Architecture:**
     - **Medical Path**: BioLORD-2023-C (768 dims) → no padding → 768d output
     - **General Path**: all-MiniLM-L6-v2 (384 dims) → zero-pad → 768d output
-    
+
     **Classification Logic:**
     Medical keyword ratio = (medical_tokens / total_tokens)
     - ≥60%: MEDICAL → BioLORD
     - 15-59%: MIXED → BioLORD (medical-optimized)
     - <15%: GENERAL → MiniLM (faster)
-    
+
     **Key Benefits:**
     1. **Performance**: 2-10x faster on mixed corpora vs medical-only
     2. **Quality**: Medical text gets specialized model, general text faster model
     3. **Compatibility**: Uniform 768-dim output for all vector databases
     4. **Transparency**: Full metadata tracking (model used, query type, timing)
-    
+
     Attributes:
         medical_embedder: EmbeddingModel wrapper for BioLORD (768 dims).
         general_embedder: EmbeddingModel wrapper for MiniLM (384 dims).
@@ -376,7 +376,7 @@ class AdaptiveEmbedder:
         show_progress: Show progress bars during encoding (default: False).
         cache_dir: Directory for model cache (None = HuggingFace default).
         device: Torch device for inference ('cpu', 'cuda', etc.).
-    
+
     Example:
         >>> from scripts.vector_db.adaptive_embeddings import AdaptiveEmbedder
         >>> # Initialize with defaults
@@ -399,13 +399,13 @@ class AdaptiveEmbedder:
         >>> info = embedder.get_model_info()  # doctest: +SKIP
         >>> info['target_dimension']  # doctest: +SKIP
         768
-    
+
     See Also:
         EmbeddingModel: Base wrapper used for both models
         EmbeddingResult: Return type with metadata
         create_adaptive_embedder: Factory function
     """
-    
+
     def __init__(
         self,
         medical_model: str = MEDICAL_MODEL_ID,
@@ -417,12 +417,12 @@ class AdaptiveEmbedder:
         show_progress: bool = False
     ):
         """Initialize adaptive embedder with medical and general models.
-        
+
         Loads both BioLORD (medical) and MiniLM (general) models using EmbeddingModel
         wrapper. Initializes default medical keyword set and configures dimension
         standardization. First initialization downloads models from Hugging Face Hub;
         subsequent loads use local cache.
-        
+
         Args:
             medical_model: Hugging Face model ID for medical embeddings. Default:
                 BioLORD-2023-C (768 dims). Must output ≤768 dims.
@@ -438,13 +438,12 @@ class AdaptiveEmbedder:
                 None, automatically selects CUDA if available, else CPU.
             show_progress: Show progress bars during batch encoding. Set False for
                 production/logging environments. Default: False.
-        
+
         Raises:
-            ImportError: If sentence-transformers not installed. Install with:
-                pip install sentence-transformers
+            ImportError: If sentence-transformers not installed. Run: uv sync
             RuntimeError: If model loading fails after retry attempts (network issues,
                 invalid model name, insufficient memory).
-        
+
         Side Effects:
             - Downloads both models from Hugging Face Hub on first use (~3.5GB total)
             - Loads model weights into memory (~4-5GB RAM total)
@@ -452,7 +451,7 @@ class AdaptiveEmbedder:
             - Logs warnings if model dimensions don't match expected values
             - Creates cache directory if specified and doesn't exist
             - Sets self.medical_embedder, self.general_embedder, and other attributes
-        
+
         Example:
             >>> # Default configuration
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
@@ -471,7 +470,7 @@ class AdaptiveEmbedder:
             ...     cache_dir=Path('/data/models'),
             ...     show_progress=True
             ... )  # doctest: +SKIP
-        
+
         Note:
             Both models loaded during initialization (no lazy loading). This ensures
             errors surface early but increases startup time. Medical keyword detection
@@ -480,25 +479,25 @@ class AdaptiveEmbedder:
         if not SENTENCE_TRANSFORMERS_AVAILABLE:
             raise ImportError(
                 "sentence-transformers is required. "
-                "Install with: pip install sentence-transformers"
+                "Run: uv sync"
             )
-        
+
         self.batch_size = batch_size
         self.target_dim = TARGET_DIM
         self.show_progress = show_progress
-        
+
         # Set cache directory
         if cache_dir:
             self.cache_dir = Path(cache_dir)
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         else:
             self.cache_dir = None
-        
+
         # Initialize medical keywords
         self.medical_keywords = self._get_default_medical_keywords()
         if medical_keywords:
             self.medical_keywords.update(kw.lower() for kw in medical_keywords)
-        
+
         # Load models using EmbeddingModel wrapper (eliminates code duplication)
         logger.info("Initializing adaptive embedder...")
         try:
@@ -511,7 +510,7 @@ class AdaptiveEmbedder:
                 cache_dir=self.cache_dir,
                 show_progress=False  # AdaptiveEmbedder controls progress display
             )
-            
+
             # General model (all-MiniLM-L6-v2, 384 dims)
             logger.info(f"Loading general embedder: {general_model}...")
             self.general_embedder = EmbeddingModel(
@@ -521,27 +520,27 @@ class AdaptiveEmbedder:
                 cache_dir=self.cache_dir,
                 show_progress=False  # AdaptiveEmbedder controls progress display
             )
-            
+
             # Extract underlying SentenceTransformer models for backward compatibility
             self.medical_model = self.medical_embedder.model
             self.general_model = self.general_embedder.model
-            
+
             # Verify dimensions match expected values
             if self.medical_embedder.embedding_dim != MEDICAL_MODEL_DIM:
                 logger.warning(
                     f"Medical model dimension mismatch: "
                     f"expected {MEDICAL_MODEL_DIM}, got {self.medical_embedder.embedding_dim}"
                 )
-            
+
             if self.general_embedder.embedding_dim != GENERAL_MODEL_DIM:
                 logger.warning(
                     f"General model dimension mismatch: "
                     f"expected {GENERAL_MODEL_DIM}, got {self.general_embedder.embedding_dim}"
                 )
-            
+
             # Store device info (from medical embedder)
             self.device = self.medical_embedder.device
-            
+
             logger.info(
                 f"Adaptive embedder initialized successfully:\n"
                 f"  Medical: {medical_model} ({self.medical_embedder.embedding_dim} dims)\n"
@@ -552,16 +551,16 @@ class AdaptiveEmbedder:
         except Exception as e:
             logger.error(f"Failed to initialize adaptive embedder: {e}")
             raise RuntimeError(f"Model loading failed: {e}") from e
-    
-    
+
+
     def _get_default_medical_keywords(self) -> set:
         """Get default medical keyword set for content classification.
-        
+
         Returns comprehensive set of ~100 lowercase medical terms across categories:
         diseases, symptoms, clinical terms, procedures, anatomical terms, medical
         actions, and study-specific vocabulary. Used by detect_query_type() for
         medical keyword ratio calculation.
-        
+
         **Keyword Categories:**
         - Diseases: tuberculosis, TB, HIV, pneumonia, malaria, diabetes, etc. (14 terms)
         - Symptoms: cough, fever, fatigue, pain, hemoptysis, night sweats, etc. (14 terms)
@@ -570,10 +569,10 @@ class AdaptiveEmbedder:
         - Anatomical: lung, pulmonary, cardiac, hepatic, lymph node, etc. (9 terms)
         - Actions: administer, prescribe, diagnose, treat, monitor, etc. (9 terms)
         - Study-specific: HHC, index case, household contact, baseline, etc. (8 terms)
-        
+
         Returns:
             Set of lowercase medical keyword strings. Total ~100 terms.
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> keywords = embedder._get_default_medical_keywords()  # doctest: +SKIP
@@ -583,7 +582,7 @@ class AdaptiveEmbedder:
             True
             >>> len(keywords) > 80  # Approximately 100 keywords  # doctest: +SKIP
             True
-        
+
         Note:
             Keywords matched using substring containment (e.g., 'tuberculosis'
             matches 'anti-tuberculosis'). Case-insensitive (all lowercase).
@@ -594,58 +593,58 @@ class AdaptiveEmbedder:
             "tuberculosis", "tb", "hiv", "aids", "pneumonia", "malaria",
             "hepatitis", "diabetes", "hypertension", "anemia", "sepsis",
             "infection", "disease", "syndrome", "disorder",
-            
+
             # Symptoms
             "symptom", "cough", "fever", "fatigue", "pain", "dyspnea",
             "hemoptysis", "weight loss", "night sweats", "lymphadenopathy",
             "nausea", "vomiting", "diarrhea", "headache",
-            
+
             # Clinical terms
             "patient", "subject", "clinical", "medical", "diagnosis",
             "treatment", "therapy", "medication", "drug", "prophylaxis",
             "adverse event", "complication", "prognosis", "mortality",
-            
+
             # Procedures and tests
             "chest x-ray", "ct scan", "mri", "biopsy", "culture",
             "smear", "screening", "test", "assay", "specimen",
             "tst", "igra", "cbc", "cd4", "viral load",
-            
+
             # Anatomical terms
             "lung", "pulmonary", "respiratory", "cardiac", "hepatic",
             "renal", "lymph node", "tissue", "organ",
-            
+
             # Medical actions
             "administer", "prescribe", "diagnose", "treat", "monitor",
             "follow-up", "hospitalization", "discharge", "referral",
-            
+
             # Study-specific
             "hhc", "index case", "household contact", "transmission",
             "baseline", "enrollment", "consent", "eligibility"
         }
-    
+
     def detect_query_type(self, text: str) -> Tuple[QueryType, float]:
         """Detect content type (medical/general/mixed) via keyword ratio analysis.
-        
+
         Classifies text based on medical keyword density using simple token-based
         matching. Splits text on whitespace, counts tokens containing medical
         keywords, and applies threshold-based classification. Fast (no ML inference).
-        
+
         **Classification Thresholds:**
         - **≥60% medical**: QueryType.MEDICAL (pure medical content)
         - **15-59% medical**: QueryType.MIXED (mixed medical/general)
         - **<15% medical**: QueryType.GENERAL (general/non-medical)
         - **Empty/invalid**: QueryType.UNKNOWN (no routing possible)
-        
+
         Args:
             text: Input text to classify. Empty strings and None return UNKNOWN.
-        
+
         Returns:
             Tuple of (QueryType enum, medical keyword ratio as float).
             Ratio range: [0.0, 1.0] where 1.0 = 100% medical keywords.
-        
+
         Side Effects:
             None (pure function, no state modification or logging).
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> # Medical text
@@ -672,7 +671,7 @@ class AdaptiveEmbedder:
             <QueryType.MIXED: 'mixed'>
             >>> 0.15 <= ratio < 0.6  # Medium medical keyword ratio  # doctest: +SKIP
             True
-        
+
         Note:
             Uses substring matching (not exact match). E.g., 'tuberculosis' matches
             'anti-tuberculosis', 'tuberculosis-related'. Case-insensitive. Simple
@@ -680,21 +679,21 @@ class AdaptiveEmbedder:
         """
         if not text or not text.strip():
             return QueryType.UNKNOWN, 0.0
-        
+
         # Tokenize (simple whitespace split)
         tokens = text.lower().split()
         if not tokens:
             return QueryType.UNKNOWN, 0.0
-        
+
         # Count medical keywords
         medical_count = sum(
             1 for token in tokens
             if any(keyword in token for keyword in self.medical_keywords)
         )
-        
+
         # Calculate ratio
         medical_ratio = medical_count / len(tokens)
-        
+
         # Classify
         if medical_ratio >= MEDICAL_KEYWORD_THRESHOLD:
             if medical_ratio > 0.6:
@@ -703,26 +702,26 @@ class AdaptiveEmbedder:
                 return QueryType.MIXED, medical_ratio
         else:
             return QueryType.GENERAL, medical_ratio
-    
+
     def _pad_embedding(self, embedding: np.ndarray) -> np.ndarray:
         """Pad or truncate embedding to standardized target dimension (768).
-        
+
         Ensures uniform embedding dimension for vector database compatibility.
         Zero-pads embeddings smaller than TARGET_DIM (768), truncates larger
         embeddings (with warning). Used internally to standardize MiniLM outputs
         (384→768) while leaving BioLORD outputs unchanged (768→768).
-        
+
         Args:
             embedding: Input embedding vector (1D numpy array). Any dimension.
-        
+
         Returns:
             Embedding vector with exactly TARGET_DIM (768) dimensions. Original
             values preserved, padding zeros appended if needed.
-        
+
         Side Effects:
             - Logs warning if truncation required (dimension > TARGET_DIM)
             - No logging for normal padding operation
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> import numpy as np
@@ -740,14 +739,14 @@ class AdaptiveEmbedder:
             >>> result = embedder._pad_embedding(large_emb)  # doctest: +SKIP
             >>> np.array_equal(result, large_emb)  # doctest: +SKIP
             True
-        
+
         Note:
             Private method (internal use). Zero-padding maintains L2 norm direction
             but reduces magnitude. For normalized embeddings, this is acceptable
             as vector stores use cosine similarity (angle-based, not magnitude).
         """
         current_dim = len(embedding)
-        
+
         if current_dim == self.target_dim:
             return embedding
         elif current_dim > self.target_dim:
@@ -761,7 +760,7 @@ class AdaptiveEmbedder:
             padding_size = self.target_dim - current_dim
             padding = np.zeros(padding_size, dtype=embedding.dtype)
             return np.concatenate([embedding, padding])
-    
+
     def encode(
         self,
         texts: Union[str, List[str]],
@@ -770,24 +769,24 @@ class AdaptiveEmbedder:
         normalize_embeddings: bool = True
     ) -> EmbeddingResult:
         """Generate embeddings with automatic adaptive model routing and tracking.
-        
+
         Core method that classifies text content, routes to optimal models (BioLORD
         for medical, MiniLM for general), generates embeddings, standardizes dimensions
         to 768, and returns comprehensive results with metadata. Handles batches
         efficiently by grouping texts by detected type.
-        
+
         **Processing Pipeline:**
         1. **Classify**: Detect query type for each text (medical/general/mixed)
         2. **Group**: Separate texts by routing decision (medical→BioLORD, general→MiniLM)
         3. **Encode**: Generate embeddings using appropriate model per group
         4. **Standardize**: Pad MiniLM outputs 384→768, leave BioLORD at 768
         5. **Assemble**: Combine embeddings in original order with full metadata
-        
+
         **Performance Optimization:**
         - Batch processing within each group (reduces model calls)
         - No redundant classification (one pass per text)
         - Efficient numpy operations for padding/assembly
-        
+
         Args:
             texts: Single string or list of strings to embed. Empty strings filtered
                 with warning. None values not allowed.
@@ -797,7 +796,7 @@ class AdaptiveEmbedder:
                 progress bars during encoding. If None, uses self.show_progress.
             normalize_embeddings: Normalize embeddings to unit vectors (L2 norm = 1).
                 Recommended True for cosine similarity. Default: True.
-        
+
         Returns:
             EmbeddingResult containing:
             - embeddings: (n_texts, 768) numpy array of standardized embeddings
@@ -805,13 +804,13 @@ class AdaptiveEmbedder:
             - query_types: List of QueryType enums per text (MEDICAL/GENERAL/MIXED)
             - token_counts: List of token counts per text (whitespace split)
             - processing_time: Total time in seconds (classification + encoding + padding)
-        
+
         Side Effects:
             - Generates embeddings (compute-intensive, GPU/CPU usage)
             - Logs info with classification breakdown and timing
             - Logs verbose details if vlog enabled
             - Logs warning if empty input provided
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> # Single text
@@ -839,7 +838,7 @@ class AdaptiveEmbedder:
             2.34
             >>> result.to_dict()  # Serializable format  # doctest: +SKIP
             {'embeddings_shape': (4, 768), 'model_used': [...], ...}
-        
+
         Note:
             - Medical classification uses 15% keyword threshold (configurable via MEDICAL_KEYWORD_THRESHOLD)
             - Mixed content (15-59% medical) routed to BioLORD for safety
@@ -848,22 +847,22 @@ class AdaptiveEmbedder:
             - Order preserved: result.embeddings[i] corresponds to texts[i]
         """
         start_time = time.time()
-        
+
         # Handle single text input
         if isinstance(texts, str):
             texts = [texts]
-        
+
         if not texts:
             logger.warning("Empty input to encode()")
             return EmbeddingResult(
                 embeddings=np.array([]),
                 processing_time=0.0
             )
-        
+
         # Use provided parameters or defaults
         batch_size = batch_size or self.batch_size
         show_progress = show_progress if show_progress is not None else self.show_progress
-        
+
         # Classify each text and group by model
         medical_texts = []
         general_texts = []
@@ -871,13 +870,13 @@ class AdaptiveEmbedder:
         general_indices = []
         query_types = []
         medical_ratios = []
-        
+
         vlog(f"Classifying {len(texts)} texts...")
         for i, text in enumerate(texts):
             query_type, ratio = self.detect_query_type(text)
             query_types.append(query_type)
             medical_ratios.append(ratio)
-            
+
             # Route to appropriate model
             if query_type in (QueryType.MEDICAL, QueryType.MIXED):
                 medical_texts.append(text)
@@ -885,17 +884,17 @@ class AdaptiveEmbedder:
             else:
                 general_texts.append(text)
                 general_indices.append(i)
-        
+
         logger.info(
             f"Content classification:\n"
             f"  Medical: {len(medical_texts)} texts\n"
             f"  General: {len(general_texts)} texts"
         )
-        
+
         # Generate embeddings
         embeddings = np.zeros((len(texts), self.target_dim), dtype=np.float32)
         model_used = [""] * len(texts)
-        
+
         # Encode medical texts with BioLORD
         if medical_texts:
             vlog(f"Encoding {len(medical_texts)} medical texts with BioLORD...")
@@ -906,12 +905,12 @@ class AdaptiveEmbedder:
                 normalize_embeddings=normalize_embeddings,
                 convert_to_numpy=True
             )
-            
+
             # Already 768 dims, no padding needed
             for idx, emb in zip(medical_indices, medical_embeddings):
                 embeddings[idx] = emb
                 model_used[idx] = "BioLORD-2023-C"
-        
+
         # Encode general texts with MiniLM and pad
         if general_texts:
             vlog(f"Encoding {len(general_texts)} general texts with MiniLM...")
@@ -922,17 +921,17 @@ class AdaptiveEmbedder:
                 normalize_embeddings=normalize_embeddings,
                 convert_to_numpy=True
             )
-            
+
             # Pad from 384 to 768 dims
             for idx, emb in zip(general_indices, general_embeddings):
                 embeddings[idx] = self._pad_embedding(emb)
                 model_used[idx] = "all-MiniLM-L6-v2"
-        
+
         # Calculate token counts (simple whitespace split)
         token_counts = [len(text.split()) for text in texts]
-        
+
         processing_time = time.time() - start_time
-        
+
         logger.info(
             f"Encoding complete:\n"
             f"  Total texts: {len(texts)}\n"
@@ -940,7 +939,7 @@ class AdaptiveEmbedder:
             f"  MiniLM: {len(general_texts)}\n"
             f"  Time: {processing_time:.2f}s"
         )
-        
+
         return EmbeddingResult(
             embeddings=embeddings,
             model_used=model_used,
@@ -948,17 +947,17 @@ class AdaptiveEmbedder:
             token_counts=token_counts,
             processing_time=processing_time
         )
-    
+
     def get_embedding_dimension(self) -> int:
         """Get standardized embedding dimension for all outputs.
-        
+
         Returns the TARGET_DIM constant (768) which all embeddings are normalized
         to. Useful for vector database initialization and schema validation.
-        
+
         Returns:
             Integer 768 (TARGET_DIM constant). Always consistent regardless of
             which model generated the embedding.
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> dim = embedder.get_embedding_dimension()  # doctest: +SKIP
@@ -970,7 +969,7 @@ class AdaptiveEmbedder:
             ...     collection_name='data',
             ...     dimension=embedder.get_embedding_dimension()
             ... )  # doctest: +SKIP
-        
+
         Note:
             Dimension standardization ensures:
             - Uniform vector database schema
@@ -978,23 +977,23 @@ class AdaptiveEmbedder:
             - Simplified storage and retrieval
         """
         return self.target_dim
-    
+
     def add_medical_keywords(self, keywords: List[str]) -> None:
         """Add custom medical keywords to detection set dynamically.
-        
+
         Extends internal medical keyword set with domain-specific or study-specific
         terms. Useful for adapting to specialized medical domains (e.g., TB-specific
         drug names, rare diseases). Keywords converted to lowercase automatically.
-        
+
         Args:
             keywords: List of medical terms to add. Case-insensitive (converted to
                 lowercase). Duplicates ignored (set-based storage).
-        
+
         Side Effects:
             - Updates self.medical_keywords set with new terms
             - Logs info message with count of added keywords
             - Affects future detect_query_type() calls
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> # Add TB-specific drug names
@@ -1012,21 +1011,21 @@ class AdaptiveEmbedder:
             ... )  # doctest: +SKIP
             >>> query_type  # doctest: +SKIP
             <QueryType.MEDICAL: 'medical'>
-        
+
         Note:
             Keywords matched via substring (e.g., 'rifampicin' matches 'rifampicin-resistant').
             No need to add plural forms separately. Changes take effect immediately.
         """
         self.medical_keywords.update(kw.lower() for kw in keywords)
         logger.info(f"Added {len(keywords)} medical keywords")
-    
+
     def get_model_info(self) -> Dict[str, Any]:
         """Get comprehensive information about loaded models and configuration.
-        
+
         Returns detailed configuration and status of both models, including IDs,
         dimensions, device, keyword count, and settings. Useful for debugging,
         logging, and system verification.
-        
+
         Returns:
             Dictionary with keys:
             - medical_model: {id, dimension, device} dict for BioLORD
@@ -1035,7 +1034,7 @@ class AdaptiveEmbedder:
             - medical_keywords_count: Number of medical keywords for detection
             - batch_size: Current batch size setting
             - cache_dir: Model cache directory path or None
-        
+
         Example:
             >>> embedder = AdaptiveEmbedder()  # doctest: +SKIP
             >>> info = embedder.get_model_info()  # doctest: +SKIP
@@ -1056,7 +1055,7 @@ class AdaptiveEmbedder:
               "medical_model": {"id": "...", "dimension": 768, "device": "cpu"},
               ...
             }
-        
+
         Note:
             All dimensions native (no padding reflected). See target_dimension
             for standardized output size. Device same for both models.
@@ -1088,21 +1087,21 @@ def create_adaptive_embedder(
     **kwargs
 ) -> AdaptiveEmbedder:
     """Factory function to create AdaptiveEmbedder with simplified interface.
-    
+
     Convenience function for instantiating AdaptiveEmbedder with common configuration
     patterns. Accepts cache directory and forwards all other arguments to constructor.
     Reduces boilerplate for standard use cases.
-    
+
     Args:
         cache_dir: Directory for model cache. If None, uses Hugging Face default
             (~/.cache/huggingface/). Can be string or Path.
         **kwargs: Additional keyword arguments passed to AdaptiveEmbedder.__init__().
             Examples: medical_model, general_model, medical_keywords, batch_size,
             device, show_progress. See AdaptiveEmbedder for full options.
-    
+
     Returns:
         Initialized AdaptiveEmbedder instance ready for encoding.
-    
+
     Example:
         >>> from scripts.vector_db.adaptive_embeddings import create_adaptive_embedder
         >>> # Simple creation
@@ -1122,12 +1121,12 @@ def create_adaptive_embedder(
         >>> embedder = create_adaptive_embedder(
         ...     medical_keywords=['rifampicin', 'isoniazid']
         ... )  # doctest: +SKIP
-    
+
     Note:
         Equivalent to: AdaptiveEmbedder(cache_dir=cache_dir, **kwargs)
         Use for quick prototyping and standard workflows. For full control,
         instantiate AdaptiveEmbedder directly.
-    
+
     See Also:
         AdaptiveEmbedder: Full class with all configuration options
         get_default_embedder: Factory for basic EmbeddingModel (non-adaptive)

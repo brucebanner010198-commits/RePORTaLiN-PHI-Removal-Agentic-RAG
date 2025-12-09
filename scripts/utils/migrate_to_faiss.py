@@ -82,7 +82,7 @@ def export_chromadb_collection(
         import chromadb
         from chromadb.config import Settings
     except ImportError:
-        raise ImportError("chromadb is required for migration. Install with: pip install chromadb")
+        raise ImportError("chromadb is required for migration. Run: uv sync")
 
     logger.info(f"Exporting ChromaDB collection: {collection_name}")
 
@@ -130,7 +130,7 @@ def export_qdrant_collection(
     try:
         from qdrant_client import QdrantClient
     except ImportError:
-        raise ImportError("qdrant-client is required. Install with: pip install qdrant-client")
+        raise ImportError("qdrant-client is required. Run: uv sync")
 
     logger.info(f"Exporting Qdrant collection: {collection_name}")
 

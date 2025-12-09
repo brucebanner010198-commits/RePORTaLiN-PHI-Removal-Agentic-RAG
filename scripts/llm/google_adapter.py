@@ -144,8 +144,7 @@ class GoogleAdapter(BaseLLMAdapter):
                 import google.generativeai as genai
             except ImportError:
                 raise ImportError(
-                    "google-generativeai package is required. "
-                    "Install with: pip install google-generativeai"
+                    "google-generativeai package is required. Run: uv sync"
                 )
 
             # Configure API key

@@ -155,8 +155,7 @@ class FAISSBackend:
         """
         if not FAISS_AVAILABLE:
             raise ImportError(
-                "FAISS is not installed. Install with: pip install faiss-cpu "
-                "or pip install faiss-gpu for GPU support."
+                "FAISS is not installed. Run: uv sync"
             )
 
         # Build config from arguments if not provided
