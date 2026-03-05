@@ -134,7 +134,7 @@ def build_faiss_index(
                 "source_type": c.source_type,
                 "chunk_seq": c.chunk_seq,
                 "doc_id": c.doc_id,
-                "text_preview": c.text[:120],
+                "text": c.text,
             }
         )
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")

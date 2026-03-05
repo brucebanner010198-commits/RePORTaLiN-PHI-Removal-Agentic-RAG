@@ -1,0 +1,145 @@
+"""Retrieve top-k evidence chunks from FAISS and assemble an EVIDENCE block.
+
+Phase 6.1 (main.instructions.md §6.1):
+  * Embed user query via sentence-transformers.
+  * Search FAISS index (built from CLEAN JSONL only).
+  * Return ranked evidence with chunk text + provenance metadata.
+  * Hard-fail if index path is under data/raw/ or data/keyvault/.
+"""
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Sequence
+
+import numpy as np
+
+from scripts.security.zone_guard import assert_not_raw, assert_not_keyvault
+
+__all__ = ["EvidenceChunk", "EvidenceBlock", "retrieve_evidence"]
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Data models
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class EvidenceChunk:
+    """Single retrieved chunk with score and provenance."""
+
+    chunk_id: str
+    text: str
+    score: float
+    source_file: str
+    source_type: str
+    record_index: int
+    chunk_seq: int
+    doc_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceBlock:
+    """Top-k evidence assembled for downstream LLM prompt."""
+
+    chunks: tuple[EvidenceChunk, ...]
+    query: str
+
+    @property
+    def texts(self) -> list[str]:
+        return [c.text for c in self.chunks]
+
+    def to_prompt_block(self) -> str:
+        """Format as a numbered EVIDENCE block for LLM context injection."""
+        parts: list[str] = []
+        for i, c in enumerate(self.chunks, 1):
+            parts.append(
+                f"[{i}] (chunk_id={c.chunk_id}, source={c.source_file}, "
+                f"type={c.source_type})\n{c.text}"
+            )
+        return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def retrieve_evidence(
+    query: str,
+    index_dir: str | Path,
+    *,
+    top_k: int = 5,
+    model_name: str = "all-MiniLM-L6-v2",
+    index_filename: str = "clean.faiss",
+    meta_filename: str = "clean_meta.json",
+) -> EvidenceBlock:
+    """Embed *query*, search FAISS, return :class:`EvidenceBlock`.
+
+    Args:
+        query: User question (post-PHI-gate).
+        index_dir: Directory containing FAISS index + sidecar metadata.
+                   Must NOT be under data/raw/ or data/keyvault/.
+        top_k: Number of chunks to retrieve.
+        model_name: Sentence-transformer model (must match indexing model).
+        index_filename: FAISS index filename.
+        meta_filename: Sidecar metadata filename.
+
+    Returns:
+        :class:`EvidenceBlock` with ranked evidence chunks.
+
+    Raises:
+        ZoneViolationError: if *index_dir* is raw or keyvault.
+        FileNotFoundError: if index or metadata file is missing.
+    """
+    index_dir = Path(index_dir)
+    assert_not_raw(index_dir)
+    assert_not_keyvault(index_dir)
+
+    idx_path = index_dir / index_filename
+    meta_path = index_dir / meta_filename
+    if not idx_path.exists():
+        raise FileNotFoundError(f"FAISS index not found: {idx_path}")
+    if not meta_path.exists():
+        raise FileNotFoundError(f"Metadata not found: {meta_path}")
+
+    # Lazy imports
+    import faiss
+    from sentence_transformers import SentenceTransformer
+
+    # Load index + metadata
+    index = faiss.read_index(str(idx_path))
+    meta: list[dict] = json.loads(meta_path.read_text(encoding="utf-8"))
+    logger.info("Loaded FAISS index: %d vectors, metadata: %d entries", index.ntotal, len(meta))
+
+    # Embed query
+    model = SentenceTransformer(model_name)
+    q_emb = model.encode([query], normalize_embeddings=True).astype(np.float32)
+
+    # Search
+    k = min(top_k, index.ntotal)
+    scores, ids = index.search(q_emb, k)
+
+    # Assemble evidence chunks
+    chunks: list[EvidenceChunk] = []
+    for score, vid in zip(scores[0], ids[0]):
+        if vid < 0:
+            continue  # FAISS returns -1 for missing results
+        m = meta[vid]
+        chunks.append(
+            EvidenceChunk(
+                chunk_id=m["chunk_id"],
+                text=m.get("text", m.get("text_preview", "")),
+                score=float(score),
+                source_file=m["source_file"],
+                source_type=m["source_type"],
+                record_index=m["record_index"],
+                chunk_seq=m["chunk_seq"],
+                doc_id=m.get("doc_id", ""),
+            )
+        )
+
+    logger.info("Retrieved %d evidence chunks for query (top_k=%d)", len(chunks), top_k)
+    return EvidenceBlock(chunks=tuple(chunks), query=query)
