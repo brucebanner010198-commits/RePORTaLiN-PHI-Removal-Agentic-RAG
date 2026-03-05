@@ -11,6 +11,7 @@ Package Architecture:
     **Core Pipeline Modules** (top-level):
         - load_dictionary: Parse and validate data dictionary Excel files
         - extract_data: Convert Excel datasets to JSONL format
+        - extract_pdf_data: Convert annotated PDFs to JSONL format
         - deidentify: Remove PHI/PII using country-specific patterns
 
     **Utility Subpackages**:
@@ -27,6 +28,7 @@ Public API:
 
     - load_study_dictionary: Parse data dictionary Excel → JSON
     - extract_excel_to_jsonl: Convert Excel datasets → JSONL records
+    - extract_pdfs_to_jsonl: Convert annotated PDFs → JSONL records
 
 Module Attributes:
     __version__ (str): Current package version from __version__.py
@@ -69,9 +71,12 @@ def __getattr__(name):
     elif name == 'extract_excel_to_jsonl':
         from .extract_data import extract_excel_to_jsonl
         return extract_excel_to_jsonl
+    elif name == 'extract_pdfs_to_jsonl':
+        from .extract_pdf_data import extract_pdfs_to_jsonl
+        return extract_pdfs_to_jsonl
     elif name == '__version__':
         from __version__ import __version__
         return __version__
     raise AttributeError(f"module 'scripts' has no attribute '{name}'")
 
-__all__ = ['load_study_dictionary', 'extract_excel_to_jsonl']
+__all__ = ['load_study_dictionary', 'extract_excel_to_jsonl', 'extract_pdfs_to_jsonl']

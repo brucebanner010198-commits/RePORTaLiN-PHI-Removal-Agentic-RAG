@@ -33,7 +33,10 @@ Directory Structure:
         │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
         │   ├── {STUDY_NAME}/              # Extracted JSONL records
         │   │   ├── original/              # Raw extraction output
-        │   │   └── cleaned/               # Validated/cleaned records
+        │   │   ├── cleaned/               # Validated/cleaned records
+        │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output
+        │   │       ├── original/          # Per-chunk JSONL files
+        │   │       └── by_section/        # Per-section JSONL files
         │   ├── deidentified/              # De-identified datasets (optional)
         │   └── vector_db/                 # Vector database storage
         │       ├── chroma_db/             # ChromaDB (primary backend)
@@ -127,6 +130,7 @@ __all__ = [
     'DATASETS_DIR', 'ANNOTATED_PDFS_DIR', 'DATA_DICTIONARY_DIR',
     # Output directories
     'DICTIONARY_EXCEL_FILE', 'DICTIONARY_JSON_OUTPUT_DIR',
+    'PDF_EXTRACTIONS_DIR',
     # Vector database configuration (legacy)
     'VECTOR_DB_DIR', 'QDRANT_STORAGE_PATH',
     'CHROMA_DB_PATH', 'PREFERRED_VECTOR_BACKEND',
@@ -310,6 +314,9 @@ DICTIONARY_EXCEL_FILE = os.path.join(
 
 DICTIONARY_JSON_OUTPUT_DIR = os.path.join(OUTPUT_DIR, "data_dictionary_mappings")
 """Output directory for processed data dictionary files."""
+
+PDF_EXTRACTIONS_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME, "pdf_extractions")
+"""Output directory for PDF-to-JSONL extraction results (original/ and by_section/)."""
 
 
 # ============================================================================
@@ -616,6 +623,7 @@ def ensure_directories() -> None:
         - `.logs/`: Application log files
         - `tmp/`: Temporary/scratch files
         - `output/data_dictionary_mappings/`: Parsed JSON dictionaries
+        - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/vector_db/`: Vector database storage base
         - `output/vector_db/qdrant_storage/`: Qdrant backend storage
 
@@ -655,6 +663,7 @@ def ensure_directories() -> None:
         LOGS_DIR,
         TMP_DIR,
         DICTIONARY_JSON_OUTPUT_DIR,
+        PDF_EXTRACTIONS_DIR,
         VECTOR_DB_DIR,
         QDRANT_STORAGE_PATH,
         # FAISS/BM25 directories (v2.0)

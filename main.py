@@ -67,6 +67,7 @@ from typing import Callable, Any
 from pathlib import Path
 from scripts.load_dictionary import load_study_dictionary
 from scripts.extract_data import extract_excel_to_jsonl
+from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 from scripts.deidentify import deidentify_dataset, DeidentificationConfig
 from scripts.utils import logging_system as log
 # Vector database ingestion modules
@@ -296,6 +297,8 @@ For detailed documentation, see the Sphinx docs or README.md
                             "Default: Simple mode (INFO level, minimal console output)")
     
     # Vector database arguments
+    parser.add_argument('--extract-pdfs', action='store_true',
+                       help="Extract annotated PDFs to JSONL format")
     parser.add_argument('--ingest-pdfs', action='store_true',
                        help="Ingest all PDF forms to vector database")
     parser.add_argument('--ingest-records', action='store_true',
@@ -356,6 +359,10 @@ For detailed documentation, see the Sphinx docs or README.md
         run_step("Step 1: Extracting Raw Data to JSONL", extract_excel_to_jsonl)
     else:
         log.info("--- Skipping Step 1: Data Extraction ---")
+
+    # PDF extraction step (opt-in)
+    if args.extract_pdfs:
+        run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
 
     # De-identification step (opt-in for now)
     if args.enable_deidentification and not args.skip_deidentification:

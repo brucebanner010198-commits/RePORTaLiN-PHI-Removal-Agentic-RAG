@@ -63,7 +63,7 @@ STREAMLIT_PORT ?= 8501
 # PHONY TARGETS DECLARATION
 # =============================================================================
 
-.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
+.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
 
 # =============================================================================
 # DEFAULT GOAL
@@ -108,6 +108,10 @@ help:
 	@echo "  make run                      - Run pipeline (no de-identification)"
 	@echo "  make run-deidentify           - Run pipeline WITH de-identification"
 	@echo "  make run-deidentify-plain     - Run WITH de-identification (NO encryption)"
+	@echo ""
+	@echo "$(ORANGE)Data Extraction:$(NC)"
+	@echo "  make extract-pdfs             - Extract annotated PDFs to JSONL"
+	@echo "  make extract-pdfs-force       - Extract PDFs (force reprocess all)"
 	@echo ""
 	@echo "$(ORANGE)Data Ingestion-RAG:$(NC)"
 	@echo "  make ingest-pdfs              - Ingest PDF forms into vector database"
@@ -288,6 +292,21 @@ run-deidentify-plain:
 	@printf "Press Enter to continue or Ctrl+C to cancel..." && read confirm
 	@$(PYTHON_CMD) main.py --enable-deidentification --no-encryption
 	@echo "$(GREEN)✓ Pipeline completed$(NC)"
+
+# =============================================================================
+# PDF DATA EXTRACTION (PDF → JSONL)
+# =============================================================================
+
+extract-pdfs:
+	@echo "$(BLUE)Extracting annotated PDFs to JSONL...$(NC)"
+	@echo "$(YELLOW)Output: output/<study>/pdf_extractions/$(NC)"
+	@$(PYTHON_CMD) -m scripts.extract_pdf_data
+	@echo "$(GREEN)✓ PDF extraction completed$(NC)"
+
+extract-pdfs-force:
+	@echo "$(BLUE)Extracting annotated PDFs to JSONL (force reprocess)...$(NC)"
+	@$(PYTHON_CMD) -m scripts.extract_pdf_data --force
+	@echo "$(GREEN)✓ PDF extraction completed$(NC)"
 
 # =============================================================================
 # VECTOR DATABASE INGESTION
