@@ -1,0 +1,141 @@
+"""Tests for Phase 7: FastAPI endpoints.
+
+Tests the API contract (request/response shapes, status codes, variable search)
+using FastAPI TestClient with mocked pipeline.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+# =========================================================================
+# Fixtures
+# =========================================================================
+
+@pytest.fixture()
+def registry_dir(tmp_path: Path) -> Path:
+    d = tmp_path / "variables"
+    d.mkdir()
+    records = [
+        {"variable": "AGE", "label": "Age at Enrollment", "type": "num", "table": "Enrollment",
+         "in_dictionary": True, "in_dataset": True, "in_pdf": True},
+        {"variable": "SEX", "label": "Sex", "type": "char", "table": "Enrollment",
+         "in_dictionary": True, "in_dataset": True, "in_pdf": False},
+        {"variable": "SUBJID", "label": "Subject ID", "type": "char", "table": "Enrollment",
+         "in_dictionary": True, "in_dataset": False, "in_pdf": False},
+    ]
+    (d / "variables.jsonl").write_text(
+        "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8",
+    )
+    return d
+
+
+@pytest.fixture()
+def client(registry_dir: Path):
+    """TestClient with patched registry path."""
+    with patch("scripts.api.app._get_registry_path", return_value=str(registry_dir)):
+        from scripts.api.app import app
+        yield TestClient(app)
+
+
+# =========================================================================
+# Health
+# =========================================================================
+
+class TestHealth:
+    def test_health(self, client: TestClient) -> None:
+        r = client.get("/health")
+        assert r.status_code == 200
+        assert r.json()["status"] == "ok"
+
+
+# =========================================================================
+# Variable search
+# =========================================================================
+
+class TestVariableSearch:
+    def test_search_returns_matches(self, client: TestClient) -> None:
+        r = client.get("/variables/search", params={"q": "AGE"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] >= 1
+        assert any(v["variable"] == "AGE" for v in data["results"])
+
+    def test_search_case_insensitive(self, client: TestClient) -> None:
+        r = client.get("/variables/search", params={"q": "age"})
+        assert r.status_code == 200
+        assert r.json()["total"] >= 1
+
+    def test_search_no_results(self, client: TestClient) -> None:
+        r = client.get("/variables/search", params={"q": "NONEXISTENT"})
+        assert r.status_code == 200
+        assert r.json()["total"] == 0
+
+    def test_search_includes_warnings(self, client: TestClient) -> None:
+        r = client.get("/variables/search", params={"q": "SEX"})
+        sex = r.json()["results"][0]
+        assert "Not found in PDF" in sex["warnings"]
+
+    def test_best_case_no_warnings(self, client: TestClient) -> None:
+        r = client.get("/variables/search", params={"q": "AGE"})
+        age = next(v for v in r.json()["results"] if v["variable"] == "AGE")
+        assert age["warnings"] == []
+
+
+# =========================================================================
+# Variable detail
+# =========================================================================
+
+class TestVariableDetail:
+    def test_get_existing(self, client: TestClient) -> None:
+        r = client.get("/variables/AGE")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["variable"] == "AGE"
+        assert data["in_dictionary"] is True
+        assert data["warnings"] == []
+
+    def test_case_insensitive_lookup(self, client: TestClient) -> None:
+        r = client.get("/variables/age")
+        assert r.status_code == 200
+
+    def test_not_found_404(self, client: TestClient) -> None:
+        r = client.get("/variables/NONEXISTENT")
+        assert r.status_code == 404
+
+    def test_non_best_case_has_warnings(self, client: TestClient) -> None:
+        r = client.get("/variables/SUBJID")
+        data = r.json()
+        assert "Not part of dataset" in data["warnings"]
+        assert "Not found in PDF" in data["warnings"]
+
+
+# =========================================================================
+# Query endpoint (mocked pipeline)
+# =========================================================================
+
+class TestQueryEndpoint:
+    @patch("scripts.api.app.execute_query")
+    def test_query_returns_response(self, mock_exec, client: TestClient) -> None:
+        from scripts.api.models import QueryResponse
+        mock_exec.return_value = QueryResponse(
+            answer_markdown="The answer is 42.",
+            variables_used=["AGE"],
+        )
+        r = client.post("/query", json={"study_id": "test", "question": "What is age?"})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["answer_markdown"] == "The answer is 42."
+
+    def test_query_empty_question_rejected(self, client: TestClient) -> None:
+        r = client.post("/query", json={"study_id": "test", "question": ""})
+        assert r.status_code == 422  # validation error
+
+    def test_query_missing_question_rejected(self, client: TestClient) -> None:
+        r = client.post("/query", json={"study_id": "test"})
+        assert r.status_code == 422
