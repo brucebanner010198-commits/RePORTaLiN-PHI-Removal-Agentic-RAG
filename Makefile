@@ -63,7 +63,7 @@ STREAMLIT_PORT ?= 8501
 # PHONY TARGETS DECLARATION
 # =============================================================================
 
-.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format status commit setup-all fresh-start nuke
+.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke
 
 # =============================================================================
 # DEFAULT GOAL
@@ -124,6 +124,9 @@ help:
 	@echo "  make test                     - Run tests"
 	@echo "  make lint                     - Check code style"
 	@echo "  make format                   - Format code"
+	@echo "  make typecheck                - Run mypy type checks"
+	@echo "  make audit                    - Scan dependencies for vulnerabilities"
+	@echo "  make ci                       - Run all CI gates (lint+types+test+audit)"
 	@echo "  make status                   - Show project status summary"
 	@echo ""
 	@echo "$(GREEN)Documentation:$(NC)"
@@ -548,6 +551,19 @@ format:
 	@echo "$(BLUE)Formatting code with black...$(NC)"
 	@uv run black scripts/ main.py config.py
 	@echo "$(GREEN)✓ Code formatted$(NC)"
+
+audit:
+	@echo "$(BLUE)Running dependency vulnerability scan...$(NC)"
+	@uv run python -m pip_audit --strict --desc 2>&1 || { echo "$(RED)✗ Vulnerabilities found — see above$(NC)"; exit 1; }
+	@echo "$(GREEN)✓ No high-severity vulnerabilities$(NC)"
+
+typecheck:
+	@echo "$(BLUE)Running mypy type checks...$(NC)"
+	@uv run mypy scripts/ main.py config.py --ignore-missing-imports
+	@echo "$(GREEN)✓ Type checks passed$(NC)"
+
+ci: lint typecheck test audit
+	@echo "$(GREEN)✓ All CI gates passed$(NC)"
 
 status:
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"

@@ -254,10 +254,13 @@ data/data_dictionary_and_mapping_specifications/~$*.xlsx
 docs/.vision/
 docs/.vision/**
 
-# Documentation Policy: NO .md files except README.md
-# All documentation goes in docs/sphinx/*.rst files
+# Documentation Policy: NO .md files except README.md and docs/*.md
+# All long-form documentation goes in docs/sphinx/*.rst files
 *.md
 !README.md
+!docs/workspace_audit.md
+!docs/gap_analysis.md
+!.github/instructions/*.md
 
 # Temporary documentation files
 FIXES.md

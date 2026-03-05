@@ -17,7 +17,7 @@
 
 [project]
 name = "reportalin"
-version = "0.9.1"
+dynamic = ["version"]
 description = "RePORTaLiN: Clinical Research Data De-identification and Analysis Platform with Agentic RAG"
 readme = "README.md"
 license = { text = "MIT" }
@@ -192,6 +192,7 @@ dev = [
     "mypy>=1.5.0,<2.0.0",
     "pre-commit>=3.5.0,<4.0.0",
     "ipython>=8.0.0,<9.0.0",
+    "pip-audit>=2.7.0,<3.0.0",
 ]
 
 docs = [
@@ -208,6 +209,10 @@ docs = [
 [build-system]
 requires = ["hatchling>=1.18.0"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "__version__.py"
+pattern = '^__version__:\s*str\s*=\s*"(?P<version>[^"]+)"'
 
 [tool.hatch.build.targets.wheel]
 packages = ["scripts", "config.py", "main.py", "__version__.py"]
