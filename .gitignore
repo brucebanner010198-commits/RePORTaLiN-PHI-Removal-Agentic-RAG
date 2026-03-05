@@ -260,7 +260,7 @@ docs/.vision/**
 !README.md
 !docs/workspace_audit.md
 !docs/gap_analysis.md
-!.github/instructions/*.md
+.github/instructions/*.md
 
 # Temporary documentation files
 FIXES.md
