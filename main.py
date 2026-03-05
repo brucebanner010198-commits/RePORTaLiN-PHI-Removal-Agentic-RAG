@@ -70,6 +70,12 @@ from scripts.extract_data import extract_excel_to_jsonl
 from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 from scripts.deidentify import deidentify_dataset, DeidentificationConfig
 from scripts.utils import logging_system as log
+# Phase 3/4 pipeline modules
+from scripts.security.phi_sanitizer import sanitize_raw_jsonl
+from scripts.variables.registry_builder import build_variable_registry
+# Phase 5: FAISS indexing modules
+from scripts.vector_db.clean_chunker import chunk_clean_jsonl
+from scripts.vector_db.faiss_indexer import build_faiss_index
 # Vector database ingestion modules
 from scripts.vector_db.ingest_pdfs import ingest_pdfs_to_vectordb
 from scripts.vector_db.ingest_records import ingest_records_to_vectordb
@@ -211,7 +217,7 @@ def main() -> None:
             --skip-dictionary           Skip Step 0
             --skip-extraction           Skip Step 1
             --skip-deidentification     Skip Step 2
-            --enable-deidentification   Enable PHI/PII removal
+            --enable-deidentification   Enable PHI/PII de-identification
         
         **De-identification Options:**
             -c, --countries CODE [CODE ...]  Process specific countries (IN US BR)
@@ -296,6 +302,14 @@ For detailed documentation, see the Sphinx docs or README.md
                        help="Enable verbose (DEBUG) logging with detailed context. "
                             "Default: Simple mode (INFO level, minimal console output)")
     
+    # Phase 3/4: PHI sanitization + Variable registry
+    parser.add_argument('--sanitize', action='store_true',
+                       help="Run offline PHI sanitization (raw → clean dataset JSONL)")
+    parser.add_argument('--build-registry', action='store_true',
+                       help="Build variable registry from clean JSONL Trio sources")
+    parser.add_argument('--build-index', action='store_true',
+                       help="Chunk clean JSONL and build FAISS index in data/index/")
+
     # Vector database arguments
     parser.add_argument('--extract-pdfs', action='store_true',
                        help="Extract annotated PDFs to JSONL format")
@@ -428,6 +442,43 @@ For detailed documentation, see the Sphinx docs or README.md
         log.info("--- Skipping Step 2: De-identification ---")
     else:
         log.info("--- De-identification disabled (use --enable-deidentification to enable) ---")
+
+    # Phase 3: Offline PHI sanitization (raw → clean dataset JSONL)
+    if args.sanitize:
+        def run_sanitization():
+            raw = Path(config.OUTPUT_DIR) / config.STUDY_NAME
+            clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
+            audit = Path(config.STUDY_CLEAN_AUDIT_DIR)
+            vault = Path(config.STUDY_KEYVAULT_DIR)
+            log.info(f"Sanitizing: {raw} → {clean_jsonl}")
+            return sanitize_raw_jsonl(raw, clean_jsonl, audit, vault)
+        run_step("Step 3: Offline PHI Sanitization", run_sanitization)
+
+    # Phase 4: Variable registry from clean JSONL Trio
+    if args.build_registry:
+        def run_registry():
+            clean_base = Path(config.STUDY_CLEAN_JSONL_DIR)
+            dict_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
+            pdf_dir = Path(config.PDF_EXTRACTIONS_DIR)
+            out = Path(config.STUDY_CLEAN_VARIABLES_DIR)
+            log.info(f"Building variable registry → {out}")
+            reg = build_variable_registry(dict_dir, clean_base, pdf_dir, out)
+            log.info(f"Registry: {len(reg)} variables written")
+            return reg
+        run_step("Step 4: Building Variable Registry", run_registry)
+
+    # Phase 5: Chunk clean JSONL → FAISS index
+    if args.build_index:
+        def run_indexing():
+            clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
+            idx_dir = Path(config.STUDY_INDEX_DIR)
+            log.info(f"Chunking: {clean_jsonl}")
+            chunks = chunk_clean_jsonl(clean_jsonl)
+            log.info(f"Produced {len(chunks)} chunks → indexing into {idx_dir}")
+            result = build_faiss_index(chunks, idx_dir)
+            log.info(f"Index: {result.num_chunks} vectors, dim={result.embedding_dim}")
+            return result
+        run_step("Step 5: Building FAISS Index", run_indexing)
 
     # Vector database ingestion
     if args.ingest_pdfs:

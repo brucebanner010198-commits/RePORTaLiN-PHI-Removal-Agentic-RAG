@@ -127,6 +127,19 @@ def __getattr__(name):
     elif name == "RerankerConfig":
         from .cross_encoder_reranker import RerankerConfig
         return RerankerConfig
+    # Phase 5: Clean JSONL chunking + FAISS indexing
+    elif name == "Chunk":
+        from .clean_chunker import Chunk
+        return Chunk
+    elif name == "chunk_clean_jsonl":
+        from .clean_chunker import chunk_clean_jsonl
+        return chunk_clean_jsonl
+    elif name == "build_faiss_index":
+        from .faiss_indexer import build_faiss_index
+        return build_faiss_index
+    elif name == "IndexResult":
+        from .faiss_indexer import IndexResult
+        return IndexResult
     elif name == "IngestionPipeline":
         # Placeholder for future implementation
         raise NotImplementedError("IngestionPipeline not yet implemented")
@@ -154,6 +167,11 @@ __all__ = [
     "HybridConfig",
     "CrossEncoderReranker",
     "RerankerConfig",
+    # Phase 5: Clean JSONL chunking + FAISS indexing
+    "Chunk",
+    "chunk_clean_jsonl",
+    "build_faiss_index",
+    "IndexResult",
     # Future placeholders
     "IngestionPipeline",
     "search_dual_db",

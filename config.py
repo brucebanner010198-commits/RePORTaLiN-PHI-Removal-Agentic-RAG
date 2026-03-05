@@ -123,7 +123,14 @@ DEFAULT_DATASET_NAME = "Indo-VAP"  # Default study name
 # Explicitly define public API
 __all__ = [
     # Base paths
-    'BASE_DIR', 'DATA_DIR', 'OUTPUT_DIR', 'LOGS_DIR', 'TMP_DIR',
+    'BASE_DIR', 'DATA_DIR', 'RAW_DATA_DIR', 'OUTPUT_DIR', 'LOGS_DIR', 'TMP_DIR',
+    # Canonical data zones (Phase 2)
+    'CLEAN_DIR', 'CLEAN_JSONL_DIR', 'CLEAN_AUDIT_DIR', 'CLEAN_VARIABLES_DIR',
+    'INDEX_DIR', 'KEYVAULT_DIR', 'SESSION_TMP_DIR',
+    # Study-scoped zone paths
+    'study_zone_path',
+    'STUDY_CLEAN_JSONL_DIR', 'STUDY_CLEAN_AUDIT_DIR', 'STUDY_CLEAN_VARIABLES_DIR',
+    'STUDY_INDEX_DIR', 'STUDY_KEYVAULT_DIR',
     # Study configuration
     'STUDY_NAME', 'STUDY_DATA_DIR',
     # Study data directories
@@ -173,7 +180,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals()
 """Absolute path to the project root directory."""
 
 DATA_DIR = os.path.join(BASE_DIR, "data")
-"""Path to the data directory containing all study data."""
+"""Path to the top-level data directory."""
+
+RAW_DATA_DIR = os.path.join(DATA_DIR, "raw")
+"""Raw Vault: raw Trio files + raw JSONL. Contains PHI — never expose to LLM."""
 
 OUTPUT_DIR = os.path.join(BASE_DIR, "output")
 """Base directory for all output files."""
@@ -183,6 +193,39 @@ LOGS_DIR = os.path.join(BASE_DIR, ".logs")
 
 TMP_DIR = os.path.join(BASE_DIR, "tmp")
 """Directory for temporary files."""
+
+# ============================================================================
+# CANONICAL DATA ZONES (Phase 2)
+# ============================================================================
+
+CLEAN_DIR = os.path.join(DATA_DIR, "clean")
+"""Clean Zone root: de-identified JSONL + variable registry artifacts."""
+
+CLEAN_JSONL_DIR = os.path.join(CLEAN_DIR, "jsonl")
+"""De-identified JSONL outputs (dataset sanitized; PDF + dictionary forwarded)."""
+
+CLEAN_AUDIT_DIR = os.path.join(CLEAN_DIR, "audit")
+"""PHI audit reports."""
+
+CLEAN_VARIABLES_DIR = os.path.join(CLEAN_DIR, "variables")
+"""Variable registry artifacts."""
+
+INDEX_DIR = os.path.join(DATA_DIR, "index")
+"""Index Zone root: FAISS indexes and metadata. Built from CLEAN only."""
+
+KEYVAULT_DIR = os.path.join(DATA_DIR, "keyvault")
+"""Key Vault root: encrypted mapping artifacts. Never mount into LLM runtime."""
+
+SESSION_TMP_DIR = os.path.join(DATA_DIR, "session_tmp")
+"""Ephemeral session data. Must be wipeable."""
+
+
+def study_zone_path(zone_root: str, study: Optional[str] = None) -> str:
+    """Return ``zone_root/{study}/``, defaulting to the active STUDY_NAME.
+
+    Every data zone is study-scoped so multiple studies coexist cleanly.
+    """
+    return os.path.join(zone_root, study or STUDY_NAME)
 
 
 # ============================================================================
@@ -240,7 +283,7 @@ def detect_study_name() -> str:
         validate_config: Validates that the detected study actually exists
         STUDY_NAME: Module-level constant storing the detected study name
     """
-    if not os.path.exists(DATA_DIR):
+    if not os.path.exists(RAW_DATA_DIR):
         return DEFAULT_DATASET_NAME
 
     try:
@@ -249,15 +292,15 @@ def detect_study_name() -> str:
 
         # Get all potential study directories
         candidates = [
-            d for d in os.listdir(DATA_DIR)
-            if os.path.isdir(os.path.join(DATA_DIR, d))
+            d for d in os.listdir(RAW_DATA_DIR)
+            if os.path.isdir(os.path.join(RAW_DATA_DIR, d))
             and not d.startswith('.')
             and d not in exclude_dirs
         ]
 
         # Find first directory with valid study structure
         for candidate in sorted(candidates):
-            study_path = os.path.join(DATA_DIR, candidate)
+            study_path = os.path.join(RAW_DATA_DIR, candidate)
             datasets_path = os.path.join(study_path, 'datasets')
 
             # Valid study must have datasets/ directory
@@ -279,8 +322,24 @@ def detect_study_name() -> str:
 STUDY_NAME = detect_study_name()
 """Name of the current study, automatically detected from data directory."""
 
-STUDY_DATA_DIR = os.path.join(DATA_DIR, STUDY_NAME)
-"""Base directory for the current study's data (e.g., data/Indo-VAP/)."""
+STUDY_DATA_DIR = os.path.join(RAW_DATA_DIR, STUDY_NAME)
+"""Base directory for the current study's raw data (e.g., data/raw/Indo-VAP/)."""
+
+# Pre-computed study-scoped zone paths for the active study
+STUDY_CLEAN_JSONL_DIR = study_zone_path(CLEAN_JSONL_DIR)
+"""data/clean/jsonl/{STUDY_NAME}/ — sanitized JSONL for the active study."""
+
+STUDY_CLEAN_AUDIT_DIR = study_zone_path(CLEAN_AUDIT_DIR)
+"""data/clean/audit/{STUDY_NAME}/ — PHI audit reports for the active study."""
+
+STUDY_CLEAN_VARIABLES_DIR = study_zone_path(CLEAN_VARIABLES_DIR)
+"""data/clean/variables/{STUDY_NAME}/ — variable registry for the active study."""
+
+STUDY_INDEX_DIR = study_zone_path(INDEX_DIR)
+"""data/index/{STUDY_NAME}/ — FAISS artifacts for the active study."""
+
+STUDY_KEYVAULT_DIR = study_zone_path(KEYVAULT_DIR)
+"""data/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
 
 
 # ============================================================================
@@ -670,6 +729,19 @@ def ensure_directories() -> None:
         FAISS_INDEX_DIR,
         FAISS_SESSION_INDEX_DIR,
         BM25_INDEX_DIR,
+        # Canonical data zones (Phase 2)
+        CLEAN_JSONL_DIR,
+        CLEAN_AUDIT_DIR,
+        CLEAN_VARIABLES_DIR,
+        INDEX_DIR,
+        KEYVAULT_DIR,
+        SESSION_TMP_DIR,
+        # Study-scoped zone directories
+        STUDY_CLEAN_JSONL_DIR,
+        STUDY_CLEAN_AUDIT_DIR,
+        STUDY_CLEAN_VARIABLES_DIR,
+        STUDY_INDEX_DIR,
+        STUDY_KEYVAULT_DIR,
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)
@@ -737,13 +809,13 @@ def validate_config() -> None:
         main.py: Calls this at startup and handles FileNotFoundError
         detect_study_name: Auto-detects study name used in validation
     """
-    if not os.path.exists(DATA_DIR):
-        raise FileNotFoundError(f"Data directory not found: {DATA_DIR}")
+    if not os.path.exists(RAW_DATA_DIR):
+        raise FileNotFoundError(f"Raw data directory not found: {RAW_DATA_DIR}")
 
     if not os.path.exists(STUDY_DATA_DIR):
         raise FileNotFoundError(
             f"Study directory not found: {STUDY_DATA_DIR}\n"
-            f"Expected structure: data/{STUDY_NAME}/"
+            f"Expected structure: data/raw/{STUDY_NAME}/"
         )
 
     if not os.path.exists(DATASETS_DIR):

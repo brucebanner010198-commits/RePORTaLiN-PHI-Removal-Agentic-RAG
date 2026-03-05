@@ -205,6 +205,10 @@ output/dataset/
 *_pii.json
 *_sensitive.*
 
+# PHI audit artifacts (generated during sanitization)
+phi_report.json
+phi_report_*.json
+
 # ============================================================================
 # 11. Data Science & ML Artifacts
 # ============================================================================
@@ -237,7 +241,35 @@ cache/
 *.db-journal
 
 # ============================================================================
-# 14. Project-Specific
+# 14. Canonical Data Zones (CRITICAL - PHI/PII protection)
+# ============================================================================
+# Raw Vault — contains PHI, never expose to LLM, never commit
+data/raw/
+data/raw/**
+data/Indo-VAP.zip
+
+# Clean Zone — de-identified JSONL + variable registry artifacts
+data/clean/
+data/clean/**
+
+# Index Zone — FAISS indexes and metadata (built from CLEAN only)
+data/index/
+data/index/**
+
+# Key Vault — encrypted mapping artifacts (NEVER mount into LLM runtime)
+data/keyvault/
+data/keyvault/**
+
+# Session tmp — ephemeral, wipeable at any time
+data/session_tmp/
+data/session_tmp/**
+
+# Legacy data location (will be removed after full migration verified)
+data/Indo-VAP/
+data/Indo-VAP/**
+
+# ============================================================================
+# 15. Project-Specific
 # ============================================================================
 # Excel temporary files
 data/data_dictionary_and_mapping_specifications/~$*.xlsx

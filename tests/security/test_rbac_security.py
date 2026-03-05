@@ -4,11 +4,13 @@ Tests for RBAC and Variable Guardrail
 Tests for role-based access control and variable protection.
 """
 
-import pytest
-import sys
-from pathlib import Path
-import tempfile
+import importlib.util
 import json
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -380,7 +382,7 @@ class TestEncryptedLogging:
         assert any(s in "api_key" for s in config.sensitive_fields)
 
     @pytest.mark.skipif(
-        True,  # Skip by default - requires cryptography
+        not importlib.util.find_spec("cryptography"),
         reason="Requires cryptography library"
     )
     def test_keypair_generation(self):
