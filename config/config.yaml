@@ -15,7 +15,7 @@ app:
 # ============================================================
 llm:
   # Default provider (can be overridden by environment variable LLM_PROVIDER)
-  provider: llamacpp  # llamacpp | ollama | openai | anthropic | google
+  provider: openai  # openai | anthropic | google | ollama | llamacpp | vllm | custom
 
   # LlamaCpp settings (for local GGUF models)
   llamacpp:
@@ -52,6 +52,22 @@ llm:
     model: gemini-1.5-pro
     max_tokens: 4096
     temperature: 0.7
+
+  # vLLM settings (HPC mode — OpenAI-compatible endpoint)
+  vllm:
+    base_url: http://localhost:8000/v1
+    model: meta-llama/Llama-3-8B-Instruct
+    max_tokens: 2048
+    temperature: 0.7
+    # api_key not needed for local vLLM; set VLLM_API_KEY env var if required
+
+  # Custom OpenAI-compatible endpoint
+  custom:
+    base_url: http://localhost:8080/v1
+    model: my-model
+    max_tokens: 2048
+    temperature: 0.7
+    # Set CUSTOM_LLM_API_KEY env var for authentication
 
 # ============================================================
 # Embedding Model Configuration

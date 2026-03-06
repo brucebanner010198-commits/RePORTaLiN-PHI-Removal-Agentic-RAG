@@ -135,6 +135,9 @@ from .sync_adapter import (
     get_sync_adapter_blocking
 )
 
+# Unified thin client (Phase 9)
+from .llm_client import get_llm_callable, load_llm_config
+
 # Provider adapters (lazy-loaded in factory, but available for direct import)
 # These will raise ImportError if their dependencies aren't installed
 try:
@@ -194,6 +197,10 @@ __all__ = [
     "SyncLLMAdapter",
     "MockLLMAdapter",
     "get_sync_adapter_blocking",
+
+    # Unified thin client (Phase 9)
+    "get_llm_callable",
+    "load_llm_config",
 
     # Provider adapters (may be None if dependencies not installed)
     "OpenAIAdapter",
