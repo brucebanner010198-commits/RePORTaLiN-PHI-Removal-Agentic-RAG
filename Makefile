@@ -108,8 +108,12 @@ help:
 	@echo "  make run                      - Run pipeline (no de-identification)"
 	@echo "  make run-deidentify           - Run pipeline WITH de-identification"
 	@echo "  make run-deidentify-plain     - Run WITH de-identification (NO encryption)"
+	@echo "  make pipeline                 - 🔁 Full E2E: Extract → Sanitize → Registry → Index"
 	@echo "  make sanitize                 - Run offline PHI sanitization (raw → clean)"
 	@echo "  make build-registry           - Build variable registry from clean JSONL"
+	@echo "  make build-index              - Build FAISS index from clean JSONL"
+	@echo "  make serve                    - Start FastAPI server (http://localhost:8000)"
+	@echo "  make serve-prod               - Start FastAPI server (production, 4 workers)"
 	@echo ""
 	@echo "$(ORANGE)Data Extraction:$(NC)"
 	@echo "  make extract-pdfs             - Extract annotated PDFs to JSONL"
@@ -327,6 +331,35 @@ build-index:
 	@echo "$(YELLOW)Output: data/index/<study>/clean.faiss$(NC)"
 	@$(PYTHON_CMD) main.py --skip-dictionary --skip-extraction --build-index
 	@echo "$(GREEN)✓ FAISS index built$(NC)"
+
+# =============================================================================
+# FULL END-TO-END PIPELINE (§2.2: Extract → Sanitize → Registry → Index)
+# =============================================================================
+
+pipeline:
+	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
+	@echo "$(CYAN)  Full Pipeline: Extract → Sanitize → Registry → Index$(NC)"
+	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
+	@$(PYTHON_CMD) main.py --pipeline
+	@echo "$(GREEN)✓ Full pipeline completed — ready to serve$(NC)"
+
+# =============================================================================
+# API SERVER (FastAPI + Uvicorn)
+# =============================================================================
+
+FASTAPI_PORT ?= 8000
+
+serve:
+	@echo "$(BLUE)Starting RePORTaLiN API server...$(NC)"
+	@echo "$(YELLOW)URL: http://localhost:$(FASTAPI_PORT)$(NC)"
+	@echo "$(YELLOW)Docs: http://localhost:$(FASTAPI_PORT)/docs$(NC)"
+	@echo "$(YELLOW)Press Ctrl+C to stop$(NC)"
+	@echo ""
+	@$(RUN_PREFIX) uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --reload
+
+serve-prod:
+	@echo "$(BLUE)Starting RePORTaLiN API server (production)...$(NC)"
+	@$(RUN_PREFIX) uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --workers 4
 
 # =============================================================================
 # PDF DATA EXTRACTION (PDF → JSONL)

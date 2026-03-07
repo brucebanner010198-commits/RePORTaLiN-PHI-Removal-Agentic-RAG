@@ -335,7 +335,7 @@ For detailed documentation, see the Sphinx docs or README.md
         "Default: Simple mode (INFO level, minimal console output)",
     )
 
-    # Phase 3/4: PHI sanitization + Variable registry
+    # Phase 3/4/5: PHI sanitization + Variable registry + Indexing
     parser.add_argument(
         "--sanitize",
         action="store_true",
@@ -350,6 +350,11 @@ For detailed documentation, see the Sphinx docs or README.md
         "--build-index",
         action="store_true",
         help="Chunk clean JSONL and build FAISS index in data/index/",
+    )
+    parser.add_argument(
+        "--pipeline",
+        action="store_true",
+        help="Run full §2.2 pipeline: Extract → PDFs → Sanitize → Registry → Index",
     )
 
     # Vector database arguments
@@ -373,6 +378,16 @@ For detailed documentation, see the Sphinx docs or README.md
         argcomplete.autocomplete(parser)
 
     args = parser.parse_args()
+
+    # --pipeline expands to the full §2.2 chain:
+    #   Extract(0+1) → PDFs(1b) → Sanitize(3) → Registry(4) → Index(5)
+    if args.pipeline:
+        args.skip_dictionary = False
+        args.skip_extraction = False
+        args.extract_pdfs = True
+        args.sanitize = True
+        args.build_registry = True
+        args.build_index = True
 
     # Set log level and mode: Default = simple mode (INFO, minimal console)
     # Only --verbose flag enables DEBUG mode with full console output
