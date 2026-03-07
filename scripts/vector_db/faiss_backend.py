@@ -36,23 +36,23 @@ import os
 import pickle
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 import numpy as np
 
 try:
     import faiss
+
     FAISS_AVAILABLE = True
 except ImportError:
     FAISS_AVAILABLE = False
     faiss = None
 
 from sentence_transformers import SentenceTransformer
-from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['FAISSBackend', 'SearchResult', 'FAISSConfig']
+__all__ = ["FAISSBackend", "SearchResult", "FAISSConfig"]
 
 
 @dataclass
@@ -66,20 +66,21 @@ class SearchResult:
         metadata: Optional metadata dictionary
         rank: Position in search results (1-indexed)
     """
+
     id: str
     content: str
     score: float
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     rank: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary representation."""
         return {
-            'id': self.id,
-            'content': self.content,
-            'score': self.score,
-            'metadata': self.metadata,
-            'rank': self.rank
+            "id": self.id,
+            "content": self.content,
+            "score": self.score,
+            "metadata": self.metadata,
+            "rank": self.rank,
         }
 
 
@@ -95,6 +96,7 @@ class FAISSConfig:
         batch_size: Batch size for embedding generation
         show_progress: Whether to show progress bars
     """
+
     embedding_model: str = "BAAI/bge-m3"
     dimension: int = 1024
     use_gpu: bool = False
@@ -134,11 +136,11 @@ class FAISSBackend:
 
     def __init__(
         self,
-        config: Optional[FAISSConfig] = None,
-        embedding_model: Optional[str] = None,
-        dimension: Optional[int] = None,
+        config: FAISSConfig | None = None,
+        embedding_model: str | None = None,
+        dimension: int | None = None,
         use_gpu: bool = False,
-        index_path: Optional[Path] = None
+        index_path: Path | None = None,
     ):
         """Initialize FAISS backend.
 
@@ -154,23 +156,21 @@ class FAISSBackend:
             ValueError: If dimension mismatch with loaded index
         """
         if not FAISS_AVAILABLE:
-            raise ImportError(
-                "FAISS is not installed. Run: uv sync"
-            )
+            raise ImportError("FAISS is not installed. Run: uv sync")
 
         # Build config from arguments if not provided
         if config is None:
             config = FAISSConfig(
                 embedding_model=embedding_model or "BAAI/bge-m3",
                 dimension=dimension or 1024,
-                use_gpu=use_gpu
+                use_gpu=use_gpu,
             )
 
         self.config = config
-        self._embedder: Optional[SentenceTransformer] = None
-        self._index: Optional[faiss.Index] = None
-        self._documents: List[tuple] = []  # (id, content, metadata)
-        self._id_to_idx: Dict[str, int] = {}  # Fast ID lookup
+        self._embedder: SentenceTransformer | None = None
+        self._index: faiss.Index | None = None
+        self._documents: list[tuple] = []  # (id, content, metadata)
+        self._id_to_idx: dict[str, int] = {}  # Fast ID lookup
 
         # Load existing index if path provided
         if index_path:
@@ -182,8 +182,7 @@ class FAISSBackend:
         if self._embedder is None:
             logger.info(f"Loading embedding model: {self.config.embedding_model}")
             self._embedder = SentenceTransformer(
-                self.config.embedding_model,
-                trust_remote_code=True
+                self.config.embedding_model, trust_remote_code=True
             )
             # Update dimension from model if not set
             actual_dim = self._embedder.get_sentence_embedding_dimension()
@@ -203,7 +202,7 @@ class FAISSBackend:
         return self._index
 
     @property
-    def documents(self) -> List[tuple]:
+    def documents(self) -> list[tuple]:
         """Access document store."""
         return self._documents
 
@@ -239,11 +238,7 @@ class FAISSBackend:
 
         return index
 
-    def _embed_texts(
-        self,
-        texts: List[str],
-        show_progress: Optional[bool] = None
-    ) -> np.ndarray:
+    def _embed_texts(self, texts: list[str], show_progress: bool | None = None) -> np.ndarray:
         """Generate embeddings for a list of texts.
 
         Args:
@@ -260,17 +255,17 @@ class FAISSBackend:
             batch_size=self.config.batch_size,
             show_progress_bar=show_progress,
             normalize_embeddings=self.config.normalize_embeddings,
-            convert_to_numpy=True
+            convert_to_numpy=True,
         )
 
         return embeddings.astype(np.float32)
 
     def add_documents(
         self,
-        documents: List[str],
-        ids: List[str],
-        metadata: Optional[List[Dict[str, Any]]] = None,
-        show_progress: bool = True
+        documents: list[str],
+        ids: list[str],
+        metadata: list[dict[str, Any]] | None = None,
+        show_progress: bool = True,
     ) -> int:
         """Add documents to the index.
 
@@ -287,9 +282,7 @@ class FAISSBackend:
             ValueError: If lengths don't match or duplicate IDs found
         """
         if len(documents) != len(ids):
-            raise ValueError(
-                f"Document count ({len(documents)}) must match ID count ({len(ids)})"
-            )
+            raise ValueError(f"Document count ({len(documents)}) must match ID count ({len(ids)})")
 
         if metadata is None:
             metadata = [{} for _ in documents]
@@ -325,9 +318,9 @@ class FAISSBackend:
         self,
         query: str,
         top_k: int = 10,
-        score_threshold: Optional[float] = None,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[SearchResult]:
+        score_threshold: float | None = None,
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         """Search the index for similar documents.
 
         Args:
@@ -356,7 +349,7 @@ class FAISSBackend:
 
         # Build results
         results = []
-        for rank, (idx, score) in enumerate(zip(indices, scores), start=1):
+        for _rank, (idx, score) in enumerate(zip(indices, scores), start=1):
             if idx == -1:  # FAISS returns -1 for missing results
                 continue
 
@@ -367,28 +360,25 @@ class FAISSBackend:
             doc_id, content, metadata = self._documents[idx]
 
             # Apply metadata filters
-            if filters:
-                if not self._matches_filters(metadata, filters):
-                    continue
+            if filters and not self._matches_filters(metadata, filters):
+                continue
 
-            results.append(SearchResult(
-                id=doc_id,
-                content=content,
-                score=float(score),
-                metadata=metadata,
-                rank=len(results) + 1
-            ))
+            results.append(
+                SearchResult(
+                    id=doc_id,
+                    content=content,
+                    score=float(score),
+                    metadata=metadata,
+                    rank=len(results) + 1,
+                )
+            )
 
             if len(results) >= top_k:
                 break
 
         return results
 
-    def _matches_filters(
-        self,
-        metadata: Dict[str, Any],
-        filters: Dict[str, Any]
-    ) -> bool:
+    def _matches_filters(self, metadata: dict[str, Any], filters: dict[str, Any]) -> bool:
         """Check if metadata matches all filters.
 
         Supports simple equality matching. For complex filters,
@@ -408,7 +398,7 @@ class FAISSBackend:
                 return False
         return True
 
-    def get_document(self, doc_id: str) -> Optional[SearchResult]:
+    def get_document(self, doc_id: str) -> SearchResult | None:
         """Retrieve a document by ID.
 
         Args:
@@ -423,15 +413,9 @@ class FAISSBackend:
         idx = self._id_to_idx[doc_id]
         doc_id, content, metadata = self._documents[idx]
 
-        return SearchResult(
-            id=doc_id,
-            content=content,
-            score=1.0,
-            metadata=metadata,
-            rank=0
-        )
+        return SearchResult(id=doc_id, content=content, score=1.0, metadata=metadata, rank=0)
 
-    def delete_documents(self, ids: List[str]) -> int:
+    def delete_documents(self, ids: list[str]) -> int:
         """Delete documents by ID.
 
         Note: FAISS doesn't support efficient deletion. This rebuilds
@@ -470,7 +454,7 @@ class FAISSBackend:
         logger.info(f"Deleted {deleted_count} documents. Remaining: {self.size}")
         return deleted_count
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """Save index to disk.
 
         Creates three files:
@@ -486,7 +470,7 @@ class FAISSBackend:
 
         # Save FAISS index
         faiss_path = str(path) + ".faiss"
-        if self.config.use_gpu and hasattr(self._index, 'index'):
+        if self.config.use_gpu and hasattr(self._index, "index"):
             # Convert GPU index back to CPU for saving
             cpu_index = faiss.index_gpu_to_cpu(self._index)
             faiss.write_index(cpu_index, faiss_path)
@@ -495,24 +479,24 @@ class FAISSBackend:
 
         # Save document store
         docs_path = str(path) + ".docs.pkl"
-        with open(docs_path, 'wb') as f:
+        with open(docs_path, "wb") as f:
             pickle.dump(self._documents, f)
 
         # Save metadata
         meta_path = str(path) + ".meta.json"
         meta = {
-            'embedding_model': self.config.embedding_model,
-            'dimension': self.config.dimension,
-            'normalize_embeddings': self.config.normalize_embeddings,
-            'num_documents': len(self._documents),
-            'index_type': 'IndexFlatIP'
+            "embedding_model": self.config.embedding_model,
+            "dimension": self.config.dimension,
+            "normalize_embeddings": self.config.normalize_embeddings,
+            "num_documents": len(self._documents),
+            "index_type": "IndexFlatIP",
         }
-        with open(meta_path, 'w') as f:
+        with open(meta_path, "w") as f:
             json.dump(meta, f, indent=2)
 
         logger.info(f"Saved FAISS index to {path} ({self.size} documents)")
 
-    def load(self, path: Union[str, Path]) -> None:
+    def load(self, path: str | Path) -> None:
         """Load index from disk.
 
         Args:
@@ -534,13 +518,13 @@ class FAISSBackend:
                 raise FileNotFoundError(f"Index file not found: {p}")
 
         # Load metadata first to verify compatibility
-        with open(meta_path, 'r') as f:
+        with open(meta_path) as f:
             meta = json.load(f)
 
         # Update config from saved metadata
-        self.config.embedding_model = meta['embedding_model']
-        self.config.dimension = meta['dimension']
-        self.config.normalize_embeddings = meta.get('normalize_embeddings', True)
+        self.config.embedding_model = meta["embedding_model"]
+        self.config.dimension = meta["dimension"]
+        self.config.normalize_embeddings = meta.get("normalize_embeddings", True)
 
         # Load FAISS index
         self._index = faiss.read_index(faiss_path)
@@ -556,30 +540,27 @@ class FAISSBackend:
                 logger.warning(f"Failed to move loaded index to GPU: {e}")
 
         # Load document store
-        with open(docs_path, 'rb') as f:
+        with open(docs_path, "rb") as f:
             self._documents = pickle.load(f)
 
         # Rebuild ID lookup
-        self._id_to_idx = {
-            doc_id: idx
-            for idx, (doc_id, _, _) in enumerate(self._documents)
-        }
+        self._id_to_idx = {doc_id: idx for idx, (doc_id, _, _) in enumerate(self._documents)}
 
         logger.info(f"Loaded FAISS index from {path} ({self.size} documents)")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get index statistics.
 
         Returns:
             Dictionary with index statistics
         """
         return {
-            'num_documents': self.size,
-            'embedding_model': self.config.embedding_model,
-            'dimension': self.config.dimension,
-            'use_gpu': self.config.use_gpu,
-            'index_type': type(self._index).__name__ if self._index else None,
-            'is_trained': self._index.is_trained if self._index else False
+            "num_documents": self.size,
+            "embedding_model": self.config.embedding_model,
+            "dimension": self.config.dimension,
+            "use_gpu": self.config.use_gpu,
+            "index_type": type(self._index).__name__ if self._index else None,
+            "is_trained": self._index.is_trained if self._index else False,
         }
 
     def clear(self) -> None:
@@ -592,9 +573,7 @@ class FAISSBackend:
 
 # Convenience function for quick initialization
 def create_faiss_backend(
-    embedding_model: str = "BAAI/bge-m3",
-    use_gpu: bool = False,
-    index_path: Optional[Path] = None
+    embedding_model: str = "BAAI/bge-m3", use_gpu: bool = False, index_path: Path | None = None
 ) -> FAISSBackend:
     """Create a FAISS backend with common defaults.
 
@@ -606,8 +585,5 @@ def create_faiss_backend(
     Returns:
         Configured FAISSBackend instance
     """
-    config = FAISSConfig(
-        embedding_model=embedding_model,
-        use_gpu=use_gpu
-    )
+    config = FAISSConfig(embedding_model=embedding_model, use_gpu=use_gpu)
     return FAISSBackend(config=config, index_path=index_path)

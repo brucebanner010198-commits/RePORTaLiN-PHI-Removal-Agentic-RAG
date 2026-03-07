@@ -153,21 +153,21 @@ Note:
     for production deployments requiring scalability and advanced filtering.
 """
 
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Union, Tuple
-from dataclasses import dataclass, field
-from abc import ABC, abstractmethod
-from enum import Enum
 import uuid
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-import config
-from .embeddings import EmbeddingModel
+from scripts.utils import logging_system as log
+
 from .adaptive_embeddings import AdaptiveEmbedder
+from .embeddings import EmbeddingModel
 from .jsonl_chunking_nl import TextChunk
 from .pdf_chunking import PDFChunk
-from scripts.utils import logging_system as log
 
 # Configure logging
 logger = log.get_logger(__name__)
@@ -177,6 +177,7 @@ vlog = log.get_verbose_logger()
 # ============================================================================
 # Enums and Data Classes
 # ============================================================================
+
 
 class BackendType(Enum):
     """Vector database backend types enumeration.
@@ -196,6 +197,7 @@ class BackendType(Enum):
         >>> BackendType.QDRANT.value
         'qdrant'
     """
+
     CHROMADB = "chromadb"
     QDRANT = "qdrant"
 
@@ -229,10 +231,11 @@ class SearchResult:
         >>> print(result)
         SearchResult(score=0.950, collection='medical_docs', text='Tuberculosis treatment requires 6 months of ...')
     """
+
     id: str
     score: float
     text: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     collection_name: str = ""
 
     def __repr__(self) -> str:
@@ -292,6 +295,7 @@ class StudyDataset:
         >>> dataset2.collection_name
         'custom_collection'
     """
+
     study_name: str
     dataset_type: str
     path: Path
@@ -315,6 +319,7 @@ class StudyDataset:
 # ============================================================================
 # Helper Functions
 # ============================================================================
+
 
 def _validate_embedder(embedder: Any) -> None:
     """Validate embedder object implements required interface for vector operations.
@@ -347,40 +352,33 @@ def _validate_embedder(embedder: Any) -> None:
         This function is called automatically by VectorStoreBackend.__init__()
         implementations. You typically don't need to call it directly.
     """
-    if not hasattr(embedder, 'encode'):
+    if not hasattr(embedder, "encode"):
         raise TypeError(
-            f"Embedder must implement 'encode' method. "
-            f"Got type: {type(embedder).__name__}"
+            f"Embedder must implement 'encode' method. Got type: {type(embedder).__name__}"
         )
 
-    if not hasattr(embedder, 'embedding_dim'):
+    if not hasattr(embedder, "embedding_dim"):
         raise TypeError(
-            f"Embedder must have 'embedding_dim' attribute. "
-            f"Got type: {type(embedder).__name__}"
+            f"Embedder must have 'embedding_dim' attribute. Got type: {type(embedder).__name__}"
         )
 
-    if not callable(getattr(embedder, 'encode')):
+    if not callable(embedder.encode):
         raise TypeError(
-            f"Embedder 'encode' must be callable. "
-            f"Got type: {type(getattr(embedder, 'encode')).__name__}"
+            f"Embedder 'encode' must be callable. Got type: {type(embedder.encode).__name__}"
         )
 
     # Validate dimension is positive integer
     try:
         dim = embedder.embedding_dim
         if not isinstance(dim, int) or dim <= 0:
-            raise ValueError(
-                f"Invalid embedding dimension: {dim}. "
-                f"Must be positive integer."
-            )
+            raise ValueError(f"Invalid embedding dimension: {dim}. Must be positive integer.")
     except (AttributeError, TypeError) as e:
         raise TypeError(
-            f"Embedder 'embedding_dim' must be accessible integer. "
-            f"Error: {e}"
-        )
+            f"Embedder 'embedding_dim' must be accessible integer. Error: {e}"
+        ) from None
 
 
-def _translate_filters_for_chromadb(metadata_filters: Dict[str, Any]) -> Dict[str, Any]:
+def _translate_filters_for_chromadb(metadata_filters: dict[str, Any]) -> dict[str, Any]:
     """Translate generic metadata filters to ChromaDB where clause format.
 
     Converts standard metadata filter dictionary into ChromaDB-compatible where
@@ -423,7 +421,7 @@ def _translate_filters_for_chromadb(metadata_filters: Dict[str, Any]) -> Dict[st
     return metadata_filters
 
 
-def _translate_filters_for_qdrant(metadata_filters: Dict[str, Any]):
+def _translate_filters_for_qdrant(metadata_filters: dict[str, Any]):
     """Translate generic metadata filters to Qdrant Filter format.
 
     Converts standard metadata filter dictionary into Qdrant Filter object with
@@ -459,7 +457,7 @@ def _translate_filters_for_qdrant(metadata_filters: Dict[str, Any]):
         Qdrant filtering docs: https://qdrant.tech/documentation/concepts/filtering/
     """
     try:
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
+        from qdrant_client.models import FieldCondition, Filter, MatchValue
     except ImportError:
         logger.error("qdrant-client not installed, cannot create Qdrant filters")
         return None
@@ -467,12 +465,7 @@ def _translate_filters_for_qdrant(metadata_filters: Dict[str, Any]):
     # Build 'must' conditions (AND logic)
     conditions = []
     for key, value in metadata_filters.items():
-        conditions.append(
-            FieldCondition(
-                key=key,
-                match=MatchValue(value=value)
-            )
-        )
+        conditions.append(FieldCondition(key=key, match=MatchValue(value=value)))
 
     return Filter(must=conditions) if conditions else None
 
@@ -480,6 +473,7 @@ def _translate_filters_for_qdrant(metadata_filters: Dict[str, Any]):
 # ============================================================================
 # Abstract Backend Interface
 # ============================================================================
+
 
 class VectorStoreBackend(ABC):
     """Abstract base class defining unified interface for vector database backends.
@@ -532,7 +526,7 @@ class VectorStoreBackend(ABC):
     """
 
     @abstractmethod
-    def __init__(self, embedder: Union[EmbeddingModel, AdaptiveEmbedder], **kwargs):
+    def __init__(self, embedder: EmbeddingModel | AdaptiveEmbedder, **kwargs):
         """Initialize backend with embedding model and backend-specific configuration.
 
         Args:
@@ -605,9 +599,9 @@ class VectorStoreBackend(ABC):
     def upsert_points(
         self,
         collection_name: str,
-        ids: List[str],
-        embeddings: List[List[float]],
-        payloads: List[Dict[str, Any]]
+        ids: list[str],
+        embeddings: list[list[float]],
+        payloads: list[dict[str, Any]],
     ) -> int:
         """Insert or update vectors in collection (upsert = update + insert).
 
@@ -642,8 +636,8 @@ class VectorStoreBackend(ABC):
         query_embedding: np.ndarray,
         limit: int = 10,
         score_threshold: float = 0.5,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[SearchResult]:
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         """Perform semantic search for vectors similar to query embedding.
 
         Args:
@@ -667,7 +661,7 @@ class VectorStoreBackend(ABC):
         pass
 
     @abstractmethod
-    def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
+    def get_collection_info(self, collection_name: str) -> dict[str, Any]:
         """Retrieve metadata and statistics about collection.
 
         Args:
@@ -705,6 +699,7 @@ class VectorStoreBackend(ABC):
 # ============================================================================
 # ChromaDB Backend (Primary)
 # ============================================================================
+
 
 class ChromaDBBackend(VectorStoreBackend):
     """ChromaDB vector database backend for local-first storage and development.
@@ -772,10 +767,7 @@ class ChromaDBBackend(VectorStoreBackend):
     """
 
     def __init__(
-        self,
-        embedder: Union[EmbeddingModel, AdaptiveEmbedder],
-        persist_directory: Path,
-        **kwargs
+        self, embedder: EmbeddingModel | AdaptiveEmbedder, persist_directory: Path, **kwargs
     ):
         """Initialize ChromaDB backend with persistent storage.
 
@@ -816,9 +808,7 @@ class ChromaDBBackend(VectorStoreBackend):
             import chromadb
             from chromadb.config import Settings as ChromaSettings
         except ImportError:
-            raise ImportError(
-                "ChromaDB is not installed. Run: uv sync"
-            )
+            raise ImportError("ChromaDB is not installed. Run: uv sync") from None
 
         _validate_embedder(embedder)
 
@@ -842,14 +832,14 @@ class ChromaDBBackend(VectorStoreBackend):
                 path=str(self.persist_directory),
                 settings=chromadb.Settings(
                     anonymized_telemetry=False,  # Disable telemetry
-                    allow_reset=True  # Allow reset for development
-                )
+                    allow_reset=True,  # Allow reset for development
+                ),
             )
             logger.info(f"ChromaDB client initialized at: {self.persist_directory}")
 
         except Exception as e:
             logger.error(f"Failed to initialize ChromaDB client: {e}")
-            raise RuntimeError(f"ChromaDB initialization failed: {e}")
+            raise RuntimeError(f"ChromaDB initialization failed: {e}") from e
 
     @property
     def backend_type(self) -> BackendType:
@@ -927,7 +917,7 @@ class ChromaDBBackend(VectorStoreBackend):
                 # embeddings externally for consistency with Qdrant
                 self.client.create_collection(
                     name=collection_name,
-                    metadata={"hnsw:space": "cosine"}  # Cosine similarity
+                    metadata={"hnsw:space": "cosine"},  # Cosine similarity
                 )
                 logger.info(
                     f"Created ChromaDB collection: {collection_name} "
@@ -940,7 +930,7 @@ class ChromaDBBackend(VectorStoreBackend):
 
         except Exception as e:
             logger.error(f"Failed to create collection {collection_name}: {e}")
-            raise RuntimeError(f"Collection creation failed: {e}")
+            raise RuntimeError(f"Collection creation failed: {e}") from e
 
     def delete_collection(self, collection_name: str) -> bool:
         """Delete ChromaDB collection and all its data.
@@ -973,9 +963,9 @@ class ChromaDBBackend(VectorStoreBackend):
     def upsert_points(
         self,
         collection_name: str,
-        ids: List[str],
-        embeddings: List[List[float]],
-        payloads: List[Dict[str, Any]]
+        ids: list[str],
+        embeddings: list[list[float]],
+        payloads: list[dict[str, Any]],
     ) -> int:
         """Upsert vectors to ChromaDB collection (insert new, update existing).
 
@@ -1035,7 +1025,7 @@ class ChromaDBBackend(VectorStoreBackend):
                 # Convert nested dicts to strings if needed
                 cleaned_metadata = {}
                 for k, v in metadata.items():
-                    if isinstance(v, (dict, list)):
+                    if isinstance(v, dict | list):
                         cleaned_metadata[k] = str(v)
                     else:
                         cleaned_metadata[k] = v
@@ -1043,10 +1033,7 @@ class ChromaDBBackend(VectorStoreBackend):
 
             # Upsert to collection
             collection.upsert(
-                ids=ids,
-                embeddings=embeddings,
-                documents=documents,
-                metadatas=metadatas
+                ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas
             )
 
             return len(ids)
@@ -1061,8 +1048,8 @@ class ChromaDBBackend(VectorStoreBackend):
         query_embedding: np.ndarray,
         limit: int = 10,
         score_threshold: float = 0.5,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[SearchResult]:
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         """Perform semantic search in ChromaDB collection using cosine similarity.
 
         Queries collection for vectors most similar to query_embedding. Returns
@@ -1121,19 +1108,19 @@ class ChromaDBBackend(VectorStoreBackend):
                 query_embeddings=[query_vector],
                 n_results=limit,
                 where=where,
-                include=["metadatas", "documents", "distances"]
+                include=["metadatas", "documents", "distances"],
             )
 
             # Convert ChromaDB results to SearchResult objects
             search_results = []
 
             # ChromaDB returns nested lists (batch queries)
-            ids = results['ids'][0] if results['ids'] else []
-            documents = results['documents'][0] if results['documents'] else []
-            metadatas = results['metadatas'][0] if results['metadatas'] else []
-            distances = results['distances'][0] if results['distances'] else []
+            ids = results["ids"][0] if results["ids"] else []
+            documents = results["documents"][0] if results["documents"] else []
+            metadatas = results["metadatas"][0] if results["metadatas"] else []
+            distances = results["distances"][0] if results["distances"] else []
 
-            for idx, (doc_id, document, metadata, distance) in enumerate(
+            for _idx, (doc_id, document, metadata, distance) in enumerate(
                 zip(ids, documents, metadatas, distances)
             ):
                 # Convert distance to similarity score (1 - cosine_distance)
@@ -1146,7 +1133,7 @@ class ChromaDBBackend(VectorStoreBackend):
                         score=score,
                         text=document,
                         metadata=metadata or {},
-                        collection_name=collection_name
+                        collection_name=collection_name,
                     )
                     search_results.append(result)
 
@@ -1161,7 +1148,7 @@ class ChromaDBBackend(VectorStoreBackend):
             logger.error(f"ChromaDB search failed in {collection_name}: {e}")
             return []
 
-    def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
+    def get_collection_info(self, collection_name: str) -> dict[str, Any]:
         """Retrieve ChromaDB collection metadata and statistics.
 
         Args:
@@ -1192,7 +1179,7 @@ class ChromaDBBackend(VectorStoreBackend):
                 "name": collection_name,
                 "points_count": count,
                 "backend": "chromadb",
-                "metadata": collection.metadata
+                "metadata": collection.metadata,
             }
 
         except Exception as e:
@@ -1203,6 +1190,7 @@ class ChromaDBBackend(VectorStoreBackend):
 # ============================================================================
 # Qdrant Backend (Fallback)
 # ============================================================================
+
 
 class QdrantBackend(VectorStoreBackend):
     """Qdrant vector database backend for production-grade semantic search.
@@ -1281,12 +1269,12 @@ class QdrantBackend(VectorStoreBackend):
 
     def __init__(
         self,
-        embedder: Union[EmbeddingModel, AdaptiveEmbedder],
-        storage_path: Optional[Path] = None,
+        embedder: EmbeddingModel | AdaptiveEmbedder,
+        storage_path: Path | None = None,
         host: str = "localhost",
         port: int = 6333,
         use_memory: bool = False,
-        **kwargs
+        **kwargs,
     ):
         """Initialize Qdrant backend with local storage or in-memory mode.
 
@@ -1336,11 +1324,9 @@ class QdrantBackend(VectorStoreBackend):
         """
         try:
             from qdrant_client import QdrantClient
-            from qdrant_client.models import VectorParams, Distance
+            from qdrant_client.models import Distance, VectorParams
         except ImportError:
-            raise ImportError(
-                "Qdrant client is not installed. Run: uv sync"
-            )
+            raise ImportError("Qdrant client is not installed. Run: uv sync") from None
 
         _validate_embedder(embedder)
 
@@ -1359,7 +1345,8 @@ class QdrantBackend(VectorStoreBackend):
         self._Distance = Distance
 
         # Import remaining Qdrant models
-        from qdrant_client.models import PointStruct, Filter, FieldCondition, MatchValue
+        from qdrant_client.models import FieldCondition, Filter, MatchValue, PointStruct
+
         self._PointStruct = PointStruct
         self._Filter = Filter
         self._FieldCondition = FieldCondition
@@ -1380,7 +1367,7 @@ class QdrantBackend(VectorStoreBackend):
 
         except Exception as e:
             logger.error(f"Failed to initialize Qdrant client: {e}")
-            raise RuntimeError(f"Qdrant initialization failed: {e}")
+            raise RuntimeError(f"Qdrant initialization failed: {e}") from e
 
     @property
     def backend_type(self) -> BackendType:
@@ -1457,9 +1444,8 @@ class QdrantBackend(VectorStoreBackend):
                 self.client.create_collection(
                     collection_name=collection_name,
                     vectors_config=self._VectorParams(
-                        size=self.embedding_dim,
-                        distance=self._Distance.COSINE
-                    )
+                        size=self.embedding_dim, distance=self._Distance.COSINE
+                    ),
                 )
                 logger.info(
                     f"Created Qdrant collection: {collection_name} "
@@ -1472,7 +1458,7 @@ class QdrantBackend(VectorStoreBackend):
 
         except Exception as e:
             logger.error(f"Failed to create collection {collection_name}: {e}")
-            raise RuntimeError(f"Collection creation failed: {e}")
+            raise RuntimeError(f"Collection creation failed: {e}") from e
 
     def delete_collection(self, collection_name: str) -> bool:
         """Delete Qdrant collection and all its data.
@@ -1505,9 +1491,9 @@ class QdrantBackend(VectorStoreBackend):
     def upsert_points(
         self,
         collection_name: str,
-        ids: List[str],
-        embeddings: List[List[float]],
-        payloads: List[Dict[str, Any]]
+        ids: list[str],
+        embeddings: list[list[float]],
+        payloads: list[dict[str, Any]],
     ) -> int:
         """Upsert points to Qdrant collection (insert new, update existing).
 
@@ -1558,11 +1544,7 @@ class QdrantBackend(VectorStoreBackend):
         try:
             points = []
             for point_id, embedding, payload in zip(ids, embeddings, payloads):
-                point = self._PointStruct(
-                    id=point_id,
-                    vector=embedding,
-                    payload=payload
-                )
+                point = self._PointStruct(id=point_id, vector=embedding, payload=payload)
                 points.append(point)
 
             self.client.upsert(collection_name=collection_name, points=points)
@@ -1578,8 +1560,8 @@ class QdrantBackend(VectorStoreBackend):
         query_embedding: np.ndarray,
         limit: int = 10,
         score_threshold: float = 0.5,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[SearchResult]:
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         """Perform semantic search in Qdrant collection using cosine similarity.
 
         Queries collection for points most similar to query_embedding. Supports
@@ -1631,10 +1613,7 @@ class QdrantBackend(VectorStoreBackend):
                 conditions = []
                 for key, value in filters.items():
                     conditions.append(
-                        self._FieldCondition(
-                            key=key,
-                            match=self._MatchValue(value=value)
-                        )
+                        self._FieldCondition(key=key, match=self._MatchValue(value=value))
                     )
                 filter_obj = self._Filter(must=conditions)
 
@@ -1644,7 +1623,7 @@ class QdrantBackend(VectorStoreBackend):
                 query_vector=query_embedding.tolist(),
                 limit=limit,
                 score_threshold=score_threshold,
-                query_filter=filter_obj
+                query_filter=filter_obj,
             )
 
             # Convert to SearchResult objects
@@ -1654,11 +1633,8 @@ class QdrantBackend(VectorStoreBackend):
                     id=str(point.id),
                     score=point.score,
                     text=point.payload.get("text", ""),
-                    metadata={
-                        k: v for k, v in point.payload.items()
-                        if k != "text"
-                    },
-                    collection_name=collection_name
+                    metadata={k: v for k, v in point.payload.items() if k != "text"},
+                    collection_name=collection_name,
                 )
                 results.append(result)
 
@@ -1673,7 +1649,7 @@ class QdrantBackend(VectorStoreBackend):
             logger.error(f"Qdrant search failed in {collection_name}: {e}")
             return []
 
-    def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
+    def get_collection_info(self, collection_name: str) -> dict[str, Any]:
         """Retrieve Qdrant collection metadata and statistics.
 
         Args:
@@ -1702,7 +1678,7 @@ class QdrantBackend(VectorStoreBackend):
                 "points_count": info.points_count,
                 "backend": "qdrant",
                 "vectors_config": str(info.config.params.vectors),
-                "status": info.status
+                "status": info.status,
             }
         except Exception as e:
             logger.error(f"Failed to get collection info for {collection_name}: {e}")
@@ -1712,6 +1688,7 @@ class QdrantBackend(VectorStoreBackend):
 # ============================================================================
 # Unified Vector Store Interface
 # ============================================================================
+
 
 class VectorStore:
     """Unified vector store interface with automatic backend selection and management.
@@ -1792,12 +1769,12 @@ class VectorStore:
 
     def __init__(
         self,
-        embedder: Union[EmbeddingModel, AdaptiveEmbedder],
-        storage_path: Optional[Path] = None,
-        output_dir: Optional[Path] = None,
-        prefer_backend: Optional[str] = None,
+        embedder: EmbeddingModel | AdaptiveEmbedder,
+        storage_path: Path | None = None,
+        output_dir: Path | None = None,
+        prefer_backend: str | None = None,
         use_memory: bool = False,
-        **backend_kwargs
+        **backend_kwargs,
     ):
         """Initialize vector store with automatic backend selection.
 
@@ -1869,7 +1846,7 @@ class VectorStore:
             storage_path=self.storage_path,
             prefer_backend=prefer_backend,
             use_memory=use_memory,
-            **backend_kwargs
+            **backend_kwargs,
         )
 
         logger.info(
@@ -1879,11 +1856,11 @@ class VectorStore:
 
     def _select_backend(
         self,
-        embedder: Union[EmbeddingModel, AdaptiveEmbedder],
+        embedder: EmbeddingModel | AdaptiveEmbedder,
         storage_path: Path,
-        prefer_backend: Optional[str] = None,
+        prefer_backend: str | None = None,
         use_memory: bool = False,
-        **kwargs
+        **kwargs,
     ) -> VectorStoreBackend:
         """Select and initialize vector database backend with automatic fallback.
 
@@ -1969,9 +1946,7 @@ class VectorStore:
                     # Always provide explicit path - no fallback in backend
                     persist_dir = storage_path / "chroma_db"
                     backend = ChromaDBBackend(
-                        embedder=embedder,
-                        persist_directory=persist_dir,
-                        **kwargs
+                        embedder=embedder, persist_directory=persist_dir, **kwargs
                     )
                     logger.info("✓ ChromaDB backend initialized successfully")
                     logger.info(f"  Storage: {persist_dir}")
@@ -1982,19 +1957,14 @@ class VectorStore:
                     # Always provide explicit path - no fallback in backend
                     qdrant_path = storage_path / "qdrant_storage"
                     backend = QdrantBackend(
-                        embedder=embedder,
-                        storage_path=qdrant_path,
-                        use_memory=use_memory,
-                        **kwargs
+                        embedder=embedder, storage_path=qdrant_path, use_memory=use_memory, **kwargs
                     )
                     logger.info("✓ Qdrant backend initialized successfully")
                     logger.info(f"  Storage: {qdrant_path if not use_memory else 'memory'}")
                     return backend
 
             except (ImportError, RuntimeError, ValueError) as e:
-                logger.warning(
-                    f"Failed to initialize {backend_type.value} backend: {e}"
-                )
+                logger.warning(f"Failed to initialize {backend_type.value} backend: {e}")
                 last_error = e
                 continue
 
@@ -2037,12 +2007,7 @@ class VectorStore:
         """
         return self.backend.collection_exists(collection_name)
 
-    def create_collection(
-        self,
-        study_name: str,
-        dataset_type: str,
-        recreate: bool = False
-    ) -> str:
+    def create_collection(self, study_name: str, dataset_type: str, recreate: bool = False) -> str:
         """Create collection for study dataset with standardized naming.
 
         Generates collection name as "{study_name}_{dataset_type}" and creates
@@ -2087,7 +2052,7 @@ class VectorStore:
         """
         return self.backend.delete_collection(collection_name)
 
-    def get_collection_info(self, collection_name: str) -> Dict[str, Any]:
+    def get_collection_info(self, collection_name: str) -> dict[str, Any]:
         """Get collection metadata and statistics from active backend.
 
         Args:
@@ -2122,7 +2087,7 @@ class VectorStore:
         """
         return f"{study_name}_{dataset_type}"
 
-    def discover_studies(self) -> List[StudyDataset]:
+    def discover_studies(self) -> list[StudyDataset]:
         """Scan output directory for study datasets with JSONL files.
 
         Walks output_dir to find study subdirectories with 'cleaned' or 'original'
@@ -2178,9 +2143,7 @@ class VectorStore:
 
                     if jsonl_files:
                         study_dataset = StudyDataset(
-                            study_name=study_name,
-                            dataset_type=dataset_type,
-                            path=dataset_path
+                            study_name=study_name, dataset_type=dataset_type, path=dataset_path
                         )
                         studies.append(study_dataset)
                         vlog(
@@ -2197,8 +2160,8 @@ class VectorStore:
         query: str,
         limit: int = 10,
         score_threshold: float = 0.5,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[SearchResult]:
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         """Perform semantic search for query text in collection.
 
         Encodes query text to embedding vector using self.embedder, then searches
@@ -2253,17 +2216,17 @@ class VectorStore:
             query_embedding=query_vector,
             limit=limit,
             score_threshold=score_threshold,
-            filters=filters
+            filters=filters,
         )
 
     def search_with_filters(
         self,
         collection_name: str,
         query: str,
-        metadata_filters: Dict[str, Any],
+        metadata_filters: dict[str, Any],
         limit: int = 10,
-        score_threshold: float = 0.5
-    ) -> List[SearchResult]:
+        score_threshold: float = 0.5,
+    ) -> list[SearchResult]:
         """Search with automatic backend-specific metadata filter translation.
 
         Translates generic metadata filters dict to backend-specific format
@@ -2309,7 +2272,7 @@ class VectorStore:
             query=query,
             limit=limit,
             score_threshold=score_threshold,
-            filters=backend_filters
+            filters=backend_filters,
         )
 
     def search_by_form(
@@ -2319,8 +2282,8 @@ class VectorStore:
         query: str,
         dataset_type: str = "cleaned",
         limit: int = 10,
-        score_threshold: float = 0.5
-    ) -> List[SearchResult]:
+        score_threshold: float = 0.5,
+    ) -> list[SearchResult]:
         """Search within specific clinical form type.
 
         Convenience method for form-specific search. Filters results to specific
@@ -2352,7 +2315,7 @@ class VectorStore:
             query=query,
             metadata_filters={"form_code": form_code},
             limit=limit,
-            score_threshold=score_threshold
+            score_threshold=score_threshold,
         )
 
     def search_by_subject(
@@ -2362,8 +2325,8 @@ class VectorStore:
         query: str,
         dataset_type: str = "cleaned",
         limit: int = 10,
-        score_threshold: float = 0.5
-    ) -> List[SearchResult]:
+        score_threshold: float = 0.5,
+    ) -> list[SearchResult]:
         """Search within specific subject's data.
 
         Convenience method for subject-specific search. Filters results to
@@ -2395,7 +2358,7 @@ class VectorStore:
             query=query,
             metadata_filters={"subject_id": subject_id},
             limit=limit,
-            score_threshold=score_threshold
+            score_threshold=score_threshold,
         )
 
     def search_with_fallback(
@@ -2408,8 +2371,8 @@ class VectorStore:
         limit: int = 10,
         score_threshold: float = 0.5,
         min_results_for_fallback: int = 3,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> Tuple[List[SearchResult], Dict[str, Any]]:
+        filters: dict[str, Any] | None = None,
+    ) -> tuple[list[SearchResult], dict[str, Any]]:
         """Search with automatic fallback from primary to fallback dataset.
 
         Searches primary dataset first. If result count below min_results_for_fallback
@@ -2475,7 +2438,7 @@ class VectorStore:
             "primary_results": 0,
             "fallback_results": 0,
             "fallback_triggered": False,
-            "backend": self.backend_type.value
+            "backend": self.backend_type.value,
         }
 
         # Search primary collection
@@ -2485,7 +2448,7 @@ class VectorStore:
             query=query,
             limit=limit,
             score_threshold=score_threshold,
-            filters=filters
+            filters=filters,
         )
 
         search_info["primary_results"] = len(primary_results)
@@ -2505,7 +2468,7 @@ class VectorStore:
                 query=query,
                 limit=limit,
                 score_threshold=score_threshold,
-                filters=filters
+                filters=filters,
             )
 
             search_info["fallback_results"] = len(fallback_results)
@@ -2527,10 +2490,7 @@ class VectorStore:
         return final_results, search_info
 
     def ingest_pdf_chunks(
-        self,
-        pdf_chunks: List[PDFChunk],
-        collection_name: str,
-        batch_size: int = 100
+        self, pdf_chunks: list[PDFChunk], collection_name: str, batch_size: int = 100
     ) -> int:
         """Ingest PDF document chunks to collection with metadata extraction.
 
@@ -2600,7 +2560,7 @@ class VectorStore:
 
         # Process in batches
         for i in range(0, len(pdf_chunks), batch_size):
-            batch = pdf_chunks[i:i + batch_size]
+            batch = pdf_chunks[i : i + batch_size]
 
             # Prepare batch data
             ids = []
@@ -2642,21 +2602,20 @@ class VectorStore:
                         collection_name=collection_name,
                         ids=ids,
                         embeddings=embeddings,
-                        payloads=payloads
+                        payloads=payloads,
                     )
                     total_uploaded += uploaded
-                    vlog(f"Uploaded batch {i//batch_size + 1}: {uploaded} points")
+                    vlog(f"Uploaded batch {i // batch_size + 1}: {uploaded} points")
                 except Exception as e:
-                    logger.error(f"Failed to upload batch {i//batch_size + 1}: {e}")
+                    logger.error(f"Failed to upload batch {i // batch_size + 1}: {e}")
 
-        logger.info(f"✅ Ingested {total_uploaded}/{len(pdf_chunks)} PDF chunks to {collection_name}")
+        logger.info(
+            f"✅ Ingested {total_uploaded}/{len(pdf_chunks)} PDF chunks to {collection_name}"
+        )
         return total_uploaded
 
     def ingest_jsonl_chunks(
-        self,
-        jsonl_chunks: List[TextChunk],
-        collection_name: str,
-        batch_size: int = 100
+        self, jsonl_chunks: list[TextChunk], collection_name: str, batch_size: int = 100
     ) -> int:
         """Ingest JSONL record chunks to collection with metadata extraction.
 
@@ -2722,7 +2681,7 @@ class VectorStore:
 
         # Process in batches
         for i in range(0, len(jsonl_chunks), batch_size):
-            batch = jsonl_chunks[i:i + batch_size]
+            batch = jsonl_chunks[i : i + batch_size]
 
             # Prepare batch data
             ids = []
@@ -2761,14 +2720,16 @@ class VectorStore:
                         collection_name=collection_name,
                         ids=ids,
                         embeddings=embeddings,
-                        payloads=payloads
+                        payloads=payloads,
                     )
                     total_uploaded += uploaded
-                    vlog(f"Uploaded batch {i//batch_size + 1}: {uploaded} points")
+                    vlog(f"Uploaded batch {i // batch_size + 1}: {uploaded} points")
                 except Exception as e:
-                    logger.error(f"Failed to upload batch {i//batch_size + 1}: {e}")
+                    logger.error(f"Failed to upload batch {i // batch_size + 1}: {e}")
 
-        logger.info(f"✅ Ingested {total_uploaded}/{len(jsonl_chunks)} JSONL chunks to {collection_name}")
+        logger.info(
+            f"✅ Ingested {total_uploaded}/{len(jsonl_chunks)} JSONL chunks to {collection_name}"
+        )
         return total_uploaded
 
     def __repr__(self) -> str:

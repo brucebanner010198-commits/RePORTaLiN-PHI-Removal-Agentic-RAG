@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Clinical data processing pipeline for RePORTaLiN.
 
-This module provides the main entry point for the RePORTaLiN (Report India) 
+This module provides the main entry point for the RePORTaLiN (Report India)
 clinical study data processing pipeline. It orchestrates a multi-step workflow
-that transforms raw Excel datasets into clean, structured, and optionally 
+that transforms raw Excel datasets into clean, structured, and optionally
 de-identified JSONL records suitable for analysis and vector database ingestion.
 
 The pipeline consists of the following stages:
@@ -18,7 +18,7 @@ The pipeline consists of the following stages:
 
 Architecture:
     The pipeline follows a fail-fast philosophy. Each step is wrapped in error
-    handling via `run_step()`, which logs progress and exits immediately on 
+    handling via `run_step()`, which logs progress and exits immediately on
     failure. Configuration is centralized in `config.py`, and all operations
     are logged to both console and `.logs/` directory.
 
@@ -31,13 +31,13 @@ Security:
 Usage:
     Run the complete pipeline:
         $ python main.py
-    
+
     Skip dictionary loading and enable de-identification:
         $ python main.py --skip-dictionary --enable-deidentification
-    
+
     Process multiple countries with verbose logging:
         $ python main.py -c IN US BR --verbose
-    
+
     Ingest PDFs to vector database (dry run):
         $ python main.py --ingest-pdfs --dry-run
 
@@ -60,66 +60,74 @@ See Also:
     scripts.extract_data: Excel to JSONL conversion
     scripts.deidentify: PHI/PII de-identification engine
 """
+
 import argparse
 import logging
 import sys
-from typing import Callable, Any
+from collections.abc import Callable
 from pathlib import Path
-from scripts.load_dictionary import load_study_dictionary
+from typing import Any
+
+import config
+from scripts.deidentify import DeidentificationConfig, deidentify_dataset
 from scripts.extract_data import extract_excel_to_jsonl
 from scripts.extract_pdf_data import extract_pdfs_to_jsonl
-from scripts.deidentify import deidentify_dataset, DeidentificationConfig
-from scripts.utils import logging_system as log
+from scripts.load_dictionary import load_study_dictionary
+
 # Phase 3/4 pipeline modules
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
+from scripts.utils import logging_system as log
 from scripts.variables.registry_builder import build_variable_registry
+
 # Phase 5: FAISS indexing modules
 from scripts.vector_db.clean_chunker import chunk_clean_jsonl
 from scripts.vector_db.faiss_indexer import build_faiss_index
+
 # Vector database ingestion modules
 from scripts.vector_db.ingest_pdfs import ingest_pdfs_to_vectordb
 from scripts.vector_db.ingest_records import ingest_records_to_vectordb
-import config
 
 try:
     import argcomplete
+
     ARGCOMPLETE_AVAILABLE = True
 except ImportError:
     ARGCOMPLETE_AVAILABLE = False
 
 from __version__ import __version__
 
-__all__ = ['main', 'run_step']
+__all__ = ["main", "run_step"]
+
 
 def run_step(step_name: str, func: Callable[[], Any]) -> Any:
     """Execute a pipeline step with comprehensive error handling and logging.
-    
+
     This function wraps individual pipeline steps to provide consistent error
     handling, logging, and exit behavior. It acts as the pipeline's safety net,
     ensuring that any failure in a step is caught, logged, and results in a
     clean exit with a non-zero status code.
-    
+
     The function supports multiple failure modes:
     - Boolean `False` return values indicate step failure
     - Dict results with an 'errors' key indicate partial failure
     - Uncaught exceptions are logged with full stack traces
-    
+
     All steps are logged with clear start/success/failure messages to both
     console and log files (see `config.LOG_NAME` for log file location).
-    
+
     Args:
-        step_name (str): Human-readable name of the pipeline step (e.g., 
+        step_name (str): Human-readable name of the pipeline step (e.g.,
             "Step 1: Extracting Raw Data to JSONL"). Used in log messages
             and error reporting.
         func (Callable[[], Any]): Zero-argument callable that executes the
             actual step logic. This should be a lambda or function reference
             that performs the work and returns a result or raises an exception.
-    
+
     Returns:
         Any: The return value from `func()` if successful. Return type depends
             on the specific step being executed (e.g., dict with statistics,
             bool for success/failure, or None).
-    
+
     Raises:
         SystemExit: Always raised on failure (exit code 1). This terminates
             the entire pipeline to prevent cascading errors from invalid data.
@@ -127,7 +135,7 @@ def run_step(step_name: str, func: Callable[[], Any]) -> Any:
             - `func()` returns `False`
             - `func()` returns a dict with non-empty 'errors' list
             - `func()` raises any exception
-    
+
     Example:
         >>> import logging
         >>> from scripts.utils import logging_system as log
@@ -146,13 +154,13 @@ def run_step(step_name: str, func: Callable[[], Any]) -> Any:
         ... except SystemExit as e:
         ...     print(f"Exit code: {e.code}")
         Exit code: 1
-    
+
     Notes:
         - This function uses `sys.exit(1)` rather than raising exceptions to
           ensure clean termination visible to shell scripts and CI/CD systems.
         - Stack traces are logged via `exc_info=True` for debugging.
         - Success messages use `log.success()` for visual distinction in logs.
-    
+
     See Also:
         main: Orchestrates all pipeline steps using this wrapper
         config.LOG_NAME: Configures the log file name
@@ -160,83 +168,84 @@ def run_step(step_name: str, func: Callable[[], Any]) -> Any:
     try:
         log.info(f"--- {step_name} ---")
         result = func()
-        
+
         # Check if result indicates failure
         if isinstance(result, bool) and not result:
             log.error(f"{step_name} failed.")
             sys.exit(1)
-        elif isinstance(result, dict) and result.get('errors'):
+        elif isinstance(result, dict) and result.get("errors"):
             log.error(f"{step_name} completed with {len(result['errors'])} errors.")
             sys.exit(1)
-        
+
         log.success(f"{step_name} completed successfully.")
         return result
     except Exception as e:
         log.error(f"Error in {step_name}: {e}", exc_info=True)
         sys.exit(1)
 
+
 def main() -> None:
     """Orchestrate the complete clinical data processing pipeline.
-    
+
     This is the main entry point for the RePORTaLiN pipeline. It parses command-
     line arguments, configures logging, validates the environment, and executes
     the multi-step workflow to process clinical study data from raw Excel files
     to clean, structured, and optionally de-identified JSONL records.
-    
+
     The function implements a sequential pipeline with optional step skipping:
-    
+
     **Step 0 - Dictionary Loading:**
         Parses the data dictionary Excel file to extract field definitions,
         data types, validation rules, and metadata. Outputs structured JSON
         for downstream validation. (Skip with `--skip-dictionary`)
-    
+
     **Step 1 - Data Extraction:**
         Converts Excel datasets to JSONL format, applying validation rules
         and creating both 'original/' (raw) and 'cleaned/' (validated) outputs.
         (Skip with `--skip-extraction`)
-    
+
     **Step 2 - De-identification (Optional):**
         Removes PHI/PII using country-specific regex patterns, applies date
-        shifting, and encrypts mapping files. Enabled with 
+        shifting, and encrypts mapping files. Enabled with
         `--enable-deidentification` flag. (Skip with `--skip-deidentification`)
-    
+
     **Vector DB Ingestion (Optional):**
         Embeds PDF forms and/or JSONL records into a vector database for
         semantic search. Enabled with `--ingest-pdfs` or `--ingest-records`.
-    
+
     Configuration and Validation:
         - All paths, study names, and settings are loaded from `config.py`
         - Configuration validation runs before any processing starts
         - Required directories are created automatically if missing
         - Logging is configured based on `--verbose` flag (default: simple mode)
-    
+
     Command-Line Interface:
         The function accepts numerous CLI arguments for fine-grained control:
-        
+
         **Workflow Control:**
             --skip-dictionary           Skip Step 0
             --skip-extraction           Skip Step 1
             --skip-deidentification     Skip Step 2
             --enable-deidentification   Enable PHI/PII de-identification
-        
+
         **De-identification Options:**
             -c, --countries CODE [CODE ...]  Process specific countries (IN US BR)
                                              or ALL for all patterns
             --no-encryption             Disable mapping encryption (testing only)
-        
+
         **Vector Database:**
             --ingest-pdfs               Embed PDF forms to vector DB
             --ingest-records            Embed JSONL records to vector DB
             --dry-run                   Test ingestion without writing
-        
+
         **Logging:**
             -v, --verbose               Enable DEBUG logging with full output
             --version                   Show version and exit
-    
+
     Returns:
         None: This function orchestrates the pipeline but does not return a
             value. It exits with code 0 on success or code 1 on failure.
-    
+
     Raises:
         SystemExit: Always raised on failure (exit code 1). Reasons include:
             - Configuration validation failure (missing directories)
@@ -244,25 +253,25 @@ def main() -> None:
             - Uncaught exceptions in argument parsing or setup
         FileNotFoundError: Caught and converted to SystemExit if required
             directories are missing (data/<study>/datasets/, etc.)
-    
+
     Example:
         >>> # Simulate command-line execution (conceptual - requires data setup)
         >>> import sys
         >>> # Show version
         >>> sys.argv = ['main.py', '--version']
         >>> # Would display version and exit
-        >>> 
+        >>>
         >>> # Run with verbose logging (requires actual data files)
         >>> # sys.argv = ['main.py', '--verbose']
         >>> # main()  # Would execute full pipeline with DEBUG logging
-    
+
     Notes:
         - Default logging: Simple mode (INFO level, minimal console output)
         - Verbose mode (`-v`): DEBUG level with full context and stack traces
         - All operations are logged to `.logs/<LOG_NAME>.log`
         - Shell completion available if `argcomplete` package is installed
         - De-identification is opt-in and disabled by default for safety
-    
+
     See Also:
         run_step: Wrapper for individual pipeline steps with error handling
         config.validate_config: Validates directory structure and settings
@@ -271,8 +280,8 @@ def main() -> None:
         scripts.deidentify.deidentify_dataset: Step 2 implementation
     """
     parser = argparse.ArgumentParser(
-        prog='RePORTaLiN',
-        description='Clinical data processing pipeline with de-identification support.',
+        prog="RePORTaLiN",
+        description="Clinical data processing pipeline with de-identification support.",
         epilog="""
 Usage:
   %(prog)s                              # Run complete pipeline
@@ -282,48 +291,87 @@ Usage:
 
 For detailed documentation, see the Sphinx docs or README.md
         """,
-        formatter_class=argparse.RawDescriptionHelpFormatter
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}',
-                       help="Show program version and exit")
-    parser.add_argument('--skip-dictionary', action='store_true', 
-                       help="Skip data dictionary loading (Step 0)")
-    parser.add_argument('--skip-extraction', action='store_true', 
-                       help="Skip data extraction (Step 1)")
-    parser.add_argument('--skip-deidentification', action='store_true',
-                       help="Skip de-identification of extracted data (Step 2)")
-    parser.add_argument('--enable-deidentification', action='store_true',
-                       help="Enable PHI/PII de-identification with encryption")
-    parser.add_argument('--no-encryption', action='store_true',
-                       help="Disable encryption for mappings (testing only)")
-    parser.add_argument('-c', '--countries', nargs='+', metavar='CODE',
-                       help="Country codes (IN US ID BR etc.) or ALL. Default: IN")
-    parser.add_argument('-v', '--verbose', action='store_true',
-                       help="Enable verbose (DEBUG) logging with detailed context. "
-                            "Default: Simple mode (INFO level, minimal console output)")
-    
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+        help="Show program version and exit",
+    )
+    parser.add_argument(
+        "--skip-dictionary", action="store_true", help="Skip data dictionary loading (Step 0)"
+    )
+    parser.add_argument(
+        "--skip-extraction", action="store_true", help="Skip data extraction (Step 1)"
+    )
+    parser.add_argument(
+        "--skip-deidentification",
+        action="store_true",
+        help="Skip de-identification of extracted data (Step 2)",
+    )
+    parser.add_argument(
+        "--enable-deidentification",
+        action="store_true",
+        help="Enable PHI/PII de-identification with encryption",
+    )
+    parser.add_argument(
+        "--no-encryption",
+        action="store_true",
+        help="Disable encryption for mappings (testing only)",
+    )
+    parser.add_argument(
+        "-c",
+        "--countries",
+        nargs="+",
+        metavar="CODE",
+        help="Country codes (IN US ID BR etc.) or ALL. Default: IN",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Enable verbose (DEBUG) logging with detailed context. "
+        "Default: Simple mode (INFO level, minimal console output)",
+    )
+
     # Phase 3/4: PHI sanitization + Variable registry
-    parser.add_argument('--sanitize', action='store_true',
-                       help="Run offline PHI sanitization (raw → clean dataset JSONL)")
-    parser.add_argument('--build-registry', action='store_true',
-                       help="Build variable registry from clean JSONL Trio sources")
-    parser.add_argument('--build-index', action='store_true',
-                       help="Chunk clean JSONL and build FAISS index in data/index/")
+    parser.add_argument(
+        "--sanitize",
+        action="store_true",
+        help="Run offline PHI sanitization (raw → clean dataset JSONL)",
+    )
+    parser.add_argument(
+        "--build-registry",
+        action="store_true",
+        help="Build variable registry from clean JSONL Trio sources",
+    )
+    parser.add_argument(
+        "--build-index",
+        action="store_true",
+        help="Chunk clean JSONL and build FAISS index in data/index/",
+    )
 
     # Vector database arguments
-    parser.add_argument('--extract-pdfs', action='store_true',
-                       help="Extract annotated PDFs to JSONL format")
-    parser.add_argument('--ingest-pdfs', action='store_true',
-                       help="Ingest all PDF forms to vector database")
-    parser.add_argument('--ingest-records', action='store_true',
-                       help="Ingest all JSONL records to vector database")
-    parser.add_argument('--dry-run', action='store_true',
-                       help="Test ingestion without writing to database (use with --ingest-pdfs)")
-    
+    parser.add_argument(
+        "--extract-pdfs", action="store_true", help="Extract annotated PDFs to JSONL format"
+    )
+    parser.add_argument(
+        "--ingest-pdfs", action="store_true", help="Ingest all PDF forms to vector database"
+    )
+    parser.add_argument(
+        "--ingest-records", action="store_true", help="Ingest all JSONL records to vector database"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Test ingestion without writing to database (use with --ingest-pdfs)",
+    )
+
     # Enable shell completion if available
     if ARGCOMPLETE_AVAILABLE:
         argcomplete.autocomplete(parser)
-    
+
     args = parser.parse_args()
 
     # Set log level and mode: Default = simple mode (INFO, minimal console)
@@ -335,10 +383,10 @@ For detailed documentation, see the Sphinx docs or README.md
         # DEFAULT: Simple mode (INFO level, minimal console output)
         log_level = logging.INFO
         simple_mode = True
-    
+
     log.setup_logger(name=config.LOG_NAME, log_level=log_level, simple_mode=simple_mode)
     log.info("Starting RePORTaLiN pipeline...")
-    
+
     # Validate configuration (raises exceptions on errors)
     try:
         config.validate_config()
@@ -351,21 +399,23 @@ For detailed documentation, see the Sphinx docs or README.md
         print(f"  data/{config.STUDY_NAME}/annotated_pdfs/")
         print(f"  data/{config.STUDY_NAME}/data_dictionary/")
         sys.exit(1)
-    
+
     # Ensure required directories exist
     config.ensure_directories()
-    
+
     # Display startup banner
     print("\n" + "=" * 70)
     print("RePORTaLiN - Report India Clinical Study Data Pipeline")
     print("=" * 70 + "\n")
 
     if not args.skip_dictionary:
-        run_step("Step 0: Loading Data Dictionary", 
-                lambda: load_study_dictionary(
-                    file_path=config.DICTIONARY_EXCEL_FILE, 
-                    json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR
-                ))
+        run_step(
+            "Step 0: Loading Data Dictionary",
+            lambda: load_study_dictionary(
+                file_path=config.DICTIONARY_EXCEL_FILE,
+                json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR,
+            ),
+        )
     else:
         log.info("--- Skipping Step 0: Data Dictionary Loading ---")
 
@@ -380,18 +430,19 @@ For detailed documentation, see the Sphinx docs or README.md
 
     # De-identification step (opt-in for now)
     if args.enable_deidentification and not args.skip_deidentification:
+
         def run_deidentification():
             # Input directory contains original/ and cleaned/ subdirectories
             clean_dataset_dir = Path(config.OUTPUT_DIR) / config.STUDY_NAME
             # Process the parent directory to include both original/ and cleaned/
             input_dir = clean_dataset_dir
-            
+
             # Output to dedicated deidentified directory within output
             output_dir = Path(config.OUTPUT_DIR) / "deidentified" / config.STUDY_NAME
-            
+
             log.info(f"De-identifying dataset: {input_dir} -> {output_dir}")
-            log.info(f"Processing both 'original/' and 'cleaned/' subdirectories...")
-            
+            log.info("Processing both 'original/' and 'cleaned/' subdirectories...")
+
             # Parse countries argument
             countries = None
             if args.countries:
@@ -399,7 +450,7 @@ For detailed documentation, see the Sphinx docs or README.md
                     countries = ["ALL"]
                 else:
                     countries = [c.upper() for c in args.countries]
-            
+
             # Configure de-identification
             deid_config = DeidentificationConfig(
                 enable_encryption=not args.no_encryption,
@@ -407,21 +458,21 @@ For detailed documentation, see the Sphinx docs or README.md
                 enable_validation=True,
                 log_level=config.LOG_LEVEL,
                 countries=countries,
-                enable_country_patterns=True
+                enable_country_patterns=True,
             )
-            
+
             # Log configuration
             country_display = countries or ["IN (default)"]
             log.info(f"Countries: {', '.join(country_display)}")
-            
+
             # Run de-identification (will process subdirectories recursively)
             stats = deidentify_dataset(
                 input_dir=input_dir,
                 output_dir=output_dir,
                 config=deid_config,
-                process_subdirs=True  # Enable recursive processing
+                process_subdirs=True,  # Enable recursive processing
             )
-            
+
             # Build consolidated completion message
             completion_msg = (
                 f"De-identification complete:\n"
@@ -434,9 +485,9 @@ For detailed documentation, see the Sphinx docs or README.md
                 f"    - {output_dir}/cleaned/   (de-identified cleaned files)"
             )
             log.info(completion_msg)
-            
+
             return stats
-        
+
         run_step("Step 2: De-identifying PHI/PII", run_deidentification)
     elif args.skip_deidentification:
         log.info("--- Skipping Step 2: De-identification ---")
@@ -445,6 +496,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
     # Phase 3: Offline PHI sanitization (raw → clean dataset JSONL)
     if args.sanitize:
+
         def run_sanitization():
             raw = Path(config.OUTPUT_DIR) / config.STUDY_NAME
             clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
@@ -452,10 +504,12 @@ For detailed documentation, see the Sphinx docs or README.md
             vault = Path(config.STUDY_KEYVAULT_DIR)
             log.info(f"Sanitizing: {raw} → {clean_jsonl}")
             return sanitize_raw_jsonl(raw, clean_jsonl, audit, vault)
+
         run_step("Step 3: Offline PHI Sanitization", run_sanitization)
 
     # Phase 4: Variable registry from clean JSONL Trio
     if args.build_registry:
+
         def run_registry():
             clean_base = Path(config.STUDY_CLEAN_JSONL_DIR)
             dict_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
@@ -465,10 +519,12 @@ For detailed documentation, see the Sphinx docs or README.md
             reg = build_variable_registry(dict_dir, clean_base, pdf_dir, out)
             log.info(f"Registry: {len(reg)} variables written")
             return reg
+
         run_step("Step 4: Building Variable Registry", run_registry)
 
     # Phase 5: Chunk clean JSONL → FAISS index
     if args.build_index:
+
         def run_indexing():
             clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
             idx_dir = Path(config.STUDY_INDEX_DIR)
@@ -478,20 +534,24 @@ For detailed documentation, see the Sphinx docs or README.md
             result = build_faiss_index(chunks, idx_dir)
             log.info(f"Index: {result.num_chunks} vectors, dim={result.embedding_dim}")
             return result
+
         run_step("Step 5: Building FAISS Index", run_indexing)
 
     # Vector database ingestion
     if args.ingest_pdfs:
-        run_step("Vector DB: Ingesting PDF Forms", 
-                lambda: ingest_pdfs_to_vectordb(
-                    study_name=config.STUDY_NAME,
-                    dry_run=args.dry_run
-                ))
-    
+        run_step(
+            "Vector DB: Ingesting PDF Forms",
+            lambda: ingest_pdfs_to_vectordb(study_name=config.STUDY_NAME, dry_run=args.dry_run),
+        )
+
     if args.ingest_records:
-        run_step("Vector DB: Ingesting JSONL Records", lambda: ingest_records_to_vectordb(study_name=config.STUDY_NAME))
+        run_step(
+            "Vector DB: Ingesting JSONL Records",
+            lambda: ingest_records_to_vectordb(study_name=config.STUDY_NAME),
+        )
 
     log.info("RePORTaLiN pipeline finished.")
+
 
 if __name__ == "__main__":
     main()

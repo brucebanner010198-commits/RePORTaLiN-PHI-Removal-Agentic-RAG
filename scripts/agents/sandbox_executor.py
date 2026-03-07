@@ -5,18 +5,17 @@ Secure subprocess-based Python code execution with isolation.
 Implements filesystem restrictions, network isolation, and timeouts.
 """
 
-import sys
-from pathlib import Path
-from typing import Optional, Dict, Any, List, Set
-from dataclasses import dataclass, field
-import subprocess
-import tempfile
-import shutil
-import os
-import signal
-import json
-from datetime import datetime
 import hashlib
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -32,8 +31,8 @@ class SandboxConfig:
     max_output_size: int = 1024 * 1024  # 1MB
 
     # Filesystem restrictions
-    allowed_read_paths: List[Path] = field(default_factory=list)
-    allowed_write_paths: List[Path] = field(default_factory=list)
+    allowed_read_paths: list[Path] = field(default_factory=list)
+    allowed_write_paths: list[Path] = field(default_factory=list)
 
     # Resource limits
     max_memory_mb: int = 512
@@ -43,28 +42,51 @@ class SandboxConfig:
     allow_network: bool = False
 
     # Allowed imports
-    allowed_imports: Set[str] = field(default_factory=lambda: {
-        # Standard library
-        "os", "sys", "json", "csv", "datetime", "math", "statistics",
-        "collections", "itertools", "functools", "operator",
-        "re", "string", "io", "pathlib", "typing", "time",
-
-        # Data science
-        "numpy", "pandas", "scipy",
-
-        # Visualization
-        "matplotlib", "seaborn", "plotly",
-
-        # Machine learning (limited)
-        "sklearn",
-    })
+    allowed_imports: set[str] = field(
+        default_factory=lambda: {
+            # Standard library
+            "os",
+            "sys",
+            "json",
+            "csv",
+            "datetime",
+            "math",
+            "statistics",
+            "collections",
+            "itertools",
+            "functools",
+            "operator",
+            "re",
+            "string",
+            "io",
+            "pathlib",
+            "typing",
+            "time",
+            # Data science
+            "numpy",
+            "pandas",
+            "scipy",
+            # Visualization
+            "matplotlib",
+            "seaborn",
+            "plotly",
+            # Machine learning (limited)
+            "sklearn",
+        }
+    )
 
     # Blocked operations
-    blocked_builtins: Set[str] = field(default_factory=lambda: {
-        "exec", "eval", "compile", "__import__",
-        "open",  # We provide a safe wrapper
-        "input", "breakpoint",
-    })
+    blocked_builtins: set[str] = field(
+        default_factory=lambda: {
+            "exec",
+            "eval",
+            "compile",
+            "__import__",
+            "open",  # We provide a safe wrapper
+            "input",
+            "breakpoint",
+        }
+    )
 
 
 class SandboxExecutor:
@@ -81,7 +103,7 @@ class SandboxExecutor:
     """
 
     # Prelude code injected before user code
-    SECURITY_PRELUDE = '''
+    SECURITY_PRELUDE = """
 import sys
 import os as _os
 import builtins as _builtins
@@ -194,9 +216,9 @@ _os.chdir("{working_dir}")
 
 # Cleanup namespace - keep essential items
 del _original_open
-'''
+"""
 
-    NETWORK_BLOCK = '''
+    NETWORK_BLOCK = """
 # Block network access - using pre-imported socket module
 _original_socket = _socket_module.socket
 
@@ -205,9 +227,9 @@ class BlockedSocket:
         raise PermissionError("Network access is not allowed in sandbox")
 
 _socket_module.socket = BlockedSocket
-'''
+"""
 
-    def __init__(self, config: Optional[SandboxConfig] = None):
+    def __init__(self, config: SandboxConfig | None = None):
         """
         Initialize sandbox executor.
 
@@ -215,7 +237,7 @@ _socket_module.socket = BlockedSocket
             config: Sandbox configuration
         """
         self.config = config or SandboxConfig()
-        self.temp_dir: Optional[Path] = None
+        self.temp_dir: Path | None = None
         self.execution_count = 0
 
     def _setup_temp_dir(self) -> Path:
@@ -233,7 +255,7 @@ _socket_module.socket = BlockedSocket
             allowed_read_paths=repr([str(p) for p in self.config.allowed_read_paths]),
             allowed_write_paths=repr([str(p) for p in self.config.allowed_write_paths]),
             network_block=network_block,
-            working_dir=str(working_dir)
+            working_dir=str(working_dir),
         )
 
         # Combine prelude and user code
@@ -245,7 +267,7 @@ _socket_module.socket = BlockedSocket
 
         return script_path
 
-    def _validate_imports(self, code: str) -> List[str]:
+    def _validate_imports(self, code: str) -> list[str]:
         """Check for disallowed imports."""
         import ast
 
@@ -257,26 +279,21 @@ _socket_module.socket = BlockedSocket
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
-                        module = alias.name.split('.')[0]
+                        module = alias.name.split(".")[0]
                         if module not in self.config.allowed_imports:
                             violations.append(f"Import not allowed: {alias.name}")
 
-                elif isinstance(node, ast.ImportFrom):
-                    if node.module:
-                        module = node.module.split('.')[0]
-                        if module not in self.config.allowed_imports:
-                            violations.append(f"Import not allowed: {node.module}")
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    module = node.module.split(".")[0]
+                    if module not in self.config.allowed_imports:
+                        violations.append(f"Import not allowed: {node.module}")
 
         except SyntaxError as e:
             violations.append(f"Syntax error: {e}")
 
         return violations
 
-    def _run_subprocess(
-        self,
-        script_path: Path,
-        working_dir: Path
-    ) -> Dict[str, Any]:
+    def _run_subprocess(self, script_path: Path, working_dir: Path) -> dict[str, Any]:
         """Execute script in subprocess with timeout."""
         result = {
             "success": False,
@@ -284,7 +301,7 @@ _socket_module.socket = BlockedSocket
             "stderr": "",
             "return_code": None,
             "timed_out": False,
-            "execution_time": 0.0
+            "execution_time": 0.0,
         }
 
         start_time = datetime.now()
@@ -294,7 +311,7 @@ _socket_module.socket = BlockedSocket
             cmd = [
                 sys.executable,
                 "-u",  # Unbuffered output
-                str(script_path)
+                str(script_path),
             ]
 
             # Set up environment
@@ -309,13 +326,11 @@ _socket_module.socket = BlockedSocket
                 stderr=subprocess.PIPE,
                 cwd=str(working_dir),
                 env=env,
-                start_new_session=True  # Create new process group
+                start_new_session=True,  # Create new process group
             )
 
             try:
-                stdout, stderr = process.communicate(
-                    timeout=self.config.timeout_seconds
-                )
+                stdout, stderr = process.communicate(timeout=self.config.timeout_seconds)
 
                 result["stdout"] = stdout.decode("utf-8", errors="replace")
                 result["stderr"] = stderr.decode("utf-8", errors="replace")
@@ -328,7 +343,9 @@ _socket_module.socket = BlockedSocket
                 process.wait()
 
                 result["timed_out"] = True
-                result["stderr"] = f"Execution timed out after {self.config.timeout_seconds} seconds"
+                result["stderr"] = (
+                    f"Execution timed out after {self.config.timeout_seconds} seconds"
+                )
 
         except Exception as e:
             result["stderr"] = f"Execution error: {str(e)}"
@@ -339,16 +356,12 @@ _socket_module.socket = BlockedSocket
 
         # Truncate output if too large
         if len(result["stdout"]) > self.config.max_output_size:
-            result["stdout"] = result["stdout"][:self.config.max_output_size]
+            result["stdout"] = result["stdout"][: self.config.max_output_size]
             result["stdout"] += f"\n\n[Output truncated at {self.config.max_output_size} bytes]"
 
         return result
 
-    def execute(
-        self,
-        code: str,
-        working_dir: Optional[Path] = None
-    ) -> Dict[str, Any]:
+    def execute(self, code: str, working_dir: Path | None = None) -> dict[str, Any]:
         """
         Execute Python code in sandbox.
 
@@ -369,7 +382,7 @@ _socket_module.socket = BlockedSocket
             "execution_time": 0.0,
             "timed_out": False,
             "validation_errors": [],
-            "execution_id": f"exec_{self.execution_count}_{hashlib.md5(code.encode()).hexdigest()[:8]}"
+            "execution_id": f"exec_{self.execution_count}_{hashlib.md5(code.encode()).hexdigest()[:8]}",
         }
 
         # Validate imports
@@ -402,11 +415,8 @@ _socket_module.socket = BlockedSocket
         return result
 
     def execute_safe(
-        self,
-        code: str,
-        datasets: Optional[List[Path]] = None,
-        output_dir: Optional[Path] = None
-    ) -> Dict[str, Any]:
+        self, code: str, datasets: list[Path] | None = None, output_dir: Path | None = None
+    ) -> dict[str, Any]:
         """
         Execute code with pre-configured safe paths.
 
@@ -465,9 +475,9 @@ _socket_module.socket = BlockedSocket
 
 def create_sandbox(
     timeout: int = 60,
-    read_paths: Optional[List[Path]] = None,
-    write_paths: Optional[List[Path]] = None,
-    allow_network: bool = False
+    read_paths: list[Path] | None = None,
+    write_paths: list[Path] | None = None,
+    allow_network: bool = False,
 ) -> SandboxExecutor:
     """
     Factory function to create a configured sandbox.
@@ -485,7 +495,7 @@ def create_sandbox(
         timeout_seconds=timeout,
         allowed_read_paths=read_paths or [],
         allowed_write_paths=write_paths or [],
-        allow_network=allow_network
+        allow_network=allow_network,
     )
 
     return SandboxExecutor(config)

@@ -49,20 +49,21 @@ See Also:
     - RePORTaLiN v2.0 Architecture Specification Section 3.3
 """
 
-import logging
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Union
 import hashlib
 import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    'HyDEExpander',
-    'HyDEConfig',
-    'HyDEResult',
-    'create_hyde_expander',
+    "HyDEExpander",
+    "HyDEConfig",
+    "HyDEResult",
+    "create_hyde_expander",
 ]
 
 
@@ -75,7 +76,6 @@ The document should contain relevant medical terminology, clinical findings, and
 Query: {query}
 
 Write a detailed document passage (2-3 paragraphs) that would answer this query:""",
-
     "tuberculosis": """You are a TB/tuberculosis clinical research expert. Given a query about tuberculosis,
 write a detailed hypothetical document passage from a clinical research study that would answer this query.
 Include relevant clinical findings, diagnostic criteria, treatment protocols, and epidemiological data.
@@ -83,7 +83,6 @@ Include relevant clinical findings, diagnostic criteria, treatment protocols, an
 Query: {query}
 
 Write a detailed clinical document passage (2-3 paragraphs) that would answer this query:""",
-
     "patient_data": """You are a clinical data analyst. Given a query about patient data or clinical records,
 write a hypothetical document passage that would contain the relevant patient information, lab results,
 diagnoses, or treatment records that would answer this query.
@@ -91,7 +90,6 @@ diagnoses, or treatment records that would answer this query.
 Query: {query}
 
 Write a detailed clinical data passage (2-3 paragraphs) that would answer this query:""",
-
     "diagnostic": """You are a clinical diagnostician. Given a query about medical diagnosis or test results,
 write a hypothetical document passage that would contain diagnostic criteria, test interpretations,
 and clinical findings that would answer this query.
@@ -99,7 +97,6 @@ and clinical findings that would answer this query.
 Query: {query}
 
 Write a detailed diagnostic report passage (2-3 paragraphs) that would answer this query:""",
-
     "treatment": """You are a clinical treatment specialist. Given a query about medical treatment or therapy,
 write a hypothetical document passage that would contain treatment protocols, medication information,
 dosing guidelines, and clinical outcomes that would answer this query.
@@ -107,7 +104,6 @@ dosing guidelines, and clinical outcomes that would answer this query.
 Query: {query}
 
 Write a detailed treatment documentation passage (2-3 paragraphs) that would answer this query:""",
-
     "epidemiology": """You are an epidemiologist and public health researcher. Given a query about disease patterns,
 risk factors, or population health, write a hypothetical document passage that would contain
 epidemiological data, statistical findings, and public health insights that would answer this query.
@@ -137,14 +133,15 @@ class HyDEConfig:
         cache_enabled: Whether to cache generated hypotheses
         cache_dir: Directory for hypothesis cache
     """
-    llm_callable: Optional[Callable[[str], str]] = None
-    prompt_template: Optional[str] = None
+
+    llm_callable: Callable[[str], str] | None = None
+    prompt_template: str | None = None
     domain: str = "default"
     num_hypotheses: int = 1
     max_tokens: int = 512
     temperature: float = 0.7
     cache_enabled: bool = True
-    cache_dir: Optional[Path] = None
+    cache_dir: Path | None = None
 
 
 @dataclass
@@ -158,20 +155,21 @@ class HyDEResult:
         domain: Domain used for generation
         from_cache: Whether result was retrieved from cache
     """
+
     original_query: str
-    hypothetical_documents: List[str]
+    hypothetical_documents: list[str]
     combined_query: str
     domain: str
     from_cache: bool = False
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
-            'original_query': self.original_query,
-            'hypothetical_documents': self.hypothetical_documents,
-            'combined_query': self.combined_query,
-            'domain': self.domain,
-            'from_cache': self.from_cache
+            "original_query": self.original_query,
+            "hypothetical_documents": self.hypothetical_documents,
+            "combined_query": self.combined_query,
+            "domain": self.domain,
+            "from_cache": self.from_cache,
         }
 
 
@@ -207,9 +205,9 @@ class HyDEExpander:
 
     def __init__(
         self,
-        config: Optional[HyDEConfig] = None,
-        llm_callable: Optional[Callable[[str], str]] = None,
-        domain: str = "default"
+        config: HyDEConfig | None = None,
+        llm_callable: Callable[[str], str] | None = None,
+        domain: str = "default",
     ):
         """Initialize HyDE expander.
 
@@ -219,19 +217,16 @@ class HyDEExpander:
             domain: Domain hint for prompt selection
         """
         if config is None:
-            config = HyDEConfig(
-                llm_callable=llm_callable,
-                domain=domain
-            )
+            config = HyDEConfig(llm_callable=llm_callable, domain=domain)
 
         self.config = config
-        self._cache: Dict[str, HyDEResult] = {}
+        self._cache: dict[str, HyDEResult] = {}
 
         # Set up cache directory
         if self.config.cache_enabled and self.config.cache_dir:
             self.config.cache_dir.mkdir(parents=True, exist_ok=True)
 
-    def _get_prompt(self, query: str, domain: Optional[str] = None) -> str:
+    def _get_prompt(self, query: str, domain: str | None = None) -> str:
         """Get the prompt for generating hypothetical document.
 
         Args:
@@ -256,7 +251,7 @@ class HyDEExpander:
         key_data = f"{query}:{domain}:{self.config.num_hypotheses}"
         return hashlib.md5(key_data.encode()).hexdigest()
 
-    def _load_from_cache(self, cache_key: str) -> Optional[HyDEResult]:
+    def _load_from_cache(self, cache_key: str) -> HyDEResult | None:
         """Load result from cache if available."""
         # Check memory cache first
         if cache_key in self._cache:
@@ -287,7 +282,7 @@ class HyDEExpander:
         if self.config.cache_enabled and self.config.cache_dir:
             cache_file = self.config.cache_dir / f"{cache_key}.json"
             try:
-                with open(cache_file, 'w') as f:
+                with open(cache_file, "w") as f:
                     json.dump(result.to_dict(), f)
             except Exception as e:
                 logger.warning(f"Failed to save cache: {e}")
@@ -323,20 +318,20 @@ class HyDEExpander:
         """
         # Medical abbreviation expansions
         expansions = {
-            'TB': 'tuberculosis',
-            'HIV': 'human immunodeficiency virus',
-            'LAM': 'lipoarabinomannan',
-            'IGRA': 'interferon-gamma release assay',
-            'TST': 'tuberculin skin test',
-            'AFB': 'acid-fast bacilli',
-            'CXR': 'chest X-ray',
-            'MDR': 'multi-drug resistant',
-            'XDR': 'extensively drug-resistant',
-            'DOT': 'directly observed therapy',
-            'HHC': 'household contact',
-            'LTBI': 'latent tuberculosis infection',
-            'CBC': 'complete blood count',
-            'BMI': 'body mass index',
+            "TB": "tuberculosis",
+            "HIV": "human immunodeficiency virus",
+            "LAM": "lipoarabinomannan",
+            "IGRA": "interferon-gamma release assay",
+            "TST": "tuberculin skin test",
+            "AFB": "acid-fast bacilli",
+            "CXR": "chest X-ray",
+            "MDR": "multi-drug resistant",
+            "XDR": "extensively drug-resistant",
+            "DOT": "directly observed therapy",
+            "HHC": "household contact",
+            "LTBI": "latent tuberculosis infection",
+            "CBC": "complete blood count",
+            "BMI": "body mass index",
         }
 
         expanded_query = query
@@ -346,23 +341,20 @@ class HyDEExpander:
 
         # Generate domain-specific context
         domain_context = {
-            'tuberculosis': "This relates to tuberculosis diagnosis, treatment, or epidemiology.",
-            'patient_data': "This involves clinical patient records, laboratory results, or medical history.",
-            'diagnostic': "This concerns medical diagnostic procedures, tests, or criteria.",
-            'treatment': "This involves medical treatment protocols, medications, or therapeutic interventions.",
-            'epidemiology': "This relates to disease patterns, risk factors, or population health data.",
-            'default': "This relates to clinical research data and medical documentation."
+            "tuberculosis": "This relates to tuberculosis diagnosis, treatment, or epidemiology.",
+            "patient_data": "This involves clinical patient records, laboratory results, or medical history.",
+            "diagnostic": "This concerns medical diagnostic procedures, tests, or criteria.",
+            "treatment": "This involves medical treatment protocols, medications, or therapeutic interventions.",
+            "epidemiology": "This relates to disease patterns, risk factors, or population health data.",
+            "default": "This relates to clinical research data and medical documentation.",
         }
 
-        context = domain_context.get(domain, domain_context['default'])
+        context = domain_context.get(domain, domain_context["default"])
 
         return f"{expanded_query}. {context} The relevant documentation would include clinical findings, data values, and research context."
 
     def expand(
-        self,
-        query: str,
-        domain: Optional[str] = None,
-        num_hypotheses: Optional[int] = None
+        self, query: str, domain: str | None = None, num_hypotheses: int | None = None
     ) -> HyDEResult:
         """Expand a query using HyDE.
 
@@ -391,7 +383,7 @@ class HyDEExpander:
 
         # Generate hypothetical documents
         hypothetical_docs = []
-        for i in range(num_hypotheses):
+        for _i in range(num_hypotheses):
             hypothesis = self._generate_hypothesis(query, domain)
             hypothetical_docs.append(hypothesis)
 
@@ -404,7 +396,7 @@ class HyDEExpander:
             hypothetical_documents=hypothetical_docs,
             combined_query=combined,
             domain=domain,
-            from_cache=False
+            from_cache=False,
         )
 
         # Cache result
@@ -412,11 +404,7 @@ class HyDEExpander:
 
         return result
 
-    def expand_query(
-        self,
-        query: str,
-        domain: Optional[str] = None
-    ) -> str:
+    def expand_query(self, query: str, domain: str | None = None) -> str:
         """Simple interface to get expanded query string.
 
         Args:
@@ -429,11 +417,7 @@ class HyDEExpander:
         result = self.expand(query, domain)
         return result.combined_query
 
-    def get_hypothetical_document(
-        self,
-        query: str,
-        domain: Optional[str] = None
-    ) -> str:
+    def get_hypothetical_document(self, query: str, domain: str | None = None) -> str:
         """Get the first hypothetical document for a query.
 
         Args:
@@ -447,11 +431,8 @@ class HyDEExpander:
         return result.hypothetical_documents[0] if result.hypothetical_documents else query
 
     def expand_for_embedding(
-        self,
-        query: str,
-        domain: Optional[str] = None,
-        include_original: bool = True
-    ) -> List[str]:
+        self, query: str, domain: str | None = None, include_original: bool = True
+    ) -> list[str]:
         """Get texts to embed for retrieval.
 
         Returns a list of texts that should be embedded for similarity search.
@@ -485,28 +466,28 @@ class HyDEExpander:
                 except Exception as e:
                     logger.warning(f"Failed to delete cache file: {e}")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get expander statistics.
 
         Returns:
             Dictionary with cache and config info
         """
         return {
-            'domain': self.config.domain,
-            'num_hypotheses': self.config.num_hypotheses,
-            'has_llm': self.config.llm_callable is not None,
-            'cache_enabled': self.config.cache_enabled,
-            'cache_size': len(self._cache),
-            'available_domains': list(CLINICAL_HYDE_PROMPTS.keys())
+            "domain": self.config.domain,
+            "num_hypotheses": self.config.num_hypotheses,
+            "has_llm": self.config.llm_callable is not None,
+            "cache_enabled": self.config.cache_enabled,
+            "cache_size": len(self._cache),
+            "available_domains": list(CLINICAL_HYDE_PROMPTS.keys()),
         }
 
 
 def create_hyde_expander(
-    llm_callable: Optional[Callable[[str], str]] = None,
+    llm_callable: Callable[[str], str] | None = None,
     domain: str = "tuberculosis",
     num_hypotheses: int = 1,
     cache_enabled: bool = True,
-    cache_dir: Optional[Path] = None
+    cache_dir: Path | None = None,
 ) -> HyDEExpander:
     """Factory function to create a HyDE expander.
 
@@ -534,17 +515,14 @@ def create_hyde_expander(
         domain=domain,
         num_hypotheses=num_hypotheses,
         cache_enabled=cache_enabled,
-        cache_dir=cache_dir
+        cache_dir=cache_dir,
     )
 
     return HyDEExpander(config=config)
 
 
 # Domain-specific convenience functions
-def expand_clinical_query(
-    query: str,
-    llm_callable: Optional[Callable[[str], str]] = None
-) -> str:
+def expand_clinical_query(query: str, llm_callable: Callable[[str], str] | None = None) -> str:
     """Expand a clinical/medical query using HyDE.
 
     Convenience function for one-off query expansion.
@@ -557,19 +535,12 @@ def expand_clinical_query(
         Expanded query string
     """
     expander = HyDEExpander(
-        config=HyDEConfig(
-            llm_callable=llm_callable,
-            domain="default",
-            cache_enabled=False
-        )
+        config=HyDEConfig(llm_callable=llm_callable, domain="default", cache_enabled=False)
     )
     return expander.expand_query(query)
 
 
-def expand_tb_query(
-    query: str,
-    llm_callable: Optional[Callable[[str], str]] = None
-) -> str:
+def expand_tb_query(query: str, llm_callable: Callable[[str], str] | None = None) -> str:
     """Expand a tuberculosis-related query using HyDE.
 
     Specialized function for TB/tuberculosis queries.
@@ -582,10 +553,6 @@ def expand_tb_query(
         Expanded query string
     """
     expander = HyDEExpander(
-        config=HyDEConfig(
-            llm_callable=llm_callable,
-            domain="tuberculosis",
-            cache_enabled=False
-        )
+        config=HyDEConfig(llm_callable=llm_callable, domain="tuberculosis", cache_enabled=False)
     )
     return expander.expand_query(query)

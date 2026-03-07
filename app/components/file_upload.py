@@ -5,15 +5,16 @@ BYO-Data upload and validation for RePORTaLiN.
 Supports multiple file formats with validation and preview.
 """
 
-import streamlit as st
-from pathlib import Path
-import sys
-import tempfile
-import shutil
-from datetime import datetime
-from typing import Optional, Dict, Any, List, Tuple, Union
 import hashlib
 import re
+import shutil
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -22,6 +23,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 # Try to import pandas for data validation
 try:
     import pandas as pd
+
     PANDAS_AVAILABLE = True
 except ImportError:
     PANDAS_AVAILABLE = False
@@ -34,39 +36,39 @@ SUPPORTED_FILE_TYPES = {
         "mime_types": ["application/pdf"],
         "max_size_mb": 50,
         "description": "PDF documents (forms, protocols, SOPs)",
-        "icon": "📄"
+        "icon": "📄",
     },
     "excel": {
         "extensions": [".xlsx", ".xls"],
         "mime_types": [
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.ms-excel"
+            "application/vnd.ms-excel",
         ],
         "max_size_mb": 100,
         "description": "Excel spreadsheets (data exports, datasets)",
-        "icon": "📊"
+        "icon": "📊",
     },
     "csv": {
         "extensions": [".csv", ".tsv"],
         "mime_types": ["text/csv", "text/tab-separated-values"],
         "max_size_mb": 100,
         "description": "CSV/TSV files (tabular data)",
-        "icon": "📋"
+        "icon": "📋",
     },
     "json": {
         "extensions": [".json", ".jsonl"],
         "mime_types": ["application/json", "application/jsonlines"],
         "max_size_mb": 50,
         "description": "JSON files (structured data, configs)",
-        "icon": "🔧"
+        "icon": "🔧",
     },
     "text": {
         "extensions": [".txt", ".md", ".rst"],
         "mime_types": ["text/plain", "text/markdown"],
         "max_size_mb": 10,
         "description": "Text files (notes, documentation)",
-        "icon": "📝"
-    }
+        "icon": "📝",
+    },
 }
 
 # Restricted filenames/patterns for security
@@ -94,7 +96,7 @@ class FileUploadManager:
     - Organized storage
     """
 
-    def __init__(self, base_path: Optional[Path] = None):
+    def __init__(self, base_path: Path | None = None):
         """
         Initialize file upload manager.
 
@@ -116,7 +118,7 @@ class FileUploadManager:
         for path in self.paths.values():
             path.mkdir(exist_ok=True)
 
-    def validate_filename(self, filename: str) -> Tuple[bool, Optional[str]]:
+    def validate_filename(self, filename: str) -> tuple[bool, str | None]:
         """
         Validate filename for security.
 
@@ -136,7 +138,7 @@ class FileUploadManager:
 
         return True, None
 
-    def get_file_type(self, filename: str) -> Optional[str]:
+    def get_file_type(self, filename: str) -> str | None:
         """
         Determine file type from filename.
 
@@ -154,7 +156,7 @@ class FileUploadManager:
 
         return None
 
-    def validate_file_size(self, file_type: str, size_bytes: int) -> Tuple[bool, Optional[str]]:
+    def validate_file_size(self, file_type: str, size_bytes: int) -> tuple[bool, str | None]:
         """
         Validate file size against limits.
 
@@ -177,7 +179,7 @@ class FileUploadManager:
         """Compute SHA-256 checksum."""
         return hashlib.sha256(content).hexdigest()
 
-    def validate_tabular_content(self, file_path: Path, file_type: str) -> Dict[str, Any]:
+    def validate_tabular_content(self, file_path: Path, file_type: str) -> dict[str, Any]:
         """
         Validate tabular data content.
 
@@ -204,18 +206,13 @@ class FileUploadManager:
                 "rows_sampled": len(df),
                 "columns": list(df.columns),
                 "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
-                "null_counts": df.isnull().sum().to_dict()
+                "null_counts": df.isnull().sum().to_dict(),
             }
 
         except Exception as e:
             return {"valid": False, "error": str(e)}
 
-    def save_file(
-        self,
-        filename: str,
-        content: bytes,
-        validate: bool = True
-    ) -> Dict[str, Any]:
+    def save_file(self, filename: str, content: bytes, validate: bool = True) -> dict[str, Any]:
         """
         Save an uploaded file.
 
@@ -227,11 +224,7 @@ class FileUploadManager:
         Returns:
             Upload result with metadata
         """
-        result = {
-            "success": False,
-            "filename": filename,
-            "timestamp": datetime.now().isoformat()
-        }
+        result = {"success": False, "filename": filename, "timestamp": datetime.now().isoformat()}
 
         # Validate filename
         is_valid, error = self.validate_filename(filename)
@@ -291,7 +284,7 @@ class FileUploadManager:
 
         return result
 
-    def list_files(self, file_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list_files(self, file_type: str | None = None) -> list[dict[str, Any]]:
         """
         List uploaded files.
 
@@ -312,19 +305,21 @@ class FileUploadManager:
             for file_path in path.iterdir():
                 if file_path.is_file():
                     ft = self.get_file_type(file_path.name)
-                    files.append({
-                        "name": file_path.name,
-                        "path": str(file_path),
-                        "type": ft,
-                        "size_bytes": file_path.stat().st_size,
-                        "modified": datetime.fromtimestamp(
-                            file_path.stat().st_mtime
-                        ).isoformat()
-                    })
+                    files.append(
+                        {
+                            "name": file_path.name,
+                            "path": str(file_path),
+                            "type": ft,
+                            "size_bytes": file_path.stat().st_size,
+                            "modified": datetime.fromtimestamp(
+                                file_path.stat().st_mtime
+                            ).isoformat(),
+                        }
+                    )
 
         return files
 
-    def delete_file(self, path: Union[str, Path]) -> bool:
+    def delete_file(self, path: str | Path) -> bool:
         """
         Delete an uploaded file.
 
@@ -355,10 +350,10 @@ class FileUploadManager:
 
 
 # Global upload manager
-_upload_manager: Optional[FileUploadManager] = None
+_upload_manager: FileUploadManager | None = None
 
 
-def get_upload_manager(base_path: Optional[Path] = None) -> FileUploadManager:
+def get_upload_manager(base_path: Path | None = None) -> FileUploadManager:
     """Get or create file upload manager."""
     global _upload_manager
 
@@ -370,11 +365,11 @@ def get_upload_manager(base_path: Optional[Path] = None) -> FileUploadManager:
 
 def render_file_uploader(
     key: str = "file_uploader",
-    file_types: Optional[List[str]] = None,
+    file_types: list[str] | None = None,
     multiple: bool = True,
     label: str = "Upload Files",
-    help_text: Optional[str] = None
-) -> List[Dict[str, Any]]:
+    help_text: str | None = None,
+) -> list[dict[str, Any]]:
     """
     Render file upload widget with validation.
 
@@ -415,7 +410,7 @@ def render_file_uploader(
         type=[ext.lstrip(".") for ext in allowed_extensions],
         accept_multiple_files=multiple,
         key=key,
-        label_visibility="collapsed"
+        label_visibility="collapsed",
     )
 
     results = []
@@ -447,7 +442,7 @@ def render_file_uploader(
     return results
 
 
-def render_file_browser(file_type: Optional[str] = None):
+def render_file_browser(file_type: str | None = None):
     """
     Render file browser for uploaded files.
 
@@ -477,10 +472,11 @@ def render_file_browser(file_type: Optional[str] = None):
             st.caption(f"{size_kb:.1f} KB")
 
         with col3:
-            if st.button("🗑️", key=f"delete_{file_info['path']}"):
-                if manager.delete_file(file_info["path"]):
-                    st.success("Deleted")
-                    st.rerun()
+            if st.button("🗑️", key=f"delete_{file_info['path']}") and manager.delete_file(
+                file_info["path"]
+            ):
+                st.success("Deleted")
+                st.rerun()
 
 
 def render_supported_types():
@@ -503,5 +499,5 @@ __all__ = [
     "get_upload_manager",
     "render_file_uploader",
     "render_file_browser",
-    "render_supported_types"
+    "render_supported_types",
 ]

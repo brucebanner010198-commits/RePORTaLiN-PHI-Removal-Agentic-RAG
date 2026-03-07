@@ -41,34 +41,34 @@ See Also:
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['QueryTransformer', 'TransformResult', 'TransformConfig']
+__all__ = ["QueryTransformer", "TransformResult", "TransformConfig"]
 
 
 # Medical acronym expansions for fallback
 MEDICAL_ACRONYMS = {
-    'TB': 'tuberculosis',
-    'TB-LAM': 'tuberculosis lipoarabinomannan',
-    'IGRA': 'interferon gamma release assay',
-    'TST': 'tuberculin skin test',
-    'HHC': 'household contact',
-    'HHCs': 'household contacts',
-    'HIV': 'human immunodeficiency virus',
-    'CBC': 'complete blood count',
-    'CXR': 'chest X-ray',
-    'AFB': 'acid-fast bacilli',
-    'MTB': 'mycobacterium tuberculosis',
-    'MDR': 'multi-drug resistant',
-    'XDR': 'extensively drug resistant',
-    'IPT': 'isoniazid preventive therapy',
-    'TPT': 'TB preventive therapy',
-    'DOT': 'directly observed therapy',
-    'DOTS': 'directly observed treatment short-course',
-    'ART': 'antiretroviral therapy',
-    'BMI': 'body mass index',
+    "TB": "tuberculosis",
+    "TB-LAM": "tuberculosis lipoarabinomannan",
+    "IGRA": "interferon gamma release assay",
+    "TST": "tuberculin skin test",
+    "HHC": "household contact",
+    "HHCs": "household contacts",
+    "HIV": "human immunodeficiency virus",
+    "CBC": "complete blood count",
+    "CXR": "chest X-ray",
+    "AFB": "acid-fast bacilli",
+    "MTB": "mycobacterium tuberculosis",
+    "MDR": "multi-drug resistant",
+    "XDR": "extensively drug resistant",
+    "IPT": "isoniazid preventive therapy",
+    "TPT": "TB preventive therapy",
+    "DOT": "directly observed therapy",
+    "DOTS": "directly observed treatment short-course",
+    "ART": "antiretroviral therapy",
+    "BMI": "body mass index",
 }
 
 
@@ -91,6 +91,7 @@ class TransformConfig:
         llm_timeout: Timeout for LLM calls in seconds
         temperature: LLM temperature for generation
     """
+
     max_queries: int = 3
     expand_acronyms: bool = True
     use_llm: bool = True
@@ -108,12 +109,13 @@ class TransformResult:
         strategy: Strategy used for transformation
         metadata: Additional metadata about transformation
     """
-    original_query: str
-    queries: List[str] = field(default_factory=list)
-    strategy: str = "none"
-    metadata: Dict[str, Any] = field(default_factory=dict)
 
-    def get_all_queries(self) -> List[str]:
+    original_query: str
+    queries: list[str] = field(default_factory=list)
+    strategy: str = "none"
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def get_all_queries(self) -> list[str]:
         """Get all queries including original."""
         return [self.original_query] + self.queries
 
@@ -156,9 +158,7 @@ class QueryTransformer:
     """
 
     def __init__(
-        self,
-        llm_adapter: Optional[LLMProtocol] = None,
-        config: Optional[TransformConfig] = None
+        self, llm_adapter: LLMProtocol | None = None, config: TransformConfig | None = None
     ):
         """Initialize query transformer.
 
@@ -209,15 +209,10 @@ class QueryTransformer:
         Returns:
             TransformResult with LLM-generated queries
         """
-        prompt = TRANSFORM_PROMPT.format(
-            query=query,
-            max_queries=self.config.max_queries
-        )
+        prompt = TRANSFORM_PROMPT.format(query=query, max_queries=self.config.max_queries)
 
         response = self.llm_adapter.generate(
-            prompt,
-            temperature=self.config.temperature,
-            max_tokens=500
+            prompt, temperature=self.config.temperature, max_tokens=500
         )
 
         # Parse response into queries
@@ -225,16 +220,16 @@ class QueryTransformer:
 
         # Deduplicate and limit
         queries = self._deduplicate_queries(queries, query)
-        queries = queries[:self.config.max_queries]
+        queries = queries[: self.config.max_queries]
 
         return TransformResult(
             original_query=query,
             queries=queries,
             strategy="llm",
-            metadata={"prompt_tokens": len(prompt.split())}
+            metadata={"prompt_tokens": len(prompt.split())},
         )
 
-    def _parse_llm_response(self, response: str) -> List[str]:
+    def _parse_llm_response(self, response: str) -> list[str]:
         """Parse LLM response into query list.
 
         Args:
@@ -243,7 +238,7 @@ class QueryTransformer:
         Returns:
             List of parsed queries
         """
-        lines = response.strip().split('\n')
+        lines = response.strip().split("\n")
         queries = []
 
         for line in lines:
@@ -251,14 +246,14 @@ class QueryTransformer:
             line = line.strip()
 
             # Remove common prefixes (1., -, *, etc.)
-            line = re.sub(r'^[\d\.\-\*\)]+\s*', '', line)
+            line = re.sub(r"^[\d\.\-\*\)]+\s*", "", line)
 
             # Skip empty or very short lines
             if len(line) < 5:
                 continue
 
             # Skip lines that look like explanations
-            if any(line.lower().startswith(x) for x in ['note:', 'explanation:', 'this']):
+            if any(line.lower().startswith(x) for x in ["note:", "explanation:", "this"]):
                 continue
 
             queries.append(line)
@@ -285,7 +280,7 @@ class QueryTransformer:
         # Strategy 2: Generate keyword variant
         keywords = self._extract_keywords(query)
         if keywords:
-            keyword_query = ' '.join(keywords)
+            keyword_query = " ".join(keywords)
             if keyword_query not in [query] + queries:
                 queries.append(keyword_query)
 
@@ -298,13 +293,13 @@ class QueryTransformer:
                     break
 
         # Limit to max queries
-        queries = queries[:self.config.max_queries]
+        queries = queries[: self.config.max_queries]
 
         return TransformResult(
             original_query=query,
             queries=queries,
             strategy="rules",
-            metadata={"acronyms_expanded": self.config.expand_acronyms}
+            metadata={"acronyms_expanded": self.config.expand_acronyms},
         )
 
     def _expand_acronyms(self, query: str) -> str:
@@ -319,25 +314,16 @@ class QueryTransformer:
         result = query
 
         # Sort by length (longest first) to handle overlapping acronyms
-        sorted_acronyms = sorted(
-            MEDICAL_ACRONYMS.items(),
-            key=lambda x: len(x[0]),
-            reverse=True
-        )
+        sorted_acronyms = sorted(MEDICAL_ACRONYMS.items(), key=lambda x: len(x[0]), reverse=True)
 
         for acronym, expansion in sorted_acronyms:
             # Case-insensitive replacement, preserving word boundaries
-            pattern = r'\b' + re.escape(acronym) + r'\b'
-            result = re.sub(
-                pattern,
-                f"{acronym} ({expansion})",
-                result,
-                flags=re.IGNORECASE
-            )
+            pattern = r"\b" + re.escape(acronym) + r"\b"
+            result = re.sub(pattern, f"{acronym} ({expansion})", result, flags=re.IGNORECASE)
 
         return result
 
-    def _extract_keywords(self, query: str) -> List[str]:
+    def _extract_keywords(self, query: str) -> list[str]:
         """Extract important keywords from query.
 
         Args:
@@ -348,27 +334,105 @@ class QueryTransformer:
         """
         # Remove common stop words
         stop_words = {
-            'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been',
-            'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will',
-            'would', 'could', 'should', 'may', 'might', 'must', 'shall',
-            'can', 'need', 'dare', 'ought', 'used', 'to', 'of', 'in',
-            'for', 'on', 'with', 'at', 'by', 'from', 'as', 'into',
-            'through', 'during', 'before', 'after', 'above', 'below',
-            'between', 'under', 'again', 'further', 'then', 'once',
-            'what', 'which', 'who', 'whom', 'this', 'that', 'these',
-            'those', 'am', 'or', 'and', 'but', 'if', 'because', 'until',
-            'while', 'how', 'all', 'each', 'few', 'more', 'most', 'other',
-            'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same',
-            'so', 'than', 'too', 'very', 'just', 'also', 'now'
+            "a",
+            "an",
+            "the",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "being",
+            "have",
+            "has",
+            "had",
+            "do",
+            "does",
+            "did",
+            "will",
+            "would",
+            "could",
+            "should",
+            "may",
+            "might",
+            "must",
+            "shall",
+            "can",
+            "need",
+            "dare",
+            "ought",
+            "used",
+            "to",
+            "of",
+            "in",
+            "for",
+            "on",
+            "with",
+            "at",
+            "by",
+            "from",
+            "as",
+            "into",
+            "through",
+            "during",
+            "before",
+            "after",
+            "above",
+            "below",
+            "between",
+            "under",
+            "again",
+            "further",
+            "then",
+            "once",
+            "what",
+            "which",
+            "who",
+            "whom",
+            "this",
+            "that",
+            "these",
+            "those",
+            "am",
+            "or",
+            "and",
+            "but",
+            "if",
+            "because",
+            "until",
+            "while",
+            "how",
+            "all",
+            "each",
+            "few",
+            "more",
+            "most",
+            "other",
+            "some",
+            "such",
+            "no",
+            "nor",
+            "not",
+            "only",
+            "own",
+            "same",
+            "so",
+            "than",
+            "too",
+            "very",
+            "just",
+            "also",
+            "now",
         }
 
         # Tokenize and filter
-        words = re.findall(r'\b\w+\b', query.lower())
+        words = re.findall(r"\b\w+\b", query.lower())
         keywords = [w for w in words if w not in stop_words and len(w) > 2]
 
         return keywords
 
-    def _generate_variations(self, query: str) -> List[str]:
+    def _generate_variations(self, query: str) -> list[str]:
         """Generate query variations.
 
         Args:
@@ -381,31 +445,27 @@ class QueryTransformer:
         query_lower = query.lower()
 
         # Remove question words and reformat
-        if query_lower.startswith(('what ', 'how ', 'when ', 'where ', 'why ', 'which ')):
+        if query_lower.startswith(("what ", "how ", "when ", "where ", "why ", "which ")):
             # Convert question to statement-like query
             words = query.split()
             if len(words) > 1:
                 # Remove question word and punctuation
-                statement = ' '.join(words[1:]).rstrip('?')
+                statement = " ".join(words[1:]).rstrip("?")
                 variations.append(statement)
 
         # Add positive/negative variant
-        if 'positive' in query_lower:
-            variations.append(query_lower.replace('positive', 'reactive'))
-        elif 'negative' in query_lower:
-            variations.append(query_lower.replace('negative', 'non-reactive'))
+        if "positive" in query_lower:
+            variations.append(query_lower.replace("positive", "reactive"))
+        elif "negative" in query_lower:
+            variations.append(query_lower.replace("negative", "non-reactive"))
 
         # Add result/finding variant
-        if 'result' not in query_lower and 'finding' not in query_lower:
+        if "result" not in query_lower and "finding" not in query_lower:
             variations.append(f"{query} results")
 
         return variations
 
-    def _deduplicate_queries(
-        self,
-        queries: List[str],
-        original: str
-    ) -> List[str]:
+    def _deduplicate_queries(self, queries: list[str], original: str) -> list[str]:
         """Remove duplicate and original query from list.
 
         Args:
@@ -426,7 +486,7 @@ class QueryTransformer:
 
         return unique
 
-    def __call__(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """LangGraph node interface.
 
         Args:
@@ -443,5 +503,5 @@ class QueryTransformer:
             "original_query": result.original_query,
             "transformed_queries": result.get_all_queries(),
             "transform_strategy": result.strategy,
-            "transform_metadata": result.metadata
+            "transform_metadata": result.metadata,
         }

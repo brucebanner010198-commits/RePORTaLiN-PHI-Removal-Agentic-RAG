@@ -7,6 +7,7 @@ Outputs land in tests/fixtures/golden/ for regression comparison.
 Usage:
     uv run python tests/fixtures/generate_golden.py
 """
+
 from __future__ import annotations
 
 import sys

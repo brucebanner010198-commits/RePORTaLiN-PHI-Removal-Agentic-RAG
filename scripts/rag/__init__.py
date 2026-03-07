@@ -65,11 +65,11 @@ from typing import TYPE_CHECKING
 
 # Lazy imports for performance
 if TYPE_CHECKING:
-    from .rag_graph import RAGGraph, RAGConfig
-    from .query_transformer import QueryTransformer
-    from .retrieval_node import RetrievalNode
-    from .grading_node import GradingNode
     from .generation_node import GenerationNode
+    from .grading_node import GradingNode
+    from .query_transformer import QueryTransformer
+    from .rag_graph import RAGConfig, RAGGraph
+    from .retrieval_node import RetrievalNode
     from .router_node import RouterNode
 
 
@@ -77,46 +77,60 @@ def __getattr__(name: str):
     """Lazy load RAG components."""
     if name == "RAGGraph":
         from .rag_graph import RAGGraph
+
         return RAGGraph
     elif name == "RAGConfig":
         from .rag_graph import RAGConfig
+
         return RAGConfig
     elif name == "QueryTransformer":
         from .query_transformer import QueryTransformer
+
         return QueryTransformer
     elif name == "RetrievalNode":
         from .retrieval_node import RetrievalNode
+
         return RetrievalNode
     elif name == "GradingNode":
         from .grading_node import GradingNode
+
         return GradingNode
     elif name == "GenerationNode":
         from .generation_node import GenerationNode
+
         return GenerationNode
     elif name == "RouterNode":
         from .router_node import RouterNode
+
         return RouterNode
     elif name == "Intent":
         from .router_node import Intent
+
         return Intent
     elif name == "RouteResult":
         from .router_node import RouteResult
+
         return RouteResult
     # ReAct Agent components
     elif name == "ReActAgent":
         from .react_agent import ReActAgent
+
         return ReActAgent
     elif name == "ReActConfig":
         from .react_agent import ReActConfig
+
         return ReActConfig
     elif name == "ReActTool":
         from .react_agent import ReActTool
+
         return ReActTool
     elif name == "create_react_agent":
         from .react_agent import create_react_agent
+
         return create_react_agent
     elif name == "create_retriever_tool":
         from .react_agent import create_retriever_tool
+
         return create_retriever_tool
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

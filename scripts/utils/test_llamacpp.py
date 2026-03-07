@@ -3,10 +3,12 @@
 
 import asyncio
 import sys
-sys.path.insert(0, '/Users/sj1136/Documents/VSCode_files/gitRepo/Work/RePORTaLiN')
 
-from scripts.llm.llamacpp_adapter import LlamaCppAdapter
+sys.path.insert(0, "/Users/sj1136/Documents/VSCode_files/gitRepo/Work/RePORTaLiN")
+
 import config
+from scripts.llm.llamacpp_adapter import LlamaCppAdapter
+
 
 async def test_generation():
     """Test model loading and generation."""
@@ -15,21 +17,19 @@ async def test_generation():
         model_path=config.GGUF_MODEL_PATH,
         n_gpu_layers=0,  # CPU only
         n_ctx=512,
-        verbose=False
+        verbose=False,
     )
 
     print(f"Model path: {adapter.config.model_path}")
     print("Loading model and generating response...")
 
     response = await adapter.generate(
-        'What is tuberculosis? Answer in one sentence.',
-        max_tokens=50,
-        temperature=0.1
+        "What is tuberculosis? Answer in one sentence.", max_tokens=50, temperature=0.1
     )
 
-    print("\n" + "="*50)
+    print("\n" + "=" * 50)
     print("RESPONSE:", response.content)
-    print("="*50)
+    print("=" * 50)
     print(f"Tokens used: {response.usage}")
 
     # Test token counting
@@ -38,6 +38,7 @@ async def test_generation():
 
     print("\n✅ LlamaCpp adapter test PASSED!")
     return True
+
 
 if __name__ == "__main__":
     asyncio.run(test_generation())

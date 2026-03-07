@@ -4,10 +4,11 @@ Tests for Authentication Component
 Tests for app/components/auth.py
 """
 
-import pytest
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -130,7 +131,7 @@ class TestAuthManager:
         """Test that role definitions are complete."""
         from app.components.auth import AuthManager
 
-        for role_name, role_config in AuthManager.ROLES.items():
+        for _role_name, role_config in AuthManager.ROLES.items():
             assert "name" in role_config
             assert "permissions" in role_config
             assert "description" in role_config
@@ -145,11 +146,8 @@ class TestAuthHelpers:
         from app.components.auth import check_permission
 
         # Mock streamlit session state
-        with patch('app.components.auth.st') as mock_st:
-            mock_st.session_state = {
-                "authenticated": True,
-                "user_role": "data_scientist"
-            }
+        with patch("app.components.auth.st") as mock_st:
+            mock_st.session_state = {"authenticated": True, "user_role": "data_scientist"}
 
             # This should work with mocked session
             result = check_permission("view_all_data")
@@ -159,10 +157,8 @@ class TestAuthHelpers:
         """Test check_permission when not authenticated."""
         from app.components.auth import check_permission
 
-        with patch('app.components.auth.st') as mock_st:
-            mock_st.session_state = {
-                "authenticated": False
-            }
+        with patch("app.components.auth.st") as mock_st:
+            mock_st.session_state = {"authenticated": False}
 
             result = check_permission("view_all_data")
             assert result is False
@@ -173,6 +169,7 @@ class TestAuthHelpers:
 def auth_manager():
     """Create a fresh AuthManager instance."""
     from app.components.auth import AuthManager
+
     return AuthManager()
 
 
@@ -185,7 +182,7 @@ def mock_session_state():
         "user_role": None,
         "user_name": None,
         "user_email": None,
-        "login_time": None
+        "login_time": None,
     }
 
 

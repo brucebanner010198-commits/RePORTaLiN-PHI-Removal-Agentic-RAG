@@ -46,19 +46,14 @@ See Also:
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-from scripts.vector_db.faiss_backend import FAISSBackend, SearchResult
 from scripts.vector_db.bm25_backend import BM25Backend, BM25SearchResult
+from scripts.vector_db.faiss_backend import FAISSBackend, SearchResult
 
 logger = logging.getLogger(__name__)
 
-__all__ = [
-    'HybridRetriever',
-    'HybridSearchResult',
-    'HybridConfig',
-    'ReciprocalRankFusion'
-]
+__all__ = ["HybridRetriever", "HybridSearchResult", "HybridConfig", "ReciprocalRankFusion"]
 
 
 @dataclass
@@ -75,26 +70,27 @@ class HybridSearchResult:
         rank: Position in final results (1-indexed)
         source: Which backends found this document ("dense", "sparse", "both")
     """
+
     id: str
     content: str
     score: float
-    dense_score: Optional[float] = None
-    sparse_score: Optional[float] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    dense_score: float | None = None
+    sparse_score: float | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
     rank: int = 0
     source: str = "unknown"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary representation."""
         return {
-            'id': self.id,
-            'content': self.content,
-            'score': self.score,
-            'dense_score': self.dense_score,
-            'sparse_score': self.sparse_score,
-            'metadata': self.metadata,
-            'rank': self.rank,
-            'source': self.source
+            "id": self.id,
+            "content": self.content,
+            "score": self.score,
+            "dense_score": self.dense_score,
+            "sparse_score": self.sparse_score,
+            "metadata": self.metadata,
+            "rank": self.rank,
+            "source": self.source,
         }
 
 
@@ -111,6 +107,7 @@ class HybridConfig:
         reranker_model: Cross-Encoder model name
         reranker_top_k: Number of results to keep after re-ranking
     """
+
     rrf_k: int = 60
     dense_weight: float = 0.5
     sparse_weight: float = 0.5
@@ -153,10 +150,8 @@ class ReciprocalRankFusion:
         self.k = k
 
     def fuse(
-        self,
-        ranked_lists: List[List[Tuple[str, float]]],
-        weights: Optional[List[float]] = None
-    ) -> List[Tuple[str, float]]:
+        self, ranked_lists: list[list[tuple[str, float]]], weights: list[float] | None = None
+    ) -> list[tuple[str, float]]:
         """Fuse multiple ranked lists using RRF.
 
         Args:
@@ -179,7 +174,7 @@ class ReciprocalRankFusion:
         weights = [w / total_weight for w in weights]
 
         # Calculate RRF scores
-        rrf_scores: Dict[str, float] = {}
+        rrf_scores: dict[str, float] = {}
 
         for list_idx, ranked_list in enumerate(ranked_lists):
             weight = weights[list_idx]
@@ -193,11 +188,7 @@ class ReciprocalRankFusion:
                     rrf_scores[doc_id] = rrf_contribution
 
         # Sort by RRF score
-        sorted_results = sorted(
-            rrf_scores.items(),
-            key=lambda x: x[1],
-            reverse=True
-        )
+        sorted_results = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
 
         return sorted_results
 
@@ -244,8 +235,8 @@ class HybridRetriever:
         self,
         faiss_backend: FAISSBackend,
         bm25_backend: BM25Backend,
-        config: Optional[HybridConfig] = None,
-        reranker: Optional[Any] = None  # CrossEncoderReranker
+        config: HybridConfig | None = None,
+        reranker: Any | None = None,  # CrossEncoderReranker
     ):
         """Initialize hybrid retriever.
 
@@ -273,9 +264,8 @@ class HybridRetriever:
         if not self._reranker_loaded:
             try:
                 from scripts.vector_db.cross_encoder_reranker import CrossEncoderReranker
-                self._reranker = CrossEncoderReranker(
-                    model_name=self.config.reranker_model
-                )
+
+                self._reranker = CrossEncoderReranker(model_name=self.config.reranker_model)
                 self._reranker_loaded = True
                 logger.info(f"Loaded reranker: {self.config.reranker_model}")
             except ImportError as e:
@@ -291,9 +281,9 @@ class HybridRetriever:
         top_k: int = 10,
         use_dense: bool = True,
         use_sparse: bool = True,
-        use_reranker: Optional[bool] = None,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[HybridSearchResult]:
+        use_reranker: bool | None = None,
+        filters: dict[str, Any] | None = None,
+    ) -> list[HybridSearchResult]:
         """Search using hybrid retrieval.
 
         Args:
@@ -315,23 +305,16 @@ class HybridRetriever:
         retrieval_k = top_k * self.config.retrieval_multiplier
 
         # Collect results from each backend
-        dense_results: List[SearchResult] = []
-        sparse_results: List[BM25SearchResult] = []
+        dense_results: list[SearchResult] = []
+        sparse_results: list[BM25SearchResult] = []
 
         if use_dense:
             logger.debug(f"FAISS search: '{query[:50]}...' top_k={retrieval_k}")
-            dense_results = self.faiss_backend.search(
-                query,
-                top_k=retrieval_k,
-                filters=filters
-            )
+            dense_results = self.faiss_backend.search(query, top_k=retrieval_k, filters=filters)
 
         if use_sparse:
             logger.debug(f"BM25 search: '{query[:50]}...' top_k={retrieval_k}")
-            sparse_results = self.bm25_backend.search(
-                query,
-                top_k=retrieval_k
-            )
+            sparse_results = self.bm25_backend.search(query, top_k=retrieval_k)
 
         # Convert to ranked lists for RRF
         dense_ranked = [(r.id, r.score) for r in dense_results]
@@ -360,7 +343,9 @@ class HybridRetriever:
             fused,
             dense_results,
             sparse_results,
-            top_k if not (use_reranker if use_reranker is not None else self.config.use_reranker) else retrieval_k
+            top_k
+            if not (use_reranker if use_reranker is not None else self.config.use_reranker)
+            else retrieval_k,
         )
 
         # Apply re-ranking if enabled
@@ -381,11 +366,11 @@ class HybridRetriever:
 
     def _build_results(
         self,
-        fused: List[Tuple[str, float]],
-        dense_results: List[SearchResult],
-        sparse_results: List[BM25SearchResult],
-        limit: int
-    ) -> List[HybridSearchResult]:
+        fused: list[tuple[str, float]],
+        dense_results: list[SearchResult],
+        sparse_results: list[BM25SearchResult],
+        limit: int,
+    ) -> list[HybridSearchResult]:
         """Build HybridSearchResult objects from fused scores.
 
         Args:
@@ -424,24 +409,23 @@ class HybridRetriever:
             else:
                 source = "sparse"
 
-            results.append(HybridSearchResult(
-                id=doc_id,
-                content=content,
-                score=rrf_score,
-                dense_score=dense_result.score if dense_result else None,
-                sparse_score=sparse_result.score if sparse_result else None,
-                metadata=metadata,
-                source=source
-            ))
+            results.append(
+                HybridSearchResult(
+                    id=doc_id,
+                    content=content,
+                    score=rrf_score,
+                    dense_score=dense_result.score if dense_result else None,
+                    sparse_score=sparse_result.score if sparse_result else None,
+                    metadata=metadata,
+                    source=source,
+                )
+            )
 
         return results
 
     def _apply_reranking(
-        self,
-        query: str,
-        results: List[HybridSearchResult],
-        top_k: int
-    ) -> List[HybridSearchResult]:
+        self, query: str, results: list[HybridSearchResult], top_k: int
+    ) -> list[HybridSearchResult]:
         """Apply Cross-Encoder re-ranking to results.
 
         Args:
@@ -457,7 +441,7 @@ class HybridRetriever:
 
         # Prepare documents for reranker
         documents = [r.content for r in results]
-        doc_ids = [r.id for r in results]
+        [r.id for r in results]
 
         # Get reranked scores
         try:
@@ -480,11 +464,8 @@ class HybridRetriever:
             return results[:top_k]
 
     def search_dense_only(
-        self,
-        query: str,
-        top_k: int = 10,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[HybridSearchResult]:
+        self, query: str, top_k: int = 10, filters: dict[str, Any] | None = None
+    ) -> list[HybridSearchResult]:
         """Search using only dense (FAISS) retrieval.
 
         Args:
@@ -501,14 +482,10 @@ class HybridRetriever:
             use_dense=True,
             use_sparse=False,
             use_reranker=False,
-            filters=filters
+            filters=filters,
         )
 
-    def search_sparse_only(
-        self,
-        query: str,
-        top_k: int = 10
-    ) -> List[HybridSearchResult]:
+    def search_sparse_only(self, query: str, top_k: int = 10) -> list[HybridSearchResult]:
         """Search using only sparse (BM25) retrieval.
 
         Args:
@@ -518,39 +495,33 @@ class HybridRetriever:
         Returns:
             List of HybridSearchResult
         """
-        return self.search(
-            query,
-            top_k=top_k,
-            use_dense=False,
-            use_sparse=True,
-            use_reranker=False
-        )
+        return self.search(query, top_k=top_k, use_dense=False, use_sparse=True, use_reranker=False)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get retriever statistics.
 
         Returns:
             Dictionary with retriever stats
         """
         return {
-            'faiss_stats': self.faiss_backend.get_stats(),
-            'bm25_stats': self.bm25_backend.get_stats(),
-            'config': {
-                'rrf_k': self.config.rrf_k,
-                'dense_weight': self.config.dense_weight,
-                'sparse_weight': self.config.sparse_weight,
-                'use_reranker': self.config.use_reranker,
-                'reranker_model': self.config.reranker_model
+            "faiss_stats": self.faiss_backend.get_stats(),
+            "bm25_stats": self.bm25_backend.get_stats(),
+            "config": {
+                "rrf_k": self.config.rrf_k,
+                "dense_weight": self.config.dense_weight,
+                "sparse_weight": self.config.sparse_weight,
+                "use_reranker": self.config.use_reranker,
+                "reranker_model": self.config.reranker_model,
             },
-            'reranker_loaded': self._reranker is not None
+            "reranker_loaded": self._reranker is not None,
         }
 
 
 def create_hybrid_retriever(
-    faiss_index_path: Optional[str] = None,
-    bm25_index_path: Optional[str] = None,
+    faiss_index_path: str | None = None,
+    bm25_index_path: str | None = None,
     embedding_model: str = "BAAI/bge-m3",
-    use_reranker: bool = True
+    use_reranker: bool = True,
 ) -> HybridRetriever:
     """Create a hybrid retriever with default configuration.
 
@@ -563,23 +534,13 @@ def create_hybrid_retriever(
     Returns:
         Configured HybridRetriever
     """
-    from scripts.vector_db.faiss_backend import create_faiss_backend
     from scripts.vector_db.bm25_backend import create_bm25_backend
+    from scripts.vector_db.faiss_backend import create_faiss_backend
 
-    faiss = create_faiss_backend(
-        embedding_model=embedding_model,
-        index_path=faiss_index_path
-    )
+    faiss = create_faiss_backend(embedding_model=embedding_model, index_path=faiss_index_path)
 
-    bm25 = create_bm25_backend(
-        tokenizer="medical",
-        index_path=bm25_index_path
-    )
+    bm25 = create_bm25_backend(tokenizer="medical", index_path=bm25_index_path)
 
     config = HybridConfig(use_reranker=use_reranker)
 
-    return HybridRetriever(
-        faiss_backend=faiss,
-        bm25_backend=bm25,
-        config=config
-    )
+    return HybridRetriever(faiss_backend=faiss, bm25_backend=bm25, config=config)

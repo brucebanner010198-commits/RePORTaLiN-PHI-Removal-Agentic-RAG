@@ -2,11 +2,7 @@
 
 import json
 import os
-import pickle
 import tempfile
-from pathlib import Path
-from typing import List
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -136,11 +132,7 @@ class TestBM25Config:
 
     def test_custom_config(self):
         """Test custom configuration."""
-        config = BM25Config(
-            tokenizer="simple",
-            k1=2.0,
-            b=0.5
-        )
+        config = BM25Config(tokenizer="simple", k1=2.0, b=0.5)
         assert config.tokenizer == "simple"
         assert config.k1 == 2.0
         assert config.b == 0.5
@@ -152,11 +144,7 @@ class TestBM25SearchResult:
     def test_creation(self):
         """Test result creation."""
         result = BM25SearchResult(
-            id="doc1",
-            content="Test content",
-            score=5.5,
-            metadata={"type": "test"},
-            rank=1
+            id="doc1", content="Test content", score=5.5, metadata={"type": "test"}, rank=1
         )
         assert result.id == "doc1"
         assert result.score == 5.5
@@ -164,12 +152,7 @@ class TestBM25SearchResult:
 
     def test_to_dict(self):
         """Test to_dict method."""
-        result = BM25SearchResult(
-            id="doc1",
-            content="Test",
-            score=3.0,
-            rank=1
-        )
+        result = BM25SearchResult(id="doc1", content="Test", score=3.0, rank=1)
         d = result.to_dict()
         assert d["id"] == "doc1"
         assert d["score"] == 3.0
@@ -207,29 +190,21 @@ class TestBM25BackendOperations:
     def test_add_documents(self, backend):
         """Test adding documents."""
         count = backend.add_documents(
-            documents=["hello world", "test document"],
-            ids=["id1", "id2"]
+            documents=["hello world", "test document"], ids=["id1", "id2"]
         )
         assert count == 2
         assert backend.size == 2
 
     def test_add_documents_with_metadata(self, backend):
         """Test adding documents with metadata."""
-        backend.add_documents(
-            documents=["doc content"],
-            ids=["id1"],
-            metadata=[{"type": "test"}]
-        )
+        backend.add_documents(documents=["doc content"], ids=["id1"], metadata=[{"type": "test"}])
         result = backend.get_document("id1")
         assert result.metadata == {"type": "test"}
 
     def test_add_documents_mismatched_lengths(self, backend):
         """Test error on mismatched lengths."""
         with pytest.raises(ValueError, match="must match"):
-            backend.add_documents(
-                documents=["doc1", "doc2"],
-                ids=["id1"]
-            )
+            backend.add_documents(documents=["doc1", "doc2"], ids=["id1"])
 
     def test_add_documents_duplicate_ids(self, backend):
         """Test error on duplicate IDs."""
@@ -248,9 +223,9 @@ class TestBM25BackendOperations:
             documents=[
                 "tuberculosis patient diagnosis",
                 "weather forecast sunny",
-                "tb test positive result"
+                "tb test positive result",
             ],
-            ids=["id1", "id2", "id3"]
+            ids=["id1", "id2", "id3"],
         )
 
         results = backend.search("tuberculosis", top_k=2)
@@ -261,8 +236,7 @@ class TestBM25BackendOperations:
     def test_search_with_threshold(self, backend):
         """Test search with score threshold."""
         backend.add_documents(
-            documents=["exact match query", "unrelated content"],
-            ids=["id1", "id2"]
+            documents=["exact match query", "unrelated content"], ids=["id1", "id2"]
         )
 
         # Very high threshold should filter results
@@ -286,10 +260,7 @@ class TestBM25BackendOperations:
 
     def test_delete_documents(self, backend):
         """Test deleting documents."""
-        backend.add_documents(
-            documents=["doc1", "doc2", "doc3"],
-            ids=["id1", "id2", "id3"]
-        )
+        backend.add_documents(documents=["doc1", "doc2", "doc3"], ids=["id1", "id2", "id3"])
 
         deleted = backend.delete_documents(["id1", "id3"])
         assert deleted == 2
@@ -316,7 +287,7 @@ class TestBM25BackendPersistence:
         backend.add_documents(
             documents=["doc one content", "doc two content"],
             ids=["id1", "id2"],
-            metadata=[{"type": "a"}, {"type": "b"}]
+            metadata=[{"type": "a"}, {"type": "b"}],
         )
         return backend
 
@@ -336,7 +307,7 @@ class TestBM25BackendPersistence:
             path = os.path.join(tmpdir, "test_bm25")
             backend_with_docs.save(path)
 
-            with open(path + ".meta.json", 'r') as f:
+            with open(path + ".meta.json") as f:
                 meta = json.load(f)
 
             assert meta["num_documents"] == 2
@@ -378,9 +349,9 @@ class TestBM25BackendMedicalTerms:
             documents=[
                 "Patient TB-LAM positive at baseline",
                 "Chest X-ray normal findings",
-                "TB-LAM negative on follow-up"
+                "TB-LAM negative on follow-up",
             ],
-            ids=["id1", "id2", "id3"]
+            ids=["id1", "id2", "id3"],
         )
 
         results = medical_backend.search("TB-LAM", top_k=3)
@@ -390,12 +361,8 @@ class TestBM25BackendMedicalTerms:
     def test_igra_search(self, medical_backend):
         """Test IGRA acronym search."""
         medical_backend.add_documents(
-            documents=[
-                "IGRA test result pending",
-                "Blood glucose normal",
-                "Patient IGRA positive"
-            ],
-            ids=["id1", "id2", "id3"]
+            documents=["IGRA test result pending", "Blood glucose normal", "Patient IGRA positive"],
+            ids=["id1", "id2", "id3"],
         )
 
         results = medical_backend.search("IGRA", top_k=3)
@@ -407,9 +374,9 @@ class TestBM25BackendMedicalTerms:
             documents=[
                 "HHC screening completed",
                 "Index case identified",
-                "All HHCs enrolled in study"
+                "All HHCs enrolled in study",
             ],
-            ids=["id1", "id2", "id3"]
+            ids=["id1", "id2", "id3"],
         )
 
         results = medical_backend.search("HHC", top_k=3)
@@ -431,10 +398,7 @@ class TestBM25BackendStats:
     def test_get_stats_with_docs(self):
         """Test stats with documents."""
         backend = BM25Backend(tokenizer="simple")
-        backend.add_documents(
-            documents=["one two three", "four five"],
-            ids=["id1", "id2"]
-        )
+        backend.add_documents(documents=["one two three", "four five"], ids=["id1", "id2"])
 
         stats = backend.get_stats()
         assert stats["num_documents"] == 2

@@ -7,10 +7,10 @@
 These tests verify the source code of the UI pages to ensure
 no direct file I/O or imports of pipeline internals.
 """
+
 from __future__ import annotations
 
 import ast
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,7 @@ UI_ROOT = Path(__file__).resolve().parent.parent.parent / "app" / "pages"
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _get_imports(filepath: Path) -> set[str]:
     """Return all top-level import module names from a Python file."""
@@ -44,16 +45,20 @@ def _source_text(filepath: Path) -> str:
 # ---------------------------------------------------------------------------
 
 FORBIDDEN_IMPORTS = {
-    "faiss", "sentence_transformers", "pandas", "openpyxl",
-    "cryptography", "presidio_analyzer",
+    "faiss",
+    "sentence_transformers",
+    "pandas",
+    "openpyxl",
+    "cryptography",
+    "presidio_analyzer",
 }
 
 FORBIDDEN_PATTERNS = [
-    "open(",        # raw file I/O
-    "Path(",        # pathlib file access (except for project root in main)
+    "open(",  # raw file I/O
+    "Path(",  # pathlib file access (except for project root in main)
     ".read_text(",  # file reading
     ".read_bytes(",
-    "json.load(",   # file-based json (json.loads from API response is fine)
+    "json.load(",  # file-based json (json.loads from API response is fine)
 ]
 
 
@@ -71,7 +76,9 @@ class TestChatPageStructure:
         assert not violations, f"chat_page.py imports forbidden modules: {violations}"
 
     def test_uses_httpx_or_requests(self, imports: set[str]) -> None:
-        assert "httpx" in imports or "requests" in imports, "Chat page must use HTTP client for API calls"
+        assert "httpx" in imports or "requests" in imports, (
+            "Chat page must use HTTP client for API calls"
+        )
 
     def test_no_direct_file_reads(self, source: str) -> None:
         for pat in FORBIDDEN_PATTERNS:

@@ -2,10 +2,7 @@
 
 import json
 import os
-import pickle
 import tempfile
-from pathlib import Path
-from typing import List
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -36,11 +33,7 @@ class TestFAISSConfig:
 
     def test_custom_config(self):
         """Test custom configuration."""
-        config = FAISSConfig(
-            embedding_model="custom-model",
-            dimension=512,
-            use_gpu=True
-        )
+        config = FAISSConfig(embedding_model="custom-model", dimension=512, use_gpu=True)
         assert config.embedding_model == "custom-model"
         assert config.dimension == 512
         assert config.use_gpu is True
@@ -52,11 +45,7 @@ class TestSearchResult:
     def test_search_result_creation(self):
         """Test SearchResult creation."""
         result = SearchResult(
-            id="doc1",
-            content="Test content",
-            score=0.95,
-            metadata={"source": "test"},
-            rank=1
+            id="doc1", content="Test content", score=0.95, metadata={"source": "test"}, rank=1
         )
         assert result.id == "doc1"
         assert result.content == "Test content"
@@ -66,12 +55,7 @@ class TestSearchResult:
 
     def test_search_result_to_dict(self):
         """Test SearchResult to_dict method."""
-        result = SearchResult(
-            id="doc1",
-            content="Test",
-            score=0.9,
-            rank=1
-        )
+        result = SearchResult(id="doc1", content="Test", score=0.9, rank=1)
         d = result.to_dict()
         assert d["id"] == "doc1"
         assert d["content"] == "Test"
@@ -83,7 +67,7 @@ class TestSearchResult:
 class TestFAISSBackendInit:
     """Tests for FAISSBackend initialization."""
 
-    @patch('scripts.vector_db.faiss_backend.SentenceTransformer')
+    @patch("scripts.vector_db.faiss_backend.SentenceTransformer")
     def test_init_with_defaults(self, mock_st):
         """Test initialization with default config."""
         mock_st.return_value.get_sentence_embedding_dimension.return_value = 1024
@@ -93,7 +77,7 @@ class TestFAISSBackendInit:
         assert backend.config.dimension == 1024
         assert backend.size == 0
 
-    @patch('scripts.vector_db.faiss_backend.SentenceTransformer')
+    @patch("scripts.vector_db.faiss_backend.SentenceTransformer")
     def test_init_with_custom_model(self, mock_st):
         """Test initialization with custom embedding model."""
         mock_st.return_value.get_sentence_embedding_dimension.return_value = 384
@@ -101,16 +85,12 @@ class TestFAISSBackendInit:
         backend = FAISSBackend(embedding_model="all-MiniLM-L6-v2", dimension=384)
         assert backend.config.embedding_model == "all-MiniLM-L6-v2"
 
-    @patch('scripts.vector_db.faiss_backend.SentenceTransformer')
+    @patch("scripts.vector_db.faiss_backend.SentenceTransformer")
     def test_init_with_config(self, mock_st):
         """Test initialization with FAISSConfig."""
         mock_st.return_value.get_sentence_embedding_dimension.return_value = 768
 
-        config = FAISSConfig(
-            embedding_model="test-model",
-            dimension=768,
-            use_gpu=False
-        )
+        config = FAISSConfig(embedding_model="test-model", dimension=768, use_gpu=False)
         backend = FAISSBackend(config=config)
         assert backend.config.embedding_model == "test-model"
         assert backend.config.dimension == 768
@@ -124,7 +104,7 @@ class TestFAISSBackendOperations:
         """Create a backend with mocked embedder."""
         import numpy as np
 
-        with patch('scripts.vector_db.faiss_backend.SentenceTransformer') as mock_st:
+        with patch("scripts.vector_db.faiss_backend.SentenceTransformer") as mock_st:
             mock_embedder = MagicMock()
             mock_embedder.get_sentence_embedding_dimension.return_value = 384
             mock_embedder.encode.return_value = np.random.rand(3, 384).astype(np.float32)
@@ -143,7 +123,7 @@ class TestFAISSBackendOperations:
         count = mock_backend.add_documents(
             documents=["Doc 1", "Doc 2"],
             ids=["id1", "id2"],
-            metadata=[{"type": "a"}, {"type": "b"}]
+            metadata=[{"type": "a"}, {"type": "b"}],
         )
 
         assert count == 2
@@ -152,10 +132,7 @@ class TestFAISSBackendOperations:
     def test_add_documents_mismatched_lengths(self, mock_backend):
         """Test error on mismatched document/ID lengths."""
         with pytest.raises(ValueError, match="must match"):
-            mock_backend.add_documents(
-                documents=["Doc 1", "Doc 2"],
-                ids=["id1"]
-            )
+            mock_backend.add_documents(documents=["Doc 1", "Doc 2"], ids=["id1"])
 
     def test_add_documents_duplicate_ids(self, mock_backend):
         """Test error on duplicate IDs."""
@@ -178,14 +155,15 @@ class TestFAISSBackendOperations:
         import numpy as np
 
         # Add documents
-        mock_backend._embedder.encode.return_value = np.array([
-            [1.0] + [0.0] * 383,
-            [0.0, 1.0] + [0.0] * 382
-        ], dtype=np.float32)
+        mock_backend._embedder.encode.return_value = np.array(
+            [[1.0] + [0.0] * 383, [0.0, 1.0] + [0.0] * 382], dtype=np.float32
+        )
         mock_backend.add_documents(["Doc 1", "Doc 2"], ["id1", "id2"])
 
         # Search
-        mock_backend._embedder.encode.return_value = np.array([[1.0] + [0.0] * 383], dtype=np.float32)
+        mock_backend._embedder.encode.return_value = np.array(
+            [[1.0] + [0.0] * 383], dtype=np.float32
+        )
         results = mock_backend.search("query", top_k=2)
 
         assert len(results) <= 2
@@ -228,7 +206,7 @@ class TestFAISSBackendPersistence:
         """Create a backend with documents."""
         import numpy as np
 
-        with patch('scripts.vector_db.faiss_backend.SentenceTransformer') as mock_st:
+        with patch("scripts.vector_db.faiss_backend.SentenceTransformer") as mock_st:
             mock_embedder = MagicMock()
             mock_embedder.get_sentence_embedding_dimension.return_value = 384
             mock_embedder.encode.return_value = np.random.rand(2, 384).astype(np.float32)
@@ -239,7 +217,7 @@ class TestFAISSBackendPersistence:
             backend.add_documents(
                 documents=["Doc 1", "Doc 2"],
                 ids=["id1", "id2"],
-                metadata=[{"type": "a"}, {"type": "b"}]
+                metadata=[{"type": "a"}, {"type": "b"}],
             )
             yield backend
 
@@ -259,7 +237,7 @@ class TestFAISSBackendPersistence:
             path = os.path.join(tmpdir, "test_index")
             backend_with_docs.save(path)
 
-            with open(path + ".meta.json", 'r') as f:
+            with open(path + ".meta.json") as f:
                 meta = json.load(f)
 
             assert meta["num_documents"] == 2
@@ -268,14 +246,13 @@ class TestFAISSBackendPersistence:
 
     def test_load_restores_state(self, backend_with_docs):
         """Test load restores backend state."""
-        import numpy as np
 
         with tempfile.TemporaryDirectory() as tmpdir:
             path = os.path.join(tmpdir, "test_index")
             backend_with_docs.save(path)
 
             # Create new backend and load
-            with patch('scripts.vector_db.faiss_backend.SentenceTransformer') as mock_st:
+            with patch("scripts.vector_db.faiss_backend.SentenceTransformer") as mock_st:
                 mock_embedder = MagicMock()
                 mock_embedder.get_sentence_embedding_dimension.return_value = 384
                 mock_st.return_value = mock_embedder
@@ -289,7 +266,7 @@ class TestFAISSBackendPersistence:
 
     def test_load_nonexistent_raises(self):
         """Test load raises for nonexistent path."""
-        with patch('scripts.vector_db.faiss_backend.SentenceTransformer'):
+        with patch("scripts.vector_db.faiss_backend.SentenceTransformer"):
             backend = FAISSBackend(dimension=384)
 
             with pytest.raises(FileNotFoundError):
@@ -301,7 +278,7 @@ class TestFAISSBackendStats:
 
     def test_get_stats_empty(self):
         """Test stats on empty backend."""
-        with patch('scripts.vector_db.faiss_backend.SentenceTransformer') as mock_st:
+        with patch("scripts.vector_db.faiss_backend.SentenceTransformer") as mock_st:
             mock_st.return_value.get_sentence_embedding_dimension.return_value = 384
 
             backend = FAISSBackend(dimension=384)
@@ -315,7 +292,7 @@ class TestFAISSBackendStats:
 class TestCreateFaissBackend:
     """Tests for create_faiss_backend convenience function."""
 
-    @patch('scripts.vector_db.faiss_backend.SentenceTransformer')
+    @patch("scripts.vector_db.faiss_backend.SentenceTransformer")
     def test_create_with_defaults(self, mock_st):
         """Test factory function with defaults."""
         mock_st.return_value.get_sentence_embedding_dimension.return_value = 1024
@@ -324,7 +301,7 @@ class TestCreateFaissBackend:
         assert backend.config.embedding_model == "BAAI/bge-m3"
         assert backend.config.use_gpu is False
 
-    @patch('scripts.vector_db.faiss_backend.SentenceTransformer')
+    @patch("scripts.vector_db.faiss_backend.SentenceTransformer")
     def test_create_with_gpu(self, mock_st):
         """Test factory function with GPU enabled."""
         mock_st.return_value.get_sentence_embedding_dimension.return_value = 1024

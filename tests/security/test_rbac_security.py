@@ -24,6 +24,7 @@ class TestRBAC:
     def rbac(self):
         """Create RBAC instance for testing."""
         from scripts.security.rbac import RBAC
+
         return RBAC()
 
     @pytest.fixture
@@ -40,7 +41,7 @@ class TestRBAC:
             "clinician": clinician,
             "analyst": analyst,
             "admin": admin,
-            "maintainer": maintainer
+            "maintainer": maintainer,
         }
 
     def test_clinician_basic_permissions(self, users):
@@ -104,13 +105,10 @@ class TestRBAC:
 
     def test_extra_permissions(self, rbac):
         """Test adding extra permissions to user."""
-        from scripts.security.rbac import Role, Permission
+        from scripts.security.rbac import Permission, Role
 
         user = rbac.create_user(
-            "u5",
-            "Special User",
-            Role.CLINICIAN,
-            extra_permissions={Permission.RUN_CODE}
+            "u5", "Special User", Role.CLINICIAN, extra_permissions={Permission.RUN_CODE}
         )
 
         # Should have base clinician permissions
@@ -121,13 +119,13 @@ class TestRBAC:
 
     def test_restricted_permissions(self, rbac):
         """Test restricting permissions."""
-        from scripts.security.rbac import Role, Permission
+        from scripts.security.rbac import Permission, Role
 
         user = rbac.create_user(
             "u6",
             "Restricted Analyst",
             Role.ANALYST,
-            restricted_permissions={Permission.EXPORT_DATA}
+            restricted_permissions={Permission.EXPORT_DATA},
         )
 
         # Should have most analyst permissions
@@ -191,10 +189,9 @@ class TestVariableGuardrail:
         """Create variable guardrail instance."""
         from scripts.security.rbac import VariableGuardrail
 
-        return VariableGuardrail(schema_mapping={
-            "patient_id": "Subject Identifier",
-            "dx_code": "Diagnosis Code"
-        })
+        return VariableGuardrail(
+            schema_mapping={"patient_id": "Subject Identifier", "dx_code": "Diagnosis Code"}
+        )
 
     @pytest.fixture
     def users(self):
@@ -246,12 +243,7 @@ class TestVariableGuardrail:
 
     def test_schema_filtering(self, guardrail, users):
         """Test complete schema filtering."""
-        schema = {
-            "patient_id": "int",
-            "ssn": "str",
-            "age": "int",
-            "diagnosis": "str"
-        }
+        schema = {"patient_id": "int", "ssn": "str", "age": "int", "diagnosis": "str"}
 
         # Clinician filtered schema
         clinician_schema = guardrail.filter_schema(schema, users["clinician"])
@@ -279,7 +271,7 @@ class TestNuclearClean:
 
         config = NuclearCleanConfig(
             trap_signals=False,  # Don't interfere with pytest
-            cleanup_on_exit=False
+            cleanup_on_exit=False,
         )
         return NuclearClean(config)
 
@@ -287,6 +279,7 @@ class TestNuclearClean:
     def temp_dir(self):
         """Create temporary directory for tests."""
         import shutil
+
         temp = Path(tempfile.mkdtemp())
         yield temp
         shutil.rmtree(temp, ignore_errors=True)
@@ -382,8 +375,7 @@ class TestEncryptedLogging:
         assert any(s in "api_key" for s in config.sensitive_fields)
 
     @pytest.mark.skipif(
-        not importlib.util.find_spec("cryptography"),
-        reason="Requires cryptography library"
+        not importlib.util.find_spec("cryptography"), reason="Requires cryptography library"
     )
     def test_keypair_generation(self):
         """Test RSA keypair generation."""

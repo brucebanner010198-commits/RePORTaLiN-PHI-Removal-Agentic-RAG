@@ -8,6 +8,7 @@ Phase 3.2 (main.instructions.md §3.2):
   * Never use mapping artifacts during Q&A.
   * Never mount keyvault into any LLM runtime.
 """
+
 from __future__ import annotations
 
 import json

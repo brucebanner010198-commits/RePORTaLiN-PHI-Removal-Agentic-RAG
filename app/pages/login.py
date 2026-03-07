@@ -5,32 +5,31 @@ Simple authentication for RePORTaLiN.
 For production, integrate with institutional SSO or streamlit-authenticator.
 """
 
-import streamlit as st
 import hashlib
-from typing import Optional, Tuple
 
+import streamlit as st
 
 # Demo credentials (in production, use proper auth)
 DEMO_USERS = {
     "data_scientist": {
-        "password_hash": hashlib.sha256("demo123".encode()).hexdigest(),
+        "password_hash": hashlib.sha256(b"demo123").hexdigest(),
         "role": "data_scientist",
-        "name": "Demo Data Scientist"
+        "name": "Demo Data Scientist",
     },
     "clinician": {
-        "password_hash": hashlib.sha256("demo123".encode()).hexdigest(),
+        "password_hash": hashlib.sha256(b"demo123").hexdigest(),
         "role": "clinician",
-        "name": "Demo Clinician"
+        "name": "Demo Clinician",
     },
     "admin": {
-        "password_hash": hashlib.sha256("admin123".encode()).hexdigest(),
+        "password_hash": hashlib.sha256(b"admin123").hexdigest(),
         "role": "data_scientist",
-        "name": "Admin User"
-    }
+        "name": "Admin User",
+    },
 }
 
 
-def verify_credentials(username: str, password: str) -> Tuple[bool, Optional[dict]]:
+def verify_credentials(username: str, password: str) -> tuple[bool, dict | None]:
     """Verify username and password.
 
     Returns:

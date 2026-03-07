@@ -10,11 +10,12 @@ Usage:
     >>> assert_clean_zone("/project/data/clean/jsonl/Indo-VAP/dataset.jsonl")  # OK
     >>> assert_not_raw("/project/data/raw/Indo-VAP/datasets/foo.xlsx")         # raises
 """
+
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 __all__ = [
     "ZoneViolationError",
@@ -29,6 +30,7 @@ __all__ = [
 # ---------------------------------------------------------------------------
 try:
     import config as _cfg
+
     _RAW_MARKER: str = os.path.realpath(_cfg.RAW_DATA_DIR)
     _CLEAN_MARKER: str = os.path.realpath(_cfg.CLEAN_DIR)
     _INDEX_MARKER: str = os.path.realpath(_cfg.INDEX_DIR)
@@ -71,9 +73,7 @@ def assert_clean_zone(path: str | Path) -> None:
     """
     resolved = _resolve(path)
     if not (resolved.startswith(_CLEAN_MARKER + os.sep) or resolved == _CLEAN_MARKER):
-        raise ZoneViolationError(
-            f"Only clean-zone paths are allowed here. Got: {path}"
-        )
+        raise ZoneViolationError(f"Only clean-zone paths are allowed here. Got: {path}")
 
 
 def assert_not_keyvault(path: str | Path) -> None:

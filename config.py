@@ -107,9 +107,9 @@ See Also:
     __version__.py: Version information used in configuration
     scripts.vector_db.vector_store: Uses vector DB configuration
 """
-import os
+
 import logging
-from typing import Optional
+import os
 
 # Safe version import with fallback
 try:
@@ -123,60 +123,121 @@ DEFAULT_DATASET_NAME = "Indo-VAP"  # Default study name
 # Explicitly define public API
 __all__ = [
     # Base paths
-    'BASE_DIR', 'DATA_DIR', 'RAW_DATA_DIR', 'OUTPUT_DIR', 'LOGS_DIR', 'TMP_DIR',
+    "BASE_DIR",
+    "DATA_DIR",
+    "RAW_DATA_DIR",
+    "OUTPUT_DIR",
+    "LOGS_DIR",
+    "TMP_DIR",
     # Canonical data zones (Phase 2)
-    'CLEAN_DIR', 'CLEAN_JSONL_DIR', 'CLEAN_AUDIT_DIR', 'CLEAN_VARIABLES_DIR',
-    'INDEX_DIR', 'KEYVAULT_DIR', 'SESSION_TMP_DIR',
+    "CLEAN_DIR",
+    "CLEAN_JSONL_DIR",
+    "CLEAN_AUDIT_DIR",
+    "CLEAN_VARIABLES_DIR",
+    "INDEX_DIR",
+    "KEYVAULT_DIR",
+    "SESSION_TMP_DIR",
     # Study-scoped zone paths
-    'study_zone_path',
-    'STUDY_CLEAN_JSONL_DIR', 'STUDY_CLEAN_AUDIT_DIR', 'STUDY_CLEAN_VARIABLES_DIR',
-    'STUDY_INDEX_DIR', 'STUDY_KEYVAULT_DIR',
+    "study_zone_path",
+    "STUDY_CLEAN_JSONL_DIR",
+    "STUDY_CLEAN_AUDIT_DIR",
+    "STUDY_CLEAN_VARIABLES_DIR",
+    "STUDY_INDEX_DIR",
+    "STUDY_KEYVAULT_DIR",
     # Study configuration
-    'STUDY_NAME', 'STUDY_DATA_DIR',
+    "STUDY_NAME",
+    "STUDY_DATA_DIR",
     # Study data directories
-    'DATASETS_DIR', 'ANNOTATED_PDFS_DIR', 'DATA_DICTIONARY_DIR',
+    "DATASETS_DIR",
+    "ANNOTATED_PDFS_DIR",
+    "DATA_DICTIONARY_DIR",
     # Output directories
-    'DICTIONARY_EXCEL_FILE', 'DICTIONARY_JSON_OUTPUT_DIR',
-    'PDF_EXTRACTIONS_DIR',
+    "DICTIONARY_EXCEL_FILE",
+    "DICTIONARY_JSON_OUTPUT_DIR",
+    "PDF_EXTRACTIONS_DIR",
     # Vector database configuration (legacy)
-    'VECTOR_DB_DIR', 'QDRANT_STORAGE_PATH',
-    'CHROMA_DB_PATH', 'PREFERRED_VECTOR_BACKEND',
-    'CHUNK_SIZE', 'CHUNK_OVERLAP', 'CHUNK_STRATEGY',
-    'EMBEDDING_MODEL', 'EMBEDDING_DIM', 'BATCH_SIZE',
-    'PDF_COLLECTION', 'JSONL_COLLECTION', 'JSONL_COLLECTION_CLEANED',
-    'JSONL_COLLECTION_ORIGINAL', 'DEFAULT_SEARCH_LIMIT',
+    "VECTOR_DB_DIR",
+    "QDRANT_STORAGE_PATH",
+    "CHROMA_DB_PATH",
+    "PREFERRED_VECTOR_BACKEND",
+    "CHUNK_SIZE",
+    "CHUNK_OVERLAP",
+    "CHUNK_STRATEGY",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_DIM",
+    "BATCH_SIZE",
+    "PDF_COLLECTION",
+    "JSONL_COLLECTION",
+    "JSONL_COLLECTION_CLEANED",
+    "JSONL_COLLECTION_ORIGINAL",
+    "DEFAULT_SEARCH_LIMIT",
     # FAISS/BM25 Hybrid Search configuration (v2.0)
-    'FAISS_INDEX_DIR', 'FAISS_GLOBAL_INDEX', 'FAISS_SESSION_INDEX_DIR',
-    'FAISS_EMBEDDING_MODEL', 'FAISS_EMBEDDING_DIM', 'FAISS_USE_GPU',
-    'BM25_INDEX_DIR', 'BM25_GLOBAL_INDEX', 'BM25_TOKENIZER',
-    'RERANKER_MODEL', 'RERANKER_TOP_K',
-    'RRF_K', 'DENSE_WEIGHT', 'SPARSE_WEIGHT',
-    'RETRIEVAL_TOP_K', 'FINAL_TOP_K',
+    "FAISS_INDEX_DIR",
+    "FAISS_GLOBAL_INDEX",
+    "FAISS_SESSION_INDEX_DIR",
+    "FAISS_EMBEDDING_MODEL",
+    "FAISS_EMBEDDING_DIM",
+    "FAISS_USE_GPU",
+    "BM25_INDEX_DIR",
+    "BM25_GLOBAL_INDEX",
+    "BM25_TOKENIZER",
+    "RERANKER_MODEL",
+    "RERANKER_TOP_K",
+    "RRF_K",
+    "DENSE_WEIGHT",
+    "SPARSE_WEIGHT",
+    "RETRIEVAL_TOP_K",
+    "FINAL_TOP_K",
     # Local LLM configuration (v2.0)
-    'MODELS_DIR', 'GGUF_MODEL_PATH', 'GGUF_MODEL_ALTERNATIVES',
-    'LLM_CONTEXT_WINDOW', 'LLM_MAX_TOKENS', 'LLM_GPU_LAYERS', 'LLM_CPU_THREADS',
-    'LLM_TEMPERATURE', 'LLM_TOP_P', 'LLM_TOP_K', 'LLM_REPEAT_PENALTY',
-    'LLM_USE_MMAP', 'LLM_USE_MLOCK', 'LLM_BATCH_SIZE',
+    "MODELS_DIR",
+    "GGUF_MODEL_PATH",
+    "GGUF_MODEL_ALTERNATIVES",
+    "LLM_CONTEXT_WINDOW",
+    "LLM_MAX_TOKENS",
+    "LLM_GPU_LAYERS",
+    "LLM_CPU_THREADS",
+    "LLM_TEMPERATURE",
+    "LLM_TOP_P",
+    "LLM_TOP_K",
+    "LLM_REPEAT_PENALTY",
+    "LLM_USE_MMAP",
+    "LLM_USE_MLOCK",
+    "LLM_BATCH_SIZE",
     # LLM Provider configuration (v2.0)
-    'LLM_PROVIDER',
-    'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_BASE_URL', 'OPENAI_ORGANIZATION',
-    'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_BASE_URL',
-    'GOOGLE_API_KEY', 'GOOGLE_MODEL',
-    'OLLAMA_BASE_URL', 'OLLAMA_MODEL',
+    "LLM_PROVIDER",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_BASE_URL",
+    "OPENAI_ORGANIZATION",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_BASE_URL",
+    "GOOGLE_API_KEY",
+    "GOOGLE_MODEL",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_MODEL",
     # RAG configuration (v2.0)
-    'RAG_USE_ROUTER', 'RAG_USE_QUERY_TRANSFORM', 'RAG_USE_GRADING',
-    'RAG_MAX_RETRIES', 'RAG_MIN_RETRIEVAL_DOCS', 'RAG_GRADING_STRICTNESS',
+    "RAG_USE_ROUTER",
+    "RAG_USE_QUERY_TRANSFORM",
+    "RAG_USE_GRADING",
+    "RAG_MAX_RETRIES",
+    "RAG_MIN_RETRIEVAL_DOCS",
+    "RAG_GRADING_STRICTNESS",
     # Configuration constants
-    'LOG_LEVEL', 'LOG_NAME', 'DEFAULT_DATASET_NAME',
+    "LOG_LEVEL",
+    "LOG_NAME",
+    "DEFAULT_DATASET_NAME",
     # Public functions
-    'ensure_directories', 'validate_config', 'detect_study_name',
+    "ensure_directories",
+    "validate_config",
+    "detect_study_name",
 ]
 
 # ============================================================================
 # BASE PATHS
 # ============================================================================
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.getcwd()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
 """Absolute path to the project root directory."""
 
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -220,7 +281,7 @@ SESSION_TMP_DIR = os.path.join(DATA_DIR, "session_tmp")
 """Ephemeral session data. Must be wipeable."""
 
 
-def study_zone_path(zone_root: str, study: Optional[str] = None) -> str:
+def study_zone_path(zone_root: str, study: str | None = None) -> str:
     """Return ``zone_root/{study}/``, defaulting to the active STUDY_NAME.
 
     Every data zone is study-scoped so multiple studies coexist cleanly.
@@ -231,6 +292,7 @@ def study_zone_path(zone_root: str, study: Optional[str] = None) -> str:
 # ============================================================================
 # STUDY DETECTION
 # ============================================================================
+
 
 def detect_study_name() -> str:
     """Detect and return the active study name from the data directory structure.
@@ -288,20 +350,21 @@ def detect_study_name() -> str:
 
     try:
         # Exclude system/backup directories
-        exclude_dirs = {'.backup', '.DS_Store', 'output'}
+        exclude_dirs = {".backup", ".DS_Store", "output"}
 
         # Get all potential study directories
         candidates = [
-            d for d in os.listdir(RAW_DATA_DIR)
+            d
+            for d in os.listdir(RAW_DATA_DIR)
             if os.path.isdir(os.path.join(RAW_DATA_DIR, d))
-            and not d.startswith('.')
+            and not d.startswith(".")
             and d not in exclude_dirs
         ]
 
         # Find first directory with valid study structure
         for candidate in sorted(candidates):
             study_path = os.path.join(RAW_DATA_DIR, candidate)
-            datasets_path = os.path.join(study_path, 'datasets')
+            datasets_path = os.path.join(study_path, "datasets")
 
             # Valid study must have datasets/ directory
             if os.path.isdir(datasets_path):
@@ -360,10 +423,7 @@ DATA_DICTIONARY_DIR = os.path.join(STUDY_DATA_DIR, "data_dictionary")
 # FILE PATHS
 # ============================================================================
 
-DICTIONARY_EXCEL_FILE = os.path.join(
-    DATA_DICTIONARY_DIR,
-    "RePORT_DEB_to_Tables_mapping.xlsx"
-)
+DICTIONARY_EXCEL_FILE = os.path.join(DATA_DICTIONARY_DIR, "RePORT_DEB_to_Tables_mapping.xlsx")
 """Path to the data dictionary Excel file."""
 
 
@@ -669,6 +729,7 @@ LOG_NAME = "reportalin"
 # ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
+
 
 def ensure_directories() -> None:
     """Create all necessary output directories if they don't already exist.

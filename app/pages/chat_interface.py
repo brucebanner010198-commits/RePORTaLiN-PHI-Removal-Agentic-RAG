@@ -4,12 +4,13 @@ Chat Interface
 Main Q&A chat interface with streaming responses and citations.
 """
 
-import streamlit as st
-from pathlib import Path
-import sys
 import asyncio
+import sys
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -50,18 +51,11 @@ def render_chat_interface():
     st.markdown("---")
 
     # Query input
-    query = st.chat_input(
-        "Ask a question about your clinical data...",
-        key="chat_input"
-    )
+    query = st.chat_input("Ask a question about your clinical data...", key="chat_input")
 
     if query:
         # Add user message
-        user_message = {
-            "role": "user",
-            "content": query,
-            "timestamp": datetime.now().isoformat()
-        }
+        user_message = {"role": "user", "content": query, "timestamp": datetime.now().isoformat()}
         st.session_state.messages.append(user_message)
 
         # Generate response
@@ -74,7 +68,7 @@ def render_chat_interface():
             "content": response.get("answer", "I couldn't generate a response."),
             "citations": response.get("citations", []),
             "confidence": response.get("confidence", "unknown"),
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now().isoformat(),
         }
         st.session_state.messages.append(assistant_message)
 
@@ -84,7 +78,7 @@ def render_chat_interface():
     render_quick_actions()
 
 
-def render_message(message: Dict[str, Any]):
+def render_message(message: dict[str, Any]):
     """Render a single chat message."""
 
     role = message.get("role", "user")
@@ -115,11 +109,7 @@ def render_message(message: Dict[str, Any]):
             # Show confidence
             confidence = message.get("confidence", "unknown")
             if confidence != "unknown":
-                confidence_color = {
-                    "high": "🟢",
-                    "medium": "🟡",
-                    "low": "🔴"
-                }.get(confidence, "⚪")
+                confidence_color = {"high": "🟢", "medium": "🟡", "low": "🔴"}.get(confidence, "⚪")
                 st.caption(f"{confidence_color} Confidence: {confidence}")
 
     elif role == "system":
@@ -127,7 +117,7 @@ def render_message(message: Dict[str, Any]):
             st.info(content)
 
 
-def generate_response(query: str) -> Dict[str, Any]:
+def generate_response(query: str) -> dict[str, Any]:
     """Generate a response using the RAG pipeline.
 
     Args:
@@ -155,7 +145,7 @@ def generate_response(query: str) -> Dict[str, Any]:
         return {
             "answer": f"I encountered an error while processing your question: {str(e)}",
             "citations": [],
-            "confidence": "low"
+            "confidence": "low",
         }
 
 
@@ -163,9 +153,9 @@ def init_rag():
     """Initialize the RAG pipeline (lazy loading)."""
     try:
         # Try to import and initialize RAG components
+        from scripts.llm.adapter_factory import create_adapter
         from scripts.rag import RAGGraph
         from scripts.vector_db.hybrid_retriever import HybridRetriever
-        from scripts.llm.adapter_factory import create_adapter
 
         # Create adapter based on session configuration
         provider = st.session_state.llm_provider
@@ -179,10 +169,7 @@ def init_rag():
             retriever = None
 
         # Create RAG graph
-        rag_graph = RAGGraph(
-            retriever=retriever,
-            llm_adapter=adapter
-        )
+        rag_graph = RAGGraph(retriever=retriever, llm_adapter=adapter)
 
         st.session_state.rag_graph = rag_graph
         st.session_state.retriever = retriever
@@ -196,7 +183,7 @@ def init_rag():
         st.session_state.rag_graph = None
 
 
-def run_rag_query(query: str) -> Dict[str, Any]:
+def run_rag_query(query: str) -> dict[str, Any]:
     """Run a query through the RAG pipeline.
 
     Args:
@@ -214,14 +201,14 @@ def run_rag_query(query: str) -> Dict[str, Any]:
         return {
             "answer": result.get("answer", "No answer generated."),
             "citations": result.get("sources", []),
-            "confidence": result.get("confidence", "medium")
+            "confidence": result.get("confidence", "medium"),
         }
 
-    except Exception as e:
+    except Exception:
         return generate_mock_response(query)
 
 
-def generate_mock_response(query: str) -> Dict[str, Any]:
+def generate_mock_response(query: str) -> dict[str, Any]:
     """Generate a mock response for demo/testing.
 
     Args:
@@ -245,10 +232,18 @@ The Indo-VAP study follows WHO guidelines for TB diagnosis with specific adaptat
 
 *Note: This is a demo response. Connect to a real LLM for accurate answers.*""",
             "citations": [
-                {"source": "10_TST_screening_v1.0.pdf", "text": "TST screening protocol for TB diagnosis...", "score": 0.92},
-                {"source": "11_IGRA_v1.0.pdf", "text": "IGRA testing procedures and interpretation...", "score": 0.88},
+                {
+                    "source": "10_TST_screening_v1.0.pdf",
+                    "text": "TST screening protocol for TB diagnosis...",
+                    "score": 0.92,
+                },
+                {
+                    "source": "11_IGRA_v1.0.pdf",
+                    "text": "IGRA testing procedures and interpretation...",
+                    "score": 0.88,
+                },
             ],
-            "confidence": "high"
+            "confidence": "high",
         }
 
     elif "igra" in query_lower:
@@ -261,9 +256,13 @@ The Indo-VAP study follows WHO guidelines for TB diagnosis with specific adaptat
 
 *Note: This is a demo response. Connect to a real LLM for accurate answers.*""",
             "citations": [
-                {"source": "11_IGRA_v1.0.pdf", "text": "IGRA testing protocol details...", "score": 0.95},
+                {
+                    "source": "11_IGRA_v1.0.pdf",
+                    "text": "IGRA testing protocol details...",
+                    "score": 0.95,
+                },
             ],
-            "confidence": "high"
+            "confidence": "high",
         }
 
     elif "follow" in query_lower or "follow-up" in query_lower:
@@ -277,10 +276,18 @@ These track participant status, symptoms, and treatment outcomes over time.
 
 *Note: This is a demo response. Connect to a real LLM for accurate answers.*""",
             "citations": [
-                {"source": "12A_Follow-up_A_v1.0.pdf", "text": "Follow-up A procedures...", "score": 0.90},
-                {"source": "12B_Follow-up_B_v1.0.pdf", "text": "Follow-up B procedures...", "score": 0.85},
+                {
+                    "source": "12A_Follow-up_A_v1.0.pdf",
+                    "text": "Follow-up A procedures...",
+                    "score": 0.90,
+                },
+                {
+                    "source": "12B_Follow-up_B_v1.0.pdf",
+                    "text": "Follow-up B procedures...",
+                    "score": 0.85,
+                },
             ],
-            "confidence": "medium"
+            "confidence": "medium",
         }
 
     else:
@@ -296,7 +303,7 @@ To provide accurate answers, I need to be connected to the RAG pipeline with you
 
 *Note: This is a demo response. The actual system will search your indexed documents and provide evidence-based answers with citations.*""",
             "citations": [],
-            "confidence": "low"
+            "confidence": "low",
         }
 
 
@@ -313,7 +320,7 @@ def render_quick_actions():
         "What are the follow-up procedures?",
         "List all specimen types collected",
         "What are the eligibility criteria?",
-        "Describe the consent process"
+        "Describe the consent process",
     ]
 
     for i, question in enumerate(quick_questions):
@@ -324,7 +331,7 @@ def render_quick_actions():
                 user_message = {
                     "role": "user",
                     "content": question,
-                    "timestamp": datetime.now().isoformat()
+                    "timestamp": datetime.now().isoformat(),
                 }
                 st.session_state.messages.append(user_message)
 
@@ -336,7 +343,7 @@ def render_quick_actions():
                     "content": response.get("answer", ""),
                     "citations": response.get("citations", []),
                     "confidence": response.get("confidence", "unknown"),
-                    "timestamp": datetime.now().isoformat()
+                    "timestamp": datetime.now().isoformat(),
                 }
                 st.session_state.messages.append(assistant_message)
 
@@ -358,7 +365,7 @@ def export_chat():
         f"# Model: {st.session_state.llm_model}",
         "",
         "---",
-        ""
+        "",
     ]
 
     for msg in st.session_state.messages:
@@ -389,5 +396,5 @@ def export_chat():
         label="📥 Download Chat History",
         data=export_text,
         file_name=f"chat_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
-        mime="text/markdown"
+        mime="text/markdown",
     )

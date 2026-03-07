@@ -48,18 +48,13 @@ See Also:
 
 import logging
 import os
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
 
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMProvider,
-    LLMResponse
-)
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['AnthropicAdapter']
+__all__ = ["AnthropicAdapter"]
 
 
 class AnthropicAdapter(BaseLLMAdapter):
@@ -84,17 +79,17 @@ class AnthropicAdapter(BaseLLMAdapter):
     DEFAULT_MODELS = {
         "opus": "claude-3-opus-20240229",
         "sonnet": "claude-3-5-sonnet-20241022",
-        "haiku": "claude-3-haiku-20240307"
+        "haiku": "claude-3-haiku-20240307",
     }
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
         timeout: int = 60,
         max_retries: int = 3,
-        **kwargs
+        **kwargs,
     ):
         """Initialize Anthropic adapter.
 
@@ -108,10 +103,7 @@ class AnthropicAdapter(BaseLLMAdapter):
         """
         # Get from environment if not provided
         self._api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
-        self._model = model or os.environ.get(
-            "ANTHROPIC_MODEL",
-            self.DEFAULT_MODELS["sonnet"]
-        )
+        self._model = model or os.environ.get("ANTHROPIC_MODEL", self.DEFAULT_MODELS["sonnet"])
         self._base_url = base_url or os.environ.get("ANTHROPIC_BASE_URL")
 
         # Lazy-loaded client
@@ -124,7 +116,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             model=self._model,
             base_url=self._base_url,
             timeout=timeout,
-            max_retries=max_retries
+            max_retries=max_retries,
         )
 
     @property
@@ -150,9 +142,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             try:
                 from anthropic import AsyncAnthropic
             except ImportError:
-                raise ImportError(
-                    "anthropic package is required. Run: uv sync"
-                )
+                raise ImportError("anthropic package is required. Run: uv sync") from None
 
             client_kwargs = {
                 "api_key": self._api_key,
@@ -170,11 +160,11 @@ class AnthropicAdapter(BaseLLMAdapter):
     async def generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate text from prompt.
 
@@ -213,10 +203,10 @@ class AnthropicAdapter(BaseLLMAdapter):
                 create_kwargs["stop_sequences"] = stop_sequences
 
             # Add optional parameters
-            if kwargs.get('top_p'):
-                create_kwargs["top_p"] = kwargs['top_p']
-            if kwargs.get('top_k'):
-                create_kwargs["top_k"] = kwargs['top_k']
+            if kwargs.get("top_p"):
+                create_kwargs["top_p"] = kwargs["top_p"]
+            if kwargs.get("top_k"):
+                create_kwargs["top_k"] = kwargs["top_k"]
 
             response = await client.messages.create(**create_kwargs)
 
@@ -224,7 +214,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             content = ""
             if response.content:
                 for block in response.content:
-                    if hasattr(block, 'text'):
+                    if hasattr(block, "text"):
                         content += block.text
 
             return LLMResponse(
@@ -232,14 +222,12 @@ class AnthropicAdapter(BaseLLMAdapter):
                 model=response.model,
                 provider="anthropic",
                 usage={
-                    'prompt_tokens': response.usage.input_tokens,
-                    'completion_tokens': response.usage.output_tokens,
-                    'total_tokens': response.usage.input_tokens + response.usage.output_tokens
+                    "prompt_tokens": response.usage.input_tokens,
+                    "completion_tokens": response.usage.output_tokens,
+                    "total_tokens": response.usage.input_tokens + response.usage.output_tokens,
                 },
                 finish_reason=response.stop_reason or "end_turn",
-                metadata={
-                    'id': response.id
-                }
+                metadata={"id": response.id},
             )
 
         except Exception as e:
@@ -248,11 +236,11 @@ class AnthropicAdapter(BaseLLMAdapter):
 
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        messages: list[LLMMessage],
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate response from chat messages.
 
@@ -276,10 +264,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             if msg.role == "system":
                 system_prompt = msg.content
             else:
-                api_messages.append({
-                    "role": msg.role,
-                    "content": msg.content
-                })
+                api_messages.append({"role": msg.role, "content": msg.content})
 
         max_tokens = max_tokens or 1024
         temperature = temperature if temperature is not None else 0.7
@@ -303,7 +288,7 @@ class AnthropicAdapter(BaseLLMAdapter):
             content = ""
             if response.content:
                 for block in response.content:
-                    if hasattr(block, 'text'):
+                    if hasattr(block, "text"):
                         content += block.text
 
             return LLMResponse(
@@ -311,11 +296,11 @@ class AnthropicAdapter(BaseLLMAdapter):
                 model=response.model,
                 provider="anthropic",
                 usage={
-                    'prompt_tokens': response.usage.input_tokens,
-                    'completion_tokens': response.usage.output_tokens,
-                    'total_tokens': response.usage.input_tokens + response.usage.output_tokens
+                    "prompt_tokens": response.usage.input_tokens,
+                    "completion_tokens": response.usage.output_tokens,
+                    "total_tokens": response.usage.input_tokens + response.usage.output_tokens,
                 },
-                finish_reason=response.stop_reason or "end_turn"
+                finish_reason=response.stop_reason or "end_turn",
             )
 
         except Exception as e:
@@ -325,11 +310,11 @@ class AnthropicAdapter(BaseLLMAdapter):
     async def stream_generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream generate tokens.
 
@@ -388,6 +373,7 @@ class AnthropicAdapter(BaseLLMAdapter):
         try:
             # Try using tiktoken as approximation
             import tiktoken
+
             encoding = tiktoken.get_encoding("cl100k_base")
             return len(encoding.encode(text))
         except ImportError:
@@ -405,9 +391,7 @@ class AnthropicAdapter(BaseLLMAdapter):
 
             # Quick test with minimal tokens
             response = await client.messages.create(
-                model=self._model,
-                messages=[{"role": "user", "content": "Hi"}],
-                max_tokens=5
+                model=self._model, messages=[{"role": "user", "content": "Hi"}], max_tokens=5
             )
 
             return bool(response.content)

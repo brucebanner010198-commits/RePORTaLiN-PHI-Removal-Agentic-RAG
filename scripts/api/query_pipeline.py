@@ -11,6 +11,7 @@ Steps (each must complete before the next):
   8. Compute variable warnings deterministically
   9. Return response
 """
+
 from __future__ import annotations
 
 import json
@@ -52,7 +53,8 @@ def _parse_llm_json(raw: str) -> dict[str, Any]:
 
 
 def _validate_variables(
-    vars_list: list[str], allowed: set[str],
+    vars_list: list[str],
+    allowed: set[str],
 ) -> list[str]:
     """Filter to only registry-confirmed variables."""
     return [v for v in vars_list if v in allowed]
@@ -138,11 +140,13 @@ def execute_query(
     for s in raw_suggestions:
         valid_vars = _validate_variables(s.get("variables", []), allowed)
         if valid_vars:
-            suggestions.append(PlotTableSuggestion(
-                type=s.get("type", "table"),
-                variables=valid_vars,
-                description=s.get("description", ""),
-            ))
+            suggestions.append(
+                PlotTableSuggestion(
+                    type=s.get("type", "table"),
+                    variables=valid_vars,
+                    description=s.get("description", ""),
+                )
+            )
 
     # ── Step 8: Compute variable warnings deterministically ──
     matched_by_name = {m.name: m for m in matched}

@@ -78,67 +78,87 @@ See Also:
     main.py: Uses --ingest-pdfs and --ingest-records flags
 """
 
+
 # Lazy imports for performance
 def __getattr__(name):
     """Lazy load modules on first access."""
     if name == "EmbeddingModel":
         from .embeddings import EmbeddingModel
+
         return EmbeddingModel
     elif name == "AdaptiveEmbedder":
         from .adaptive_embeddings import AdaptiveEmbedder
+
         return AdaptiveEmbedder
     elif name == "ModelType":
         from .adaptive_embeddings import ModelType
+
         return ModelType
     elif name == "TextChunker":
         from .jsonl_chunking_nl import TextChunker
+
         return TextChunker
     elif name == "PDFChunker":
         from .pdf_chunking import PDFChunker
+
         return PDFChunker
     elif name == "VectorStore":
         from .vector_store import VectorStore
+
         return VectorStore
     # Phase 1: Hybrid Search Infrastructure (v2.0)
     elif name == "FAISSBackend":
         from .faiss_backend import FAISSBackend
+
         return FAISSBackend
     elif name == "FAISSConfig":
         from .faiss_backend import FAISSConfig
+
         return FAISSConfig
     elif name == "BM25Backend":
         from .bm25_backend import BM25Backend
+
         return BM25Backend
     elif name == "BM25Config":
         from .bm25_backend import BM25Config
+
         return BM25Config
     elif name == "MedicalTokenizer":
         from .bm25_backend import MedicalTokenizer
+
         return MedicalTokenizer
     elif name == "HybridRetriever":
         from .hybrid_retriever import HybridRetriever
+
         return HybridRetriever
     elif name == "HybridConfig":
         from .hybrid_retriever import HybridConfig
+
         return HybridConfig
     elif name == "CrossEncoderReranker":
         from .cross_encoder_reranker import CrossEncoderReranker
+
         return CrossEncoderReranker
     elif name == "RerankerConfig":
         from .cross_encoder_reranker import RerankerConfig
+
         return RerankerConfig
     # Phase 5: Clean JSONL chunking + FAISS indexing
     elif name == "Chunk":
         from .clean_chunker import Chunk
+
         return Chunk
     elif name == "chunk_clean_jsonl":
         from .clean_chunker import chunk_clean_jsonl
+
         return chunk_clean_jsonl
     elif name == "build_faiss_index":
         from .faiss_indexer import build_faiss_index
+
         return build_faiss_index
     elif name == "IndexResult":
         from .faiss_indexer import IndexResult
+
         return IndexResult
     elif name == "IngestionPipeline":
         # Placeholder for future implementation
@@ -147,6 +167,7 @@ def __getattr__(name):
         # Placeholder for future implementation
         raise NotImplementedError("search_dual_db not yet implemented")
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # Expose main components for easy import
 __all__ = [

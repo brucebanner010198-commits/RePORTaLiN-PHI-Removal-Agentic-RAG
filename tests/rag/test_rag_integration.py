@@ -5,26 +5,27 @@ from query input through retrieval, generation, and grading.
 Uses mock LLM to avoid actual API calls.
 """
 
+from typing import Any
+
 import pytest
-from typing import Dict, Any, List
+
+from scripts.llm.sync_adapter import MockLLMAdapter
 
 # Import RAG components
 from scripts.rag import (
-    RAGGraph,
-    RAGConfig,
-    QueryTransformer,
-    RetrievalNode,
     GenerationNode,
     GradingNode,
+    Intent,
+    QueryTransformer,
+    RAGConfig,
+    RAGGraph,
     RouterNode,
-    Intent
 )
-from scripts.llm.sync_adapter import MockLLMAdapter
-
 
 # ==============================================================================
 # Fixtures
 # ==============================================================================
+
 
 @pytest.fixture
 def mock_llm():
@@ -32,44 +33,40 @@ def mock_llm():
     responses = {
         # Query transformation responses
         "rewrite": "REWRITTEN: What are the TB-LAM test results for positive patients?\nEXPANSION: TB-LAM refers to Tuberculosis Lipoarabinomannan",
-
         # Intent classification responses
         "INTENT": "INTENT: QA\nCONFIDENCE: 0.95\nREASONING: Question about test results",
-
         # Generation responses
         "source documents": "Based on the documents, the TB-LAM test showed 15 positive results out of 100 patients tested [Doc 1]. The positive rate was 15% [Doc 2].",
-
         # Grading responses - passing
         "evaluate": "RELEVANCE: 5\nFAITHFULNESS: 5\nCOMPLETENESS: 4\nOVERALL: PASS\nFEEDBACK: Answer correctly cites sources",
-
         # Grading responses - failing
-        "hallucination": "RELEVANCE: 3\nFAITHFULNESS: 2\nCOMPLETENESS: 2\nOVERALL: FAIL\nFEEDBACK: Answer contains unsupported claims"
+        "hallucination": "RELEVANCE: 3\nFAITHFULNESS: 2\nCOMPLETENESS: 2\nOVERALL: FAIL\nFEEDBACK: Answer contains unsupported claims",
     }
     return MockLLMAdapter(responses=responses)
 
 
 @pytest.fixture
-def sample_documents() -> List[Dict[str, Any]]:
+def sample_documents() -> list[dict[str, Any]]:
     """Sample retrieved documents for testing."""
     return [
         {
             "id": "doc_001",
             "content": "TB-LAM test results: 15 patients tested positive out of 100 total patients. The sensitivity was 78% and specificity was 92%.",
             "source": "global",
-            "metadata": {"form": "TB-LAM Results", "study": "Indo-VAP"}
+            "metadata": {"form": "TB-LAM Results", "study": "Indo-VAP"},
         },
         {
             "id": "doc_002",
             "content": "The TB-LAM assay is a rapid diagnostic test for tuberculosis. In our study, the positive rate was approximately 15%.",
             "source": "global",
-            "metadata": {"form": "Study Summary", "study": "Indo-VAP"}
+            "metadata": {"form": "Study Summary", "study": "Indo-VAP"},
         },
         {
             "id": "doc_003",
             "content": "Patient demographics: 60% male, 40% female. Average age was 42 years. Most patients were from urban areas.",
             "source": "session",
-            "metadata": {"form": "Demographics", "study": "Indo-VAP"}
-        }
+            "metadata": {"form": "Demographics", "study": "Indo-VAP"},
+        },
     ]
 
 
@@ -82,13 +79,14 @@ def rag_config():
         use_query_transform=True,
         use_reranker=False,  # Disable for faster tests
         use_grading=True,
-        min_retrieval_docs=1
+        min_retrieval_docs=1,
     )
 
 
 # ==============================================================================
 # Router Node Tests
 # ==============================================================================
+
 
 class TestRouterNode:
     """Tests for intent classification router."""
@@ -146,6 +144,7 @@ class TestRouterNode:
 # Query Transformer Tests
 # ==============================================================================
 
+
 class TestQueryTransformer:
     """Tests for query transformation."""
 
@@ -182,6 +181,7 @@ class TestQueryTransformer:
 # Generation Node Tests
 # ==============================================================================
 
+
 class TestGenerationNode:
     """Tests for answer generation."""
 
@@ -189,10 +189,7 @@ class TestGenerationNode:
         """Test generation with retrieved documents."""
         generator = GenerationNode(llm_adapter=mock_llm)
 
-        result = generator.generate(
-            query="What are TB-LAM results?",
-            documents=sample_documents
-        )
+        result = generator.generate(query="What are TB-LAM results?", documents=sample_documents)
 
         assert result.answer != ""
         assert len(result.answer) > 10
@@ -201,10 +198,7 @@ class TestGenerationNode:
         """Test generation without documents."""
         generator = GenerationNode(llm_adapter=mock_llm)
 
-        result = generator.generate(
-            query="What are TB-LAM results?",
-            documents=[]
-        )
+        result = generator.generate(query="What are TB-LAM results?", documents=[])
 
         assert result.is_uncertain
         assert result.confidence == "low"
@@ -213,10 +207,7 @@ class TestGenerationNode:
         """Test citation extraction from response."""
         generator = GenerationNode(llm_adapter=mock_llm)
 
-        result = generator.generate(
-            query="What are TB-LAM results?",
-            documents=sample_documents
-        )
+        result = generator.generate(query="What are TB-LAM results?", documents=sample_documents)
 
         # Mock response contains [Doc 1] and [Doc 2]
         assert len(result.citations) >= 0  # May or may not extract depending on mock
@@ -225,10 +216,7 @@ class TestGenerationNode:
         """Test generator as LangGraph node."""
         generator = GenerationNode(llm_adapter=mock_llm)
 
-        state = {
-            "query": "What are TB-LAM results?",
-            "retrieved_documents": sample_documents
-        }
+        state = {"query": "What are TB-LAM results?", "retrieved_documents": sample_documents}
         result = generator(state)
 
         assert "generated_answer" in result
@@ -239,6 +227,7 @@ class TestGenerationNode:
 # ==============================================================================
 # Grading Node Tests
 # ==============================================================================
+
 
 class TestGradingNode:
     """Tests for answer grading."""
@@ -252,7 +241,7 @@ class TestGradingNode:
         result = grader.grade(
             query="What are TB-LAM results?",
             answer="The TB-LAM test showed 15 positive results [Doc 1].",
-            documents=sample_documents
+            documents=sample_documents,
         )
 
         # Check the grade attribute
@@ -267,7 +256,7 @@ class TestGradingNode:
         result = grader.grade(
             query="What are TB-LAM results?",
             answer="The TB-LAM test showed 15 positive results.",
-            documents=sample_documents
+            documents=sample_documents,
         )
 
         # Should use heuristic grading and return a grade
@@ -282,7 +271,7 @@ class TestGradingNode:
             "query": "What are TB-LAM results?",
             "generated_answer": "TB-LAM positive rate was 15%.",
             "retrieved_documents": sample_documents,
-            "grading_retry_count": 0
+            "grading_retry_count": 0,
         }
         result = grader(state)
 
@@ -294,15 +283,13 @@ class TestGradingNode:
 # End-to-End RAG Tests
 # ==============================================================================
 
+
 class TestRAGGraph:
     """End-to-end RAG workflow tests."""
 
     def test_rag_basic_query(self, mock_llm, rag_config):
         """Test basic RAG query execution."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=rag_config
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=rag_config)
 
         result = graph.invoke("What are the TB-LAM test results?")
 
@@ -310,17 +297,14 @@ class TestRAGGraph:
 
     def test_rag_with_session_docs(self, mock_llm, rag_config, sample_documents):
         """Test RAG with session documents."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=rag_config
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=rag_config)
 
         # The add_session_documents requires a session retriever to be configured
         # which may not be available in test mode. Check if it returns 0 (no retriever).
         count = graph.add_session_documents(
             documents=[d["content"] for d in sample_documents],
             ids=[d["id"] for d in sample_documents],
-            metadata=[d.get("metadata", {}) for d in sample_documents]
+            metadata=[d.get("metadata", {}) for d in sample_documents],
         )
 
         # In test mode without retriever, count may be 0
@@ -331,10 +315,7 @@ class TestRAGGraph:
 
     def test_rag_clarification_flow(self, mock_llm, rag_config):
         """Test RAG handles vague queries."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=rag_config
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=rag_config)
 
         result = graph.invoke("data")
 
@@ -344,16 +325,10 @@ class TestRAGGraph:
     def test_rag_no_llm_fallback(self, rag_config):
         """Test RAG works without LLM (extractive mode)."""
         config = RAGConfig(
-            use_router=False,
-            use_query_transform=False,
-            use_grading=False,
-            use_reranker=False
+            use_router=False, use_query_transform=False, use_grading=False, use_reranker=False
         )
 
-        graph = RAGGraph(
-            llm_adapter=None,
-            config=config
-        )
+        graph = RAGGraph(llm_adapter=None, config=config)
 
         result = graph.invoke("TB-LAM results")
 
@@ -362,10 +337,7 @@ class TestRAGGraph:
 
     def test_rag_stats(self, mock_llm, rag_config):
         """Test RAG statistics retrieval."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=rag_config
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=rag_config)
 
         stats = graph.get_stats()
 
@@ -376,6 +348,7 @@ class TestRAGGraph:
 # ==============================================================================
 # Mock LLM Adapter Tests
 # ==============================================================================
+
 
 class TestMockLLMAdapter:
     """Tests for mock LLM adapter."""
@@ -390,10 +363,9 @@ class TestMockLLMAdapter:
 
     def test_mock_pattern_matching(self):
         """Test mock pattern-based responses."""
-        mock = MockLLMAdapter(responses={
-            "tb-lam": "TB-LAM specific response",
-            "igra": "IGRA specific response"
-        })
+        mock = MockLLMAdapter(
+            responses={"tb-lam": "TB-LAM specific response", "igra": "IGRA specific response"}
+        )
 
         result1 = mock.generate("What are TB-LAM results?")
         result2 = mock.generate("Show IGRA data")
@@ -418,6 +390,7 @@ class TestMockLLMAdapter:
 # State Flow Tests
 # ==============================================================================
 
+
 class TestRAGStateFlow:
     """Tests for RAG state propagation."""
 
@@ -441,36 +414,33 @@ class TestRAGStateFlow:
 
     def test_error_handling(self, mock_llm):
         """Test error handling in state."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=RAGConfig(use_grading=False)
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=RAGConfig(use_grading=False))
 
         # Empty query should handle gracefully
         result = graph.invoke("")
 
         # Should either have error or handle gracefully
-        assert "generated_answer" in result or "error" in result or result.get("needs_clarification")
+        assert (
+            "generated_answer" in result or "error" in result or result.get("needs_clarification")
+        )
 
 
 # ==============================================================================
 # Performance Tests
 # ==============================================================================
 
+
 class TestRAGPerformance:
     """Performance-related tests."""
 
     def test_multiple_queries(self, mock_llm, rag_config):
         """Test handling multiple sequential queries."""
-        graph = RAGGraph(
-            llm_adapter=mock_llm,
-            config=rag_config
-        )
+        graph = RAGGraph(llm_adapter=mock_llm, config=rag_config)
 
         queries = [
             "What are TB-LAM results?",
             "Show patient demographics",
-            "Calculate positive rate"
+            "Calculate positive rate",
         ]
 
         results = []

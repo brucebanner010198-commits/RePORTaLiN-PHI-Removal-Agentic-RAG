@@ -5,13 +5,14 @@ Role-based authentication for RePORTaLiN using streamlit-authenticator.
 Supports Data Scientist and Clinician roles with different access levels.
 """
 
-import streamlit as st
-from pathlib import Path
-import sys
 import hashlib
-import yaml
-from typing import Optional, Dict, Any, Tuple
+import sys
 from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
+import yaml
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -25,20 +26,20 @@ DEFAULT_USERS = {
             "email": "admin@reportalin.local",
             "name": "Admin User",
             "password": "admin123",  # In production: use hashed passwords
-            "role": "data_scientist"
+            "role": "data_scientist",
         },
         "data_scientist": {
             "email": "ds@reportalin.local",
             "name": "Data Scientist",
             "password": "ds123",
-            "role": "data_scientist"
+            "role": "data_scientist",
         },
         "clinician": {
             "email": "clinician@reportalin.local",
             "name": "Clinical User",
             "password": "clinician123",
-            "role": "clinician"
-        }
+            "role": "clinician",
+        },
     }
 }
 
@@ -64,22 +65,18 @@ class AuthManager:
                 "modify_config",
                 "view_raw_schema",
                 "upload_files",
-                "access_analyst_tools"
+                "access_analyst_tools",
             ],
-            "description": "Full access to all features including code execution and raw data"
+            "description": "Full access to all features including code execution and raw data",
         },
         "clinician": {
             "name": "Clinician",
-            "permissions": [
-                "view_summarized_data",
-                "export_reports",
-                "chat_query"
-            ],
-            "description": "View access to summarized data and reports only"
-        }
+            "permissions": ["view_summarized_data", "export_reports", "chat_query"],
+            "description": "View access to summarized data and reports only",
+        },
     }
 
-    def __init__(self, config_path: Optional[Path] = None):
+    def __init__(self, config_path: Path | None = None):
         """
         Initialize authentication manager.
 
@@ -89,7 +86,7 @@ class AuthManager:
         self.config_path = config_path
         self.users = self._load_users()
 
-    def _load_users(self) -> Dict[str, Any]:
+    def _load_users(self) -> dict[str, Any]:
         """Load user configuration."""
         if self.config_path and self.config_path.exists():
             with open(self.config_path) as f:
@@ -115,7 +112,7 @@ class AuthManager:
         # Plain text comparison (demo mode only)
         return password == stored_password
 
-    def authenticate(self, username: str, password: str) -> Tuple[bool, Optional[str], Optional[str]]:
+    def authenticate(self, username: str, password: str) -> tuple[bool, str | None, str | None]:
         """
         Authenticate a user.
 
@@ -140,7 +137,7 @@ class AuthManager:
 
         return True, role, None
 
-    def get_user_info(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_user_info(self, username: str) -> dict[str, Any] | None:
         """Get user information."""
         if username not in self.users:
             return None
@@ -163,7 +160,7 @@ class AuthManager:
 
 
 # Global auth manager instance
-_auth_manager: Optional[AuthManager] = None
+_auth_manager: AuthManager | None = None
 
 
 def get_auth_manager() -> AuthManager:
@@ -211,8 +208,12 @@ def logout_user():
     """Log out the current user and clear session state."""
     # Clear authentication state
     keys_to_clear = [
-        "authenticated", "username", "user_role", "user_name",
-        "user_email", "login_time"
+        "authenticated",
+        "username",
+        "user_role",
+        "user_name",
+        "user_email",
+        "login_time",
     ]
 
     for key in keys_to_clear:
@@ -305,10 +306,9 @@ def render_login_form():
 
         submitted = st.form_submit_button("Login", use_container_width=True)
 
-        if submitted:
-            if login_user(username, password):
-                st.success("✅ Login successful!")
-                st.rerun()
+        if submitted and login_user(username, password):
+            st.success("✅ Login successful!")
+            st.rerun()
 
     # Demo credentials info
     with st.expander("ℹ️ Demo Credentials"):
@@ -359,10 +359,11 @@ def render_user_info():
 def render_logout_button():
     """Render logout button."""
 
-    if st.session_state.get("authenticated", False):
-        if st.button("🚪 Logout", use_container_width=True):
-            logout_user()
-            st.rerun()
+    if st.session_state.get("authenticated", False) and st.button(
+        "🚪 Logout", use_container_width=True
+    ):
+        logout_user()
+        st.rerun()
 
 
 # Export public interface
@@ -376,5 +377,5 @@ __all__ = [
     "check_permission",
     "render_login_form",
     "render_user_info",
-    "render_logout_button"
+    "render_logout_button",
 ]

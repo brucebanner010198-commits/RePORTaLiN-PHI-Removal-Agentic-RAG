@@ -21,24 +21,24 @@ Architecture Goals:
 
 Current Status:
     **NOT YET IMPLEMENTED**
-    
+
     This is a placeholder package for future development. The public API
     is empty (__all__ = []) and will be populated as modules are added.
 
 Example (Future):
     >>> # Future usage (not yet implemented)
     >>> from scripts.session import SessionManager
-    >>> 
+    >>>
     >>> # Create session manager
     >>> manager = SessionManager(backend='redis')  # doctest: +SKIP
-    >>> 
+    >>>
     >>> # Create user session
     >>> session = manager.create_session(user_id='user123')  # doctest: +SKIP
-    >>> 
+    >>>
     >>> # Store conversation context
     >>> session.add_message(role='user', content='What is TB?')  # doctest: +SKIP
     >>> session.add_message(role='assistant', content='...')  # doctest: +SKIP
-    >>> 
+    >>>
     >>> # Retrieve session for continued conversation
     >>> session = manager.get_session('user123')  # doctest: +SKIP
 

@@ -3,6 +3,7 @@
 Tests the API contract (request/response shapes, status codes, variable search)
 using FastAPI TestClient with mocked pipeline.
 """
+
 from __future__ import annotations
 
 import json
@@ -12,25 +13,47 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-
 # =========================================================================
 # Fixtures
 # =========================================================================
+
 
 @pytest.fixture()
 def registry_dir(tmp_path: Path) -> Path:
     d = tmp_path / "variables"
     d.mkdir()
     records = [
-        {"variable": "AGE", "label": "Age at Enrollment", "type": "num", "table": "Enrollment",
-         "in_dictionary": True, "in_dataset": True, "in_pdf": True},
-        {"variable": "SEX", "label": "Sex", "type": "char", "table": "Enrollment",
-         "in_dictionary": True, "in_dataset": True, "in_pdf": False},
-        {"variable": "SUBJID", "label": "Subject ID", "type": "char", "table": "Enrollment",
-         "in_dictionary": True, "in_dataset": False, "in_pdf": False},
+        {
+            "variable": "AGE",
+            "label": "Age at Enrollment",
+            "type": "num",
+            "table": "Enrollment",
+            "in_dictionary": True,
+            "in_dataset": True,
+            "in_pdf": True,
+        },
+        {
+            "variable": "SEX",
+            "label": "Sex",
+            "type": "char",
+            "table": "Enrollment",
+            "in_dictionary": True,
+            "in_dataset": True,
+            "in_pdf": False,
+        },
+        {
+            "variable": "SUBJID",
+            "label": "Subject ID",
+            "type": "char",
+            "table": "Enrollment",
+            "in_dictionary": True,
+            "in_dataset": False,
+            "in_pdf": False,
+        },
     ]
     (d / "variables.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8",
+        "\n".join(json.dumps(r) for r in records) + "\n",
+        encoding="utf-8",
     )
     return d
 
@@ -40,12 +63,14 @@ def client(registry_dir: Path):
     """TestClient with patched registry path."""
     with patch("scripts.api.app._get_registry_path", return_value=str(registry_dir)):
         from scripts.api.app import app
+
         yield TestClient(app)
 
 
 # =========================================================================
 # Health
 # =========================================================================
+
 
 class TestHealth:
     def test_health(self, client: TestClient) -> None:
@@ -57,6 +82,7 @@ class TestHealth:
 # =========================================================================
 # Variable search
 # =========================================================================
+
 
 class TestVariableSearch:
     def test_search_returns_matches(self, client: TestClient) -> None:
@@ -91,6 +117,7 @@ class TestVariableSearch:
 # Variable detail
 # =========================================================================
 
+
 class TestVariableDetail:
     def test_get_existing(self, client: TestClient) -> None:
         r = client.get("/variables/AGE")
@@ -119,10 +146,12 @@ class TestVariableDetail:
 # Query endpoint (mocked pipeline)
 # =========================================================================
 
+
 class TestQueryEndpoint:
     @patch("scripts.api.app.execute_query")
     def test_query_returns_response(self, mock_exec, client: TestClient) -> None:
         from scripts.api.models import QueryResponse
+
         mock_exec.return_value = QueryResponse(
             answer_markdown="The answer is 42.",
             variables_used=["AGE"],

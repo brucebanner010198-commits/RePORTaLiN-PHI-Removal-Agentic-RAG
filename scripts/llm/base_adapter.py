@@ -146,23 +146,22 @@ Note:
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, AsyncIterator, Any
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
 
 # Import enhanced logging system
 from scripts.utils import logging_system as log
 
 # Setup enhanced logger for LLM operations
-log.setup_logging(
-    module_name="scripts.llm.base_adapter",
-    log_level="INFO"
-)
+log.setup_logging(module_name="scripts.llm.base_adapter", log_level="INFO")
 
 
 # ============================================================================
 # Data Classes for Type Safety
 # ============================================================================
+
 
 @dataclass
 class LLMMessage:
@@ -211,9 +210,10 @@ class LLMMessage:
         dict is mutable—copy before modifying if sharing across messages.
         Used as List[LLMMessage] in generate_chat().
     """
+
     role: str
     content: str
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         """Validate message role after initialization.
@@ -233,7 +233,7 @@ class LLMMessage:
             Called by dataclass machinery, not manually invoked. Part of
             dataclass initialization chain.
         """
-        valid_roles = {'system', 'user', 'assistant'}
+        valid_roles = {"system", "user", "assistant"}
         if self.role not in valid_roles:
             raise ValueError(f"Invalid role: {self.role}. Must be one of {valid_roles}")
 
@@ -292,12 +292,13 @@ class LLMResponse:
         "content_filter"; Anthropic uses "end_turn", "max_tokens", etc. Metadata
         dict is mutable—copy before modifying if sharing.
     """
+
     content: str
     model: str
     provider: str
-    usage: Dict[str, int]  # {'prompt_tokens': X, 'completion_tokens': Y, 'total_tokens': Z}
+    usage: dict[str, int]  # {'prompt_tokens': X, 'completion_tokens': Y, 'total_tokens': Z}
     finish_reason: str
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 
 class LLMProvider(str, Enum):
@@ -334,6 +335,7 @@ class LLMProvider(str, Enum):
         Inherits from str and Enum—can be compared directly to strings.
         Add new providers by adding enum members (e.g., COHERE = "cohere").
     """
+
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     GOOGLE = "google"
@@ -345,6 +347,7 @@ class LLMProvider(str, Enum):
 # ============================================================================
 # Abstract Base Adapter
 # ============================================================================
+
 
 class BaseLLMAdapter(ABC):
     """Abstract base class for unified LLM provider adapters.
@@ -419,11 +422,11 @@ class BaseLLMAdapter(ABC):
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         model: str = "",
-        base_url: Optional[str] = None,
+        base_url: str | None = None,
         timeout: int = 60,
-        max_retries: int = 3
+        max_retries: int = 3,
     ) -> None:
         """Initialize LLM adapter with configuration and validation.
 
@@ -533,8 +536,8 @@ class BaseLLMAdapter(ABC):
         prompt: str,
         max_tokens: int = 1024,
         temperature: float = 0.7,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
     ) -> LLMResponse:
         """Generate response from single prompt (async).
 
@@ -601,10 +604,10 @@ class BaseLLMAdapter(ABC):
     @abstractmethod
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
+        messages: list[LLMMessage],
         max_tokens: int = 1024,
         temperature: float = 0.7,
-        stop_sequences: Optional[List[str]] = None
+        stop_sequences: list[str] | None = None,
     ) -> LLMResponse:
         """Generate response from conversation history (async).
 
@@ -669,8 +672,8 @@ class BaseLLMAdapter(ABC):
         prompt: str,
         max_tokens: int = 1024,
         temperature: float = 0.7,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
     ) -> AsyncIterator[str]:
         """Stream response chunks from LLM in real-time (async iterator).
 

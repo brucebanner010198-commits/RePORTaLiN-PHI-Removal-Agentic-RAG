@@ -40,12 +40,14 @@ import logging
 import os
 import pickle
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any
 
 try:
     from rank_bm25 import BM25Okapi
+
     BM25_AVAILABLE = True
 except ImportError:
     BM25_AVAILABLE = False
@@ -53,7 +55,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['BM25Backend', 'BM25SearchResult', 'BM25Config', 'MedicalTokenizer']
+__all__ = ["BM25Backend", "BM25SearchResult", "BM25Config", "MedicalTokenizer"]
 
 
 @dataclass
@@ -67,20 +69,21 @@ class BM25SearchResult:
         metadata: Optional metadata dictionary
         rank: Position in search results (1-indexed)
     """
+
     id: str
     content: str
     score: float
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     rank: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary representation."""
         return {
-            'id': self.id,
-            'content': self.content,
-            'score': self.score,
-            'metadata': self.metadata,
-            'rank': self.rank
+            "id": self.id,
+            "content": self.content,
+            "score": self.score,
+            "metadata": self.metadata,
+            "rank": self.rank,
         }
 
 
@@ -94,6 +97,7 @@ class BM25Config:
         b: BM25 b parameter (document length normalization)
         epsilon: BM25 epsilon for IDF smoothing
     """
+
     tokenizer: str = "medical"  # "medical", "word_punct", or "simple"
     k1: float = 1.5
     b: float = 0.75
@@ -123,18 +127,47 @@ class MedicalTokenizer:
 
     # Medical acronyms to preserve (case-insensitive matching)
     MEDICAL_ACRONYMS = {
-        'TB-LAM', 'TB-LAM+', 'TB-LAM-',
-        'IGRA', 'TST', 'CBC', 'HIV', 'HIV+', 'HIV-',
-        'HHC', 'HHCs',  # Household contacts
-        'AFB', 'MTB', 'XDR', 'MDR',  # TB-related
-        'CXR', 'X-RAY', 'CT', 'MRI',  # Imaging
-        'BMI', 'BP', 'HR', 'RR',  # Vitals
-        'WBC', 'RBC', 'HGB', 'PLT',  # Blood counts
-        'ALT', 'AST', 'BUN', 'CR',  # Lab values
-        'IPT', 'TPT', 'DOT', 'DOTS',  # TB treatment
-        'ART', 'ARV',  # HIV treatment
-        'PHI', 'PII',  # Privacy terms
-        'Follow-up', 'X-Ray',  # Hyphenated medical terms
+        "TB-LAM",
+        "TB-LAM+",
+        "TB-LAM-",
+        "IGRA",
+        "TST",
+        "CBC",
+        "HIV",
+        "HIV+",
+        "HIV-",
+        "HHC",
+        "HHCs",  # Household contacts
+        "AFB",
+        "MTB",
+        "XDR",
+        "MDR",  # TB-related
+        "CXR",
+        "X-RAY",
+        "CT",
+        "MRI",  # Imaging
+        "BMI",
+        "BP",
+        "HR",
+        "RR",  # Vitals
+        "WBC",
+        "RBC",
+        "HGB",
+        "PLT",  # Blood counts
+        "ALT",
+        "AST",
+        "BUN",
+        "CR",  # Lab values
+        "IPT",
+        "TPT",
+        "DOT",
+        "DOTS",  # TB treatment
+        "ART",
+        "ARV",  # HIV treatment
+        "PHI",
+        "PII",  # Privacy terms
+        "Follow-up",
+        "X-Ray",  # Hyphenated medical terms
     }
 
     def __init__(self, lowercase: bool = True, preserve_acronyms: bool = True):
@@ -150,7 +183,7 @@ class MedicalTokenizer:
         # Build case-insensitive acronym lookup
         self._acronym_set = {a.lower() for a in self.MEDICAL_ACRONYMS}
 
-    def __call__(self, text: str) -> List[str]:
+    def __call__(self, text: str) -> list[str]:
         """Tokenize text.
 
         Args:
@@ -164,7 +197,7 @@ class MedicalTokenizer:
 
         if not self.preserve_acronyms:
             # Simple tokenization without preservation
-            tokens = re.findall(r'\b\w+\b', text)
+            tokens = re.findall(r"\b\w+\b", text)
             if self.lowercase:
                 tokens = [t.lower() for t in tokens]
             return tokens
@@ -180,7 +213,7 @@ class MedicalTokenizer:
 
         # Master pattern that captures special medical tokens
         pattern = re.compile(
-            r'''
+            r"""
             # Test results with +/- suffix (TB-LAM+, TB-LAM-, comes before hyphenated)
             ([A-Za-z]+-[A-Za-z]+[+\-]) |
             # Hyphenated terms: TB-LAM, Follow-up, X-Ray (2+ letter parts joined by hyphen)
@@ -191,8 +224,8 @@ class MedicalTokenizer:
             ([A-Za-z]{2,}[+\-]) |
             # Regular words
             ([A-Za-z0-9]+)
-            ''',
-            re.VERBOSE | re.IGNORECASE
+            """,
+            re.VERBOSE | re.IGNORECASE,
         )
 
         tokens = []
@@ -208,7 +241,7 @@ class MedicalTokenizer:
         return tokens
 
 
-def simple_tokenizer(text: str) -> List[str]:
+def simple_tokenizer(text: str) -> list[str]:
     """Simple whitespace tokenizer with lowercase.
 
     Args:
@@ -220,7 +253,7 @@ def simple_tokenizer(text: str) -> List[str]:
     return text.lower().split()
 
 
-def word_punct_tokenizer(text: str) -> List[str]:
+def word_punct_tokenizer(text: str) -> list[str]:
     """Word and punctuation tokenizer.
 
     Args:
@@ -229,7 +262,7 @@ def word_punct_tokenizer(text: str) -> List[str]:
     Returns:
         List of lowercase word tokens
     """
-    return re.findall(r'\b\w+\b', text.lower())
+    return re.findall(r"\b\w+\b", text.lower())
 
 
 class BM25Backend:
@@ -262,9 +295,9 @@ class BM25Backend:
 
     def __init__(
         self,
-        config: Optional[BM25Config] = None,
-        tokenizer: Optional[Union[str, Callable]] = None,
-        index_path: Optional[Path] = None
+        config: BM25Config | None = None,
+        tokenizer: str | Callable | None = None,
+        index_path: Path | None = None,
     ):
         """Initialize BM25 backend.
 
@@ -278,9 +311,7 @@ class BM25Backend:
             ImportError: If rank_bm25 is not installed
         """
         if not BM25_AVAILABLE:
-            raise ImportError(
-                "rank_bm25 is not installed. Run: uv sync"
-            )
+            raise ImportError("rank_bm25 is not installed. Run: uv sync")
 
         # If tokenizer is explicitly provided, update config
         if tokenizer is not None and isinstance(tokenizer, str):
@@ -288,27 +319,21 @@ class BM25Backend:
                 self.config = BM25Config(tokenizer=tokenizer)
             else:
                 self.config = BM25Config(
-                    tokenizer=tokenizer,
-                    k1=config.k1,
-                    b=config.b,
-                    epsilon=config.epsilon
+                    tokenizer=tokenizer, k1=config.k1, b=config.b, epsilon=config.epsilon
                 )
         else:
             self.config = config or BM25Config()
 
         self._tokenizer = self._get_tokenizer(tokenizer or self.config.tokenizer)
-        self._bm25: Optional[BM25Okapi] = None
-        self._documents: List[tuple] = []  # (id, content, metadata)
-        self._tokenized_corpus: List[List[str]] = []
-        self._id_to_idx: Dict[str, int] = {}
+        self._bm25: BM25Okapi | None = None
+        self._documents: list[tuple] = []  # (id, content, metadata)
+        self._tokenized_corpus: list[list[str]] = []
+        self._id_to_idx: dict[str, int] = {}
 
         if index_path:
             self.load(index_path)
 
-    def _get_tokenizer(
-        self,
-        tokenizer: Union[str, Callable]
-    ) -> Callable[[str], List[str]]:
+    def _get_tokenizer(self, tokenizer: str | Callable) -> Callable[[str], list[str]]:
         """Get tokenizer function.
 
         Args:
@@ -321,24 +346,24 @@ class BM25Backend:
             return tokenizer
 
         tokenizers = {
-            'medical': MedicalTokenizer(),
-            'word_punct': word_punct_tokenizer,
-            'simple': simple_tokenizer
+            "medical": MedicalTokenizer(),
+            "word_punct": word_punct_tokenizer,
+            "simple": simple_tokenizer,
         }
 
         if tokenizer not in tokenizers:
             logger.warning(f"Unknown tokenizer '{tokenizer}', using 'medical'")
-            return tokenizers['medical']
+            return tokenizers["medical"]
 
         return tokenizers[tokenizer]
 
     @property
-    def tokenizer(self) -> Callable[[str], List[str]]:
+    def tokenizer(self) -> Callable[[str], list[str]]:
         """Access tokenizer function."""
         return self._tokenizer
 
     @property
-    def bm25(self) -> Optional[BM25Okapi]:
+    def bm25(self) -> BM25Okapi | None:
         """Access BM25 index."""
         return self._bm25
 
@@ -348,10 +373,7 @@ class BM25Backend:
         return len(self._documents)
 
     def add_documents(
-        self,
-        documents: List[str],
-        ids: List[str],
-        metadata: Optional[List[Dict[str, Any]]] = None
+        self, documents: list[str], ids: list[str], metadata: list[dict[str, Any]] | None = None
     ) -> int:
         """Add documents to the index.
 
@@ -370,9 +392,7 @@ class BM25Backend:
             ValueError: If lengths don't match or duplicate IDs found
         """
         if len(documents) != len(ids):
-            raise ValueError(
-                f"Document count ({len(documents)}) must match ID count ({len(ids)})"
-            )
+            raise ValueError(f"Document count ({len(documents)}) must match ID count ({len(ids)})")
 
         if metadata is None:
             metadata = [{} for _ in documents]
@@ -403,21 +423,15 @@ class BM25Backend:
 
         # Rebuild BM25 index
         self._bm25 = BM25Okapi(
-            self._tokenized_corpus,
-            k1=self.config.k1,
-            b=self.config.b,
-            epsilon=self.config.epsilon
+            self._tokenized_corpus, k1=self.config.k1, b=self.config.b, epsilon=self.config.epsilon
         )
 
         logger.info(f"Added {len(documents)} documents. Total: {self.size}")
         return len(documents)
 
     def search(
-        self,
-        query: str,
-        top_k: int = 10,
-        score_threshold: Optional[float] = None
-    ) -> List[BM25SearchResult]:
+        self, query: str, top_k: int = 10, score_threshold: float | None = None
+    ) -> list[BM25SearchResult]:
         """Search the index using BM25.
 
         Args:
@@ -460,17 +474,15 @@ class BM25Backend:
 
             doc_id, content, metadata = self._documents[idx]
 
-            results.append(BM25SearchResult(
-                id=doc_id,
-                content=content,
-                score=score,
-                metadata=metadata,
-                rank=rank
-            ))
+            results.append(
+                BM25SearchResult(
+                    id=doc_id, content=content, score=score, metadata=metadata, rank=rank
+                )
+            )
 
         return results
 
-    def get_document(self, doc_id: str) -> Optional[BM25SearchResult]:
+    def get_document(self, doc_id: str) -> BM25SearchResult | None:
         """Retrieve a document by ID.
 
         Args:
@@ -485,15 +497,9 @@ class BM25Backend:
         idx = self._id_to_idx[doc_id]
         doc_id, content, metadata = self._documents[idx]
 
-        return BM25SearchResult(
-            id=doc_id,
-            content=content,
-            score=1.0,
-            metadata=metadata,
-            rank=0
-        )
+        return BM25SearchResult(id=doc_id, content=content, score=1.0, metadata=metadata, rank=0)
 
-    def delete_documents(self, ids: List[str]) -> int:
+    def delete_documents(self, ids: list[str]) -> int:
         """Delete documents by ID and rebuild index.
 
         Args:
@@ -519,17 +525,14 @@ class BM25Backend:
             # Rebuild
             self._documents = remaining_docs
             self._tokenized_corpus = remaining_tokens
-            self._id_to_idx = {
-                doc_id: idx
-                for idx, (doc_id, _, _) in enumerate(self._documents)
-            }
+            self._id_to_idx = {doc_id: idx for idx, (doc_id, _, _) in enumerate(self._documents)}
 
             if self._documents:
                 self._bm25 = BM25Okapi(
                     self._tokenized_corpus,
                     k1=self.config.k1,
                     b=self.config.b,
-                    epsilon=self.config.epsilon
+                    epsilon=self.config.epsilon,
                 )
             else:
                 self._bm25 = None
@@ -537,7 +540,7 @@ class BM25Backend:
         logger.info(f"Deleted {deleted_count} documents. Remaining: {self.size}")
         return deleted_count
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """Save index to disk.
 
         Creates:
@@ -553,32 +556,29 @@ class BM25Backend:
 
         # Save BM25 index and tokenized corpus
         bm25_path = str(path) + ".bm25.pkl"
-        with open(bm25_path, 'wb') as f:
-            pickle.dump({
-                'bm25': self._bm25,
-                'tokenized_corpus': self._tokenized_corpus
-            }, f)
+        with open(bm25_path, "wb") as f:
+            pickle.dump({"bm25": self._bm25, "tokenized_corpus": self._tokenized_corpus}, f)
 
         # Save document store
         docs_path = str(path) + ".docs.pkl"
-        with open(docs_path, 'wb') as f:
+        with open(docs_path, "wb") as f:
             pickle.dump(self._documents, f)
 
         # Save metadata
         meta_path = str(path) + ".meta.json"
         meta = {
-            'tokenizer': self.config.tokenizer,
-            'k1': self.config.k1,
-            'b': self.config.b,
-            'epsilon': self.config.epsilon,
-            'num_documents': len(self._documents)
+            "tokenizer": self.config.tokenizer,
+            "k1": self.config.k1,
+            "b": self.config.b,
+            "epsilon": self.config.epsilon,
+            "num_documents": len(self._documents),
         }
-        with open(meta_path, 'w') as f:
+        with open(meta_path, "w") as f:
             json.dump(meta, f, indent=2)
 
         logger.info(f"Saved BM25 index to {path} ({self.size} documents)")
 
-    def load(self, path: Union[str, Path]) -> None:
+    def load(self, path: str | Path) -> None:
         """Load index from disk.
 
         Args:
@@ -599,36 +599,30 @@ class BM25Backend:
                 raise FileNotFoundError(f"Index file not found: {p}")
 
         # Load metadata
-        with open(meta_path, 'r') as f:
+        with open(meta_path) as f:
             meta = json.load(f)
 
         self.config = BM25Config(
-            tokenizer=meta['tokenizer'],
-            k1=meta['k1'],
-            b=meta['b'],
-            epsilon=meta['epsilon']
+            tokenizer=meta["tokenizer"], k1=meta["k1"], b=meta["b"], epsilon=meta["epsilon"]
         )
         self._tokenizer = self._get_tokenizer(self.config.tokenizer)
 
         # Load BM25 index
-        with open(bm25_path, 'rb') as f:
+        with open(bm25_path, "rb") as f:
             data = pickle.load(f)
-            self._bm25 = data['bm25']
-            self._tokenized_corpus = data['tokenized_corpus']
+            self._bm25 = data["bm25"]
+            self._tokenized_corpus = data["tokenized_corpus"]
 
         # Load document store
-        with open(docs_path, 'rb') as f:
+        with open(docs_path, "rb") as f:
             self._documents = pickle.load(f)
 
         # Rebuild ID lookup
-        self._id_to_idx = {
-            doc_id: idx
-            for idx, (doc_id, _, _) in enumerate(self._documents)
-        }
+        self._id_to_idx = {doc_id: idx for idx, (doc_id, _, _) in enumerate(self._documents)}
 
         logger.info(f"Loaded BM25 index from {path} ({self.size} documents)")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get index statistics.
 
         Returns:
@@ -639,16 +633,14 @@ class BM25Backend:
             avg_doc_len = sum(len(t) for t in self._tokenized_corpus) / len(self._tokenized_corpus)
 
         return {
-            'num_documents': self.size,
-            'tokenizer': self.config.tokenizer,
-            'k1': self.config.k1,
-            'b': self.config.b,
-            'avg_document_length': avg_doc_len,
-            'vocabulary_size': len(set(
-                token
-                for tokens in self._tokenized_corpus
-                for token in tokens
-            )) if self._tokenized_corpus else 0
+            "num_documents": self.size,
+            "tokenizer": self.config.tokenizer,
+            "k1": self.config.k1,
+            "b": self.config.b,
+            "avg_document_length": avg_doc_len,
+            "vocabulary_size": len({token for tokens in self._tokenized_corpus for token in tokens})
+            if self._tokenized_corpus
+            else 0,
         }
 
     def clear(self) -> None:
@@ -661,10 +653,7 @@ class BM25Backend:
 
 
 # Convenience function
-def create_bm25_backend(
-    tokenizer: str = "medical",
-    index_path: Optional[Path] = None
-) -> BM25Backend:
+def create_bm25_backend(tokenizer: str = "medical", index_path: Path | None = None) -> BM25Backend:
     """Create a BM25 backend with common defaults.
 
     Args:

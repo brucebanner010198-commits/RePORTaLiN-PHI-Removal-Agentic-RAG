@@ -5,12 +5,12 @@ LangGraph-based agent for data analysis code generation and execution.
 Routes requests to appropriate tools (code interpreter, visualization, export).
 """
 
-import sys
-from pathlib import Path
-from typing import Optional, Dict, Any, List, Literal, TypedDict, Annotated
-from datetime import datetime
 import json
 import operator
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any, TypedDict
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -18,8 +18,9 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 # LangGraph imports
 try:
-    from langgraph.graph import StateGraph, END
+    from langgraph.graph import END, StateGraph
     from langgraph.prebuilt import ToolNode
+
     LANGGRAPH_AVAILABLE = True
 except ImportError:
     LANGGRAPH_AVAILABLE = False
@@ -29,29 +30,30 @@ except ImportError:
 
 class AnalystState(TypedDict):
     """State for the analyst agent workflow."""
+
     # User request
     query: str
 
     # Data context
-    available_datasets: List[str]
-    data_schema: Optional[Dict[str, Any]]
+    available_datasets: list[str]
+    data_schema: dict[str, Any] | None
 
     # Generated code
-    generated_code: Optional[str]
-    code_explanation: Optional[str]
+    generated_code: str | None
+    code_explanation: str | None
 
     # Execution results
-    execution_result: Optional[Dict[str, Any]]
-    execution_error: Optional[str]
+    execution_result: dict[str, Any] | None
+    execution_error: str | None
 
     # Output artifacts
-    artifacts: Annotated[List[Dict[str, Any]], operator.add]
+    artifacts: Annotated[list[dict[str, Any]], operator.add]
 
     # Workflow state
-    intent: Optional[str]
+    intent: str | None
     retry_count: int
     max_retries: int
-    messages: Annotated[List[Dict[str, Any]], operator.add]
+    messages: Annotated[list[dict[str, Any]], operator.add]
 
 
 class AnalystAgent:
@@ -76,12 +78,12 @@ class AnalystAgent:
         "export": "Export data to file",
         "compute": "Perform calculations",
         "correlate": "Analyze correlations",
-        "compare": "Compare groups or variables"
+        "compare": "Compare groups or variables",
     }
 
     # Code templates for common operations
     CODE_TEMPLATES = {
-        "describe": '''
+        "describe": """
 import pandas as pd
 
 # Load the dataset
@@ -97,8 +99,8 @@ print("\\nColumn Types:")
 print(df.dtypes)
 print("\\nMissing Values:")
 print(df.isnull().sum())
-''',
-        "visualize_histogram": '''
+""",
+        "visualize_histogram": """
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -114,8 +116,8 @@ ax.set_title("Distribution of {column}")
 plt.tight_layout()
 plt.savefig("{output_path}")
 print(f"Plot saved to {output_path}")
-''',
-        "visualize_scatter": '''
+""",
+        "visualize_scatter": """
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -131,8 +133,8 @@ ax.set_title("{x_column} vs {y_column}")
 plt.tight_layout()
 plt.savefig("{output_path}")
 print(f"Plot saved to {output_path}")
-''',
-        "filter": '''
+""",
+        "filter": """
 import pandas as pd
 
 # Load the dataset
@@ -149,8 +151,8 @@ print(filtered_df.head(10).to_string())
 # Save filtered data
 filtered_df.to_csv("{output_path}", index=False)
 print(f"\\nFiltered data saved to {output_path}")
-''',
-        "aggregate": '''
+""",
+        "aggregate": """
 import pandas as pd
 
 # Load the dataset
@@ -164,8 +166,8 @@ print(aggregated.to_string())
 # Save results
 aggregated.to_csv("{output_path}")
 print(f"\\nResults saved to {output_path}")
-''',
-        "correlate": '''
+""",
+        "correlate": """
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -188,15 +190,15 @@ ax.set_title("Correlation Heatmap")
 plt.tight_layout()
 plt.savefig("{output_path}")
 print(f"\\nHeatmap saved to {output_path}")
-'''
+""",
     }
 
     def __init__(
         self,
-        llm_adapter: Optional[Any] = None,
-        sandbox_executor: Optional[Any] = None,
-        allowed_datasets: Optional[List[Path]] = None,
-        output_dir: Optional[Path] = None
+        llm_adapter: Any | None = None,
+        sandbox_executor: Any | None = None,
+        allowed_datasets: list[Path] | None = None,
+        output_dir: Path | None = None,
     ):
         """
         Initialize the analyst agent.
@@ -216,7 +218,7 @@ print(f"\\nHeatmap saved to {output_path}")
         # Build workflow graph if LangGraph available
         self.graph = self._build_graph() if LANGGRAPH_AVAILABLE else None
 
-    def _build_graph(self) -> Optional[StateGraph]:
+    def _build_graph(self) -> StateGraph | None:
         """Build the LangGraph workflow."""
         if not LANGGRAPH_AVAILABLE:
             return None
@@ -239,32 +241,23 @@ print(f"\\nHeatmap saved to {output_path}")
         workflow.add_conditional_edges(
             "generate_code",
             self._should_execute,
-            {
-                "execute": "execute_code",
-                "skip": "format_output"
-            }
+            {"execute": "execute_code", "skip": "format_output"},
         )
         workflow.add_conditional_edges(
             "execute_code",
             self._check_execution,
-            {
-                "success": "format_output",
-                "error": "handle_error"
-            }
+            {"success": "format_output", "error": "handle_error"},
         )
         workflow.add_conditional_edges(
             "handle_error",
             self._should_retry,
-            {
-                "retry": "generate_code",
-                "give_up": "format_output"
-            }
+            {"retry": "generate_code", "give_up": "format_output"},
         )
         workflow.add_edge("format_output", END)
 
         return workflow.compile()
 
-    def _classify_intent(self, state: AnalystState) -> Dict[str, Any]:
+    def _classify_intent(self, state: AnalystState) -> dict[str, Any]:
         """Classify the user's intent."""
         query = state["query"].lower()
 
@@ -273,7 +266,9 @@ print(f"\\nHeatmap saved to {output_path}")
 
         if any(w in query for w in ["describe", "summary", "statistics", "stats"]):
             intent = "describe"
-        elif any(w in query for w in ["plot", "chart", "graph", "visualize", "histogram", "scatter"]):
+        elif any(
+            w in query for w in ["plot", "chart", "graph", "visualize", "histogram", "scatter"]
+        ):
             intent = "visualize"
         elif any(w in query for w in ["filter", "where", "subset", "select rows"]):
             intent = "filter"
@@ -288,13 +283,10 @@ print(f"\\nHeatmap saved to {output_path}")
 
         return {
             "intent": intent,
-            "messages": [{
-                "role": "system",
-                "content": f"Classified intent: {intent}"
-            }]
+            "messages": [{"role": "system", "content": f"Classified intent: {intent}"}],
         }
 
-    def _generate_code(self, state: AnalystState) -> Dict[str, Any]:
+    def _generate_code(self, state: AnalystState) -> dict[str, Any]:
         """Generate Python code for the analysis task."""
         intent = state.get("intent", "describe")
         query = state["query"]
@@ -308,9 +300,7 @@ print(f"\\nHeatmap saved to {output_path}")
 
         # Use template if available, otherwise generate with LLM
         if intent == "describe" and not self.llm:
-            code = self.CODE_TEMPLATES["describe"].format(
-                dataset_path=dataset_path
-            )
+            code = self.CODE_TEMPLATES["describe"].format(dataset_path=dataset_path)
             explanation = "Generate descriptive statistics for the dataset."
 
         elif intent == "visualize" and not self.llm:
@@ -321,22 +311,21 @@ print(f"\\nHeatmap saved to {output_path}")
                 code = self.CODE_TEMPLATES["visualize_histogram"].format(
                     dataset_path=dataset_path,
                     column=column or "value",
-                    output_path=str(output_path)
+                    output_path=str(output_path),
                 )
             else:
                 code = self.CODE_TEMPLATES["visualize_scatter"].format(
                     dataset_path=dataset_path,
                     x_column="x",
                     y_column="y",
-                    output_path=str(output_path)
+                    output_path=str(output_path),
                 )
             explanation = "Create visualization from the data."
 
         elif intent == "correlate" and not self.llm:
             output_path = self.output_dir / f"correlation_{timestamp}.png"
             code = self.CODE_TEMPLATES["correlate"].format(
-                dataset_path=dataset_path,
-                output_path=str(output_path)
+                dataset_path=dataset_path, output_path=str(output_path)
             )
             explanation = "Compute correlation matrix and generate heatmap."
 
@@ -347,34 +336,25 @@ print(f"\\nHeatmap saved to {output_path}")
             )
         else:
             # Fallback to describe
-            code = self.CODE_TEMPLATES["describe"].format(
-                dataset_path=dataset_path
-            )
+            code = self.CODE_TEMPLATES["describe"].format(dataset_path=dataset_path)
             explanation = "Analyzing the dataset."
 
         return {
             "generated_code": code,
             "code_explanation": explanation,
-            "messages": [{
-                "role": "assistant",
-                "content": f"Generated code for: {explanation}"
-            }]
+            "messages": [{"role": "assistant", "content": f"Generated code for: {explanation}"}],
         }
 
     def _generate_code_with_llm(
-        self,
-        query: str,
-        intent: str,
-        datasets: List[str],
-        schema: Optional[Dict[str, Any]]
+        self, query: str, intent: str, datasets: list[str], schema: dict[str, Any] | None
     ) -> tuple:
         """Generate code using LLM."""
         prompt = f"""Generate Python code for the following data analysis task.
 
 Task: {query}
 Intent: {intent}
-Available datasets: {', '.join(datasets) if datasets else 'data.csv'}
-Schema: {json.dumps(schema, indent=2) if schema else 'Unknown'}
+Available datasets: {", ".join(datasets) if datasets else "data.csv"}
+Schema: {json.dumps(schema, indent=2) if schema else "Unknown"}
 
 Requirements:
 1. Use pandas for data manipulation
@@ -388,6 +368,7 @@ Generate ONLY the Python code, no explanations.
         try:
             # Synchronous generation
             import asyncio
+
             response = asyncio.run(self.llm.generate(prompt, max_tokens=1000))
 
             # Extract code from response
@@ -414,11 +395,7 @@ Generate ONLY the Python code, no explanations.
             return response[start:end].strip()
         return response.strip()
 
-    def _extract_column_name(
-        self,
-        query: str,
-        schema: Optional[Dict[str, Any]]
-    ) -> Optional[str]:
+    def _extract_column_name(self, query: str, schema: dict[str, Any] | None) -> str | None:
         """Extract column name from query."""
         if schema and "columns" in schema:
             columns = schema["columns"]
@@ -434,14 +411,14 @@ Generate ONLY the Python code, no explanations.
             return "execute"
         return "skip"
 
-    def _execute_code(self, state: AnalystState) -> Dict[str, Any]:
+    def _execute_code(self, state: AnalystState) -> dict[str, Any]:
         """Execute the generated code in sandbox."""
         code = state.get("generated_code", "")
 
         if not code:
             return {
                 "execution_error": "No code to execute",
-                "messages": [{"role": "system", "content": "No code generated"}]
+                "messages": [{"role": "system", "content": "No code generated"}],
             }
 
         if not self.sandbox:
@@ -450,12 +427,11 @@ Generate ONLY the Python code, no explanations.
                 "execution_result": {
                     "status": "not_executed",
                     "reason": "No sandbox executor configured",
-                    "code": code
+                    "code": code,
                 },
-                "messages": [{
-                    "role": "system",
-                    "content": "Code generated but not executed (no sandbox)"
-                }]
+                "messages": [
+                    {"role": "system", "content": "Code generated but not executed (no sandbox)"}
+                ],
             }
 
         try:
@@ -464,18 +440,17 @@ Generate ONLY the Python code, no explanations.
             return {
                 "execution_result": result,
                 "execution_error": None if result.get("success") else result.get("error"),
-                "messages": [{
-                    "role": "system",
-                    "content": f"Execution {'succeeded' if result.get('success') else 'failed'}"
-                }]
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"Execution {'succeeded' if result.get('success') else 'failed'}",
+                    }
+                ],
             }
         except Exception as e:
             return {
                 "execution_error": str(e),
-                "messages": [{
-                    "role": "system",
-                    "content": f"Execution error: {e}"
-                }]
+                "messages": [{"role": "system", "content": f"Execution error: {e}"}],
             }
 
     def _check_execution(self, state: AnalystState) -> str:
@@ -484,17 +459,16 @@ Generate ONLY the Python code, no explanations.
             return "error"
         return "success"
 
-    def _handle_error(self, state: AnalystState) -> Dict[str, Any]:
+    def _handle_error(self, state: AnalystState) -> dict[str, Any]:
         """Handle execution errors."""
         error = state.get("execution_error", "Unknown error")
         retry_count = state.get("retry_count", 0)
 
         return {
             "retry_count": retry_count + 1,
-            "messages": [{
-                "role": "system",
-                "content": f"Error (attempt {retry_count + 1}): {error}"
-            }]
+            "messages": [
+                {"role": "system", "content": f"Error (attempt {retry_count + 1}): {error}"}
+            ],
         }
 
     def _should_retry(self, state: AnalystState) -> str:
@@ -506,11 +480,11 @@ Generate ONLY the Python code, no explanations.
             return "retry"
         return "give_up"
 
-    def _format_output(self, state: AnalystState) -> Dict[str, Any]:
+    def _format_output(self, state: AnalystState) -> dict[str, Any]:
         """Format the final output."""
         result = state.get("execution_result", {})
         error = state.get("execution_error")
-        code = state.get("generated_code", "")
+        state.get("generated_code", "")
         explanation = state.get("code_explanation", "")
 
         artifacts = []
@@ -526,25 +500,23 @@ Generate ONLY the Python code, no explanations.
                     parts = line.split("saved to")
                     if len(parts) > 1:
                         file_path = parts[1].strip()
-                        artifacts.append({
-                            "type": "file",
-                            "path": file_path,
-                            "created_at": datetime.now().isoformat()
-                        })
+                        artifacts.append(
+                            {
+                                "type": "file",
+                                "path": file_path,
+                                "created_at": datetime.now().isoformat(),
+                            }
+                        )
 
         return {
             "artifacts": artifacts,
-            "messages": [{
-                "role": "assistant",
-                "content": self._build_response(result, error, explanation)
-            }]
+            "messages": [
+                {"role": "assistant", "content": self._build_response(result, error, explanation)}
+            ],
         }
 
     def _build_response(
-        self,
-        result: Optional[Dict[str, Any]],
-        error: Optional[str],
-        explanation: str
+        self, result: dict[str, Any] | None, error: str | None, explanation: str
     ) -> str:
         """Build human-readable response."""
         if error:
@@ -560,11 +532,8 @@ Generate ONLY the Python code, no explanations.
         return f"Analysis completed. {explanation}"
 
     async def analyze(
-        self,
-        query: str,
-        datasets: Optional[List[str]] = None,
-        schema: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+        self, query: str, datasets: list[str] | None = None, schema: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """
         Run analysis for a query.
 
@@ -589,7 +558,7 @@ Generate ONLY the Python code, no explanations.
             "intent": None,
             "retry_count": 0,
             "max_retries": 2,
-            "messages": []
+            "messages": [],
         }
 
         if self.graph:
@@ -615,17 +584,15 @@ Generate ONLY the Python code, no explanations.
             "result": final_state.get("execution_result"),
             "error": final_state.get("execution_error"),
             "artifacts": final_state.get("artifacts", []),
-            "messages": final_state.get("messages", [])
+            "messages": final_state.get("messages", []),
         }
 
     def analyze_sync(
-        self,
-        query: str,
-        datasets: Optional[List[str]] = None,
-        schema: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+        self, query: str, datasets: list[str] | None = None, schema: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Synchronous wrapper for analyze."""
         import asyncio
+
         return asyncio.run(self.analyze(query, datasets, schema))
 
 

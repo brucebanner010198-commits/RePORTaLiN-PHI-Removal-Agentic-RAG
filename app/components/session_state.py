@@ -5,15 +5,16 @@ Ephemeral session management for RePORTaLiN.
 Handles session initialization, artifact tracking, and cleanup.
 """
 
-import streamlit as st
-from pathlib import Path
-import sys
-import uuid
-import tempfile
+import contextlib
 import shutil
+import sys
+import tempfile
+import uuid
 from datetime import datetime
-from typing import Optional, Dict, Any, List
-import json
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -32,7 +33,7 @@ class SessionManager:
     - Automatic cleanup
     """
 
-    def __init__(self, session_id: Optional[str] = None):
+    def __init__(self, session_id: str | None = None):
         """
         Initialize session manager.
 
@@ -41,9 +42,9 @@ class SessionManager:
         """
         self.session_id = session_id or str(uuid.uuid4())[:8]
         self.created_at = datetime.now()
-        self.temp_dir: Optional[Path] = None
-        self.artifacts: List[Dict[str, Any]] = []
-        self.metadata: Dict[str, Any] = {}
+        self.temp_dir: Path | None = None
+        self.artifacts: list[dict[str, Any]] = []
+        self.metadata: dict[str, Any] = {}
 
     def init_temp_directory(self) -> Path:
         """Create and return temporary directory for session."""
@@ -59,10 +60,10 @@ class SessionManager:
         self,
         artifact_type: str,
         name: str,
-        path: Optional[Path] = None,
-        content: Optional[Any] = None,
-        metadata: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
+        path: Path | None = None,
+        content: Any | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """
         Add an artifact to the session.
 
@@ -82,7 +83,7 @@ class SessionManager:
             "name": name,
             "path": str(path) if path else None,
             "created_at": datetime.now().isoformat(),
-            "metadata": metadata or {}
+            "metadata": metadata or {},
         }
 
         # Store content if provided and no path
@@ -92,7 +93,7 @@ class SessionManager:
         self.artifacts.append(artifact)
         return artifact
 
-    def get_artifacts(self, artifact_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_artifacts(self, artifact_type: str | None = None) -> list[dict[str, Any]]:
         """
         Get artifacts, optionally filtered by type.
 
@@ -135,16 +136,15 @@ class SessionManager:
         """Get session metadata."""
         return self.metadata.get(key, default)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Serialize session state to dictionary."""
         return {
             "session_id": self.session_id,
             "created_at": self.created_at.isoformat(),
             "artifacts": [
-                {k: v for k, v in a.items() if not k.startswith("_")}
-                for a in self.artifacts
+                {k: v for k, v in a.items() if not k.startswith("_")} for a in self.artifacts
             ],
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
     def cleanup(self, secure: bool = False):
@@ -168,16 +168,14 @@ class SessionManager:
                         except Exception:
                             pass
 
-            try:
+            with contextlib.suppress(Exception):
                 shutil.rmtree(self.temp_dir)
-            except Exception:
-                pass
 
             self.temp_dir = None
 
 
 # Global session manager instance
-_session_manager: Optional[SessionManager] = None
+_session_manager: SessionManager | None = None
 
 
 def init_session_state():
@@ -190,7 +188,6 @@ def init_session_state():
         # Session management
         "session_id": None,
         "session_manager": None,
-
         # Authentication
         "authenticated": False,
         "user_role": None,
@@ -198,31 +195,25 @@ def init_session_state():
         "user_name": None,
         "user_email": None,
         "login_time": None,
-
         # Configuration
         "setup_complete": False,
         "llm_provider": None,
         "llm_model": None,
         "llm_adapter": None,
-
         # Paths
         "global_index_path": None,
         "session_index_path": None,
         "user_data_path": None,
         "output_path": None,
-
         # Chat state
         "messages": [],
         "current_query": "",
-
         # Artifacts
         "artifacts": [],
         "exports": [],
-
         # RAG components
         "rag_graph": None,
         "retriever": None,
-
         # UI state
         "current_page": "login",
         "sidebar_expanded": True,
@@ -245,7 +236,7 @@ def get_session_manager() -> SessionManager:
     return st.session_state.session_manager
 
 
-def add_message(role: str, content: str, **kwargs) -> Dict[str, Any]:
+def add_message(role: str, content: str, **kwargs) -> dict[str, Any]:
     """
     Add a message to chat history.
 
@@ -262,7 +253,7 @@ def add_message(role: str, content: str, **kwargs) -> Dict[str, Any]:
         "role": role,
         "content": content,
         "timestamp": datetime.now().isoformat(),
-        **kwargs
+        **kwargs,
     }
 
     if "messages" not in st.session_state:
@@ -272,7 +263,7 @@ def add_message(role: str, content: str, **kwargs) -> Dict[str, Any]:
     return message
 
 
-def get_messages() -> List[Dict[str, Any]]:
+def get_messages() -> list[dict[str, Any]]:
     """Get all chat messages."""
     return st.session_state.get("messages", [])
 
@@ -285,10 +276,10 @@ def clear_messages():
 def add_artifact(
     artifact_type: str,
     name: str,
-    path: Optional[Path] = None,
-    content: Optional[Any] = None,
-    metadata: Optional[Dict[str, Any]] = None
-) -> Dict[str, Any]:
+    path: Path | None = None,
+    content: Any | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     Add an artifact to the session.
 
@@ -313,7 +304,7 @@ def add_artifact(
     return artifact
 
 
-def get_artifacts(artifact_type: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_artifacts(artifact_type: str | None = None) -> list[dict[str, Any]]:
     """Get session artifacts."""
     manager = get_session_manager()
     return manager.get_artifacts(artifact_type)
@@ -325,7 +316,7 @@ def get_temp_path(filename: str) -> Path:
     return manager.get_temp_path(filename)
 
 
-def export_session_state() -> Dict[str, Any]:
+def export_session_state() -> dict[str, Any]:
     """
     Export current session state for persistence.
 
@@ -347,7 +338,7 @@ def export_session_state() -> Dict[str, Any]:
             "username": st.session_state.get("username"),
             "role": st.session_state.get("user_role"),
         },
-        "exported_at": datetime.now().isoformat()
+        "exported_at": datetime.now().isoformat(),
     }
 
 
@@ -400,5 +391,5 @@ __all__ = [
     "get_temp_path",
     "export_session_state",
     "cleanup_session",
-    "render_session_info"
+    "render_session_info",
 ]

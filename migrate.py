@@ -10,14 +10,14 @@ a user-friendly interface.
 Migration Purpose:
     The current version introduced a new directory structure with explicit
     separation of original and cleaned datasets:
-    
+
     **Old Structure:**
         output/{STUDY_NAME}/*.jsonl  # Mixed original and cleaned files
-    
+
     **New Structure:**
         output/{STUDY_NAME}/original/*.jsonl  # Raw extraction output
         output/{STUDY_NAME}/cleaned/*.jsonl   # Validated/cleaned records
-    
+
     This migration script automatically reorganizes files into the new
     structure without data loss, preserving all original files.
 
@@ -31,11 +31,11 @@ Why This Wrapper Exists:
 Usage:
     Run from project root:
         $ python migrate.py
-    
+
     Or make executable and run directly:
         $ chmod +x migrate.py
         $ ./migrate.py
-    
+
     The script will:
         1. Display migration banner and project root
         2. Detect existing data structure
@@ -52,7 +52,7 @@ Example:
     >>> # ============================================================
     >>> # Project Root: /path/to/RePORTaLiN
     >>> # ============================================================
-    >>> # 
+    >>> #
     >>> # Migrating output/Indo-VAP/...
     >>> # ✓ Created output/Indo-VAP/original/
     >>> # ✓ Created output/Indo-VAP/cleaned/
@@ -84,12 +84,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.utils.migrate_data_structure import main
 
 if __name__ == "__main__":
-    print("="*60)
+    print("=" * 60)
     print("RePORTaLiN Data Structure Migration")
-    print("="*60)
+    print("=" * 60)
     print(f"Project Root: {PROJECT_ROOT}")
-    print("="*60)
+    print("=" * 60)
     print()
-    
+
     # Run the migration
     main()

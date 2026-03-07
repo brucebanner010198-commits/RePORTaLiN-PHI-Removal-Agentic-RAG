@@ -67,19 +67,19 @@ See Also:
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any
 
 from .base_adapter import BaseLLMAdapter, LLMProvider
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    'AdapterConfig',
-    'create_adapter',
-    'get_adapter',
-    'get_adapter_sync',
-    'list_providers',
-    'get_provider_requirements',
+    "AdapterConfig",
+    "create_adapter",
+    "get_adapter",
+    "get_adapter_sync",
+    "list_providers",
+    "get_provider_requirements",
 ]
 
 
@@ -113,10 +113,11 @@ class AdapterConfig:
         ... )
         >>> adapter = create_adapter(config=config)
     """
-    provider: Optional[str] = None
-    api_key: Optional[str] = None
-    model: Optional[str] = None
-    base_url: Optional[str] = None
+
+    provider: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    base_url: str | None = None
     timeout: int = 60
     max_retries: int = 3
 
@@ -127,25 +128,25 @@ class AdapterConfig:
     top_k: int = 40
 
     # LlamaCpp specific
-    model_path: Optional[str] = None
+    model_path: str | None = None
     n_gpu_layers: int = 0
     n_ctx: int = 4096
-    n_threads: Optional[int] = None
+    n_threads: int | None = None
     n_batch: int = 512
     use_mmap: bool = True
     use_mlock: bool = False
 
     # OpenAI specific
-    organization: Optional[str] = None
+    organization: str | None = None
 
     # Google specific
-    safety_settings: Optional[Dict] = None
+    safety_settings: dict | None = None
 
     # Extra options
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_env(cls, provider: Optional[str] = None) -> 'AdapterConfig':
+    def from_env(cls, provider: str | None = None) -> "AdapterConfig":
         """Create config from environment variables.
 
         Args:
@@ -191,7 +192,7 @@ class AdapterConfig:
         return config
 
     @classmethod
-    def from_config_module(cls, provider: Optional[str] = None) -> 'AdapterConfig':
+    def from_config_module(cls, provider: str | None = None) -> "AdapterConfig":
         """Create config from config.py module.
 
         Args:
@@ -206,34 +207,34 @@ class AdapterConfig:
             logger.warning("config.py not found, using defaults")
             return cls.from_env(provider)
 
-        provider = provider or getattr(app_config, 'LLM_PROVIDER', 'llamacpp')
+        provider = provider or getattr(app_config, "LLM_PROVIDER", "llamacpp")
 
         config = cls(provider=provider)
 
         # Load from config module
         if provider == "llamacpp":
-            config.model_path = getattr(app_config, 'GGUF_MODEL_PATH', None)
-            config.n_gpu_layers = getattr(app_config, 'LLM_GPU_LAYERS', 0)
-            config.n_ctx = getattr(app_config, 'LLM_CONTEXT_WINDOW', 4096)
-            config.n_threads = getattr(app_config, 'LLM_CPU_THREADS', None)
-            config.n_batch = getattr(app_config, 'LLM_BATCH_SIZE', 512)
-            config.use_mmap = getattr(app_config, 'LLM_USE_MMAP', True)
-            config.use_mlock = getattr(app_config, 'LLM_USE_MLOCK', False)
+            config.model_path = getattr(app_config, "GGUF_MODEL_PATH", None)
+            config.n_gpu_layers = getattr(app_config, "LLM_GPU_LAYERS", 0)
+            config.n_ctx = getattr(app_config, "LLM_CONTEXT_WINDOW", 4096)
+            config.n_threads = getattr(app_config, "LLM_CPU_THREADS", None)
+            config.n_batch = getattr(app_config, "LLM_BATCH_SIZE", 512)
+            config.use_mmap = getattr(app_config, "LLM_USE_MMAP", True)
+            config.use_mlock = getattr(app_config, "LLM_USE_MLOCK", False)
 
         elif provider == "ollama":
-            config.base_url = getattr(app_config, 'OLLAMA_BASE_URL', 'http://localhost:11434')
-            config.model = getattr(app_config, 'OLLAMA_MODEL', 'llama3:8b')
+            config.base_url = getattr(app_config, "OLLAMA_BASE_URL", "http://localhost:11434")
+            config.model = getattr(app_config, "OLLAMA_MODEL", "llama3:8b")
 
         # Common settings
-        config.temperature = getattr(app_config, 'LLM_TEMPERATURE', 0.7)
-        config.max_tokens = getattr(app_config, 'LLM_MAX_TOKENS', 1024)
-        config.top_p = getattr(app_config, 'LLM_TOP_P', 0.95)
-        config.top_k = getattr(app_config, 'LLM_TOP_K', 40)
+        config.temperature = getattr(app_config, "LLM_TEMPERATURE", 0.7)
+        config.max_tokens = getattr(app_config, "LLM_MAX_TOKENS", 1024)
+        config.top_p = getattr(app_config, "LLM_TOP_P", 0.95)
+        config.top_k = getattr(app_config, "LLM_TOP_K", 40)
 
         return config
 
 
-def _get_adapter_class(provider: str) -> Type[BaseLLMAdapter]:
+def _get_adapter_class(provider: str) -> type[BaseLLMAdapter]:
     """Get adapter class for provider (lazy import).
 
     Args:
@@ -250,41 +251,44 @@ def _get_adapter_class(provider: str) -> Type[BaseLLMAdapter]:
 
     if provider == "openai":
         from .openai_adapter import OpenAIAdapter
+
         return OpenAIAdapter
 
     elif provider == "anthropic":
         from .anthropic_adapter import AnthropicAdapter
+
         return AnthropicAdapter
 
     elif provider == "google":
         from .google_adapter import GoogleAdapter
+
         return GoogleAdapter
 
     elif provider == "ollama":
         from .ollama_adapter import OllamaAdapter
+
         return OllamaAdapter
 
     elif provider == "llamacpp":
         from .llamacpp_adapter import LlamaCppAdapter
+
         return LlamaCppAdapter
 
     elif provider == "custom":
         # Custom provider uses OpenAI adapter with custom base_url
         from .openai_adapter import OpenAIAdapter
+
         return OpenAIAdapter
 
     else:
         valid = list_providers()
         raise ValueError(
-            f"Unsupported LLM provider: {provider}. "
-            f"Supported providers: {', '.join(valid)}"
+            f"Unsupported LLM provider: {provider}. Supported providers: {', '.join(valid)}"
         )
 
 
 def create_adapter(
-    provider: Optional[str] = None,
-    config: Optional[AdapterConfig] = None,
-    **kwargs
+    provider: str | None = None, config: AdapterConfig | None = None, **kwargs
 ) -> BaseLLMAdapter:
     """Create an LLM adapter based on provider and configuration.
 
@@ -344,63 +348,75 @@ def create_adapter(
 
     # Build constructor kwargs
     adapter_kwargs = {
-        'timeout': config.timeout,
-        'max_retries': config.max_retries,
+        "timeout": config.timeout,
+        "max_retries": config.max_retries,
     }
 
     # Add provider-specific options
     if config.provider == "openai":
-        adapter_kwargs.update({
-            'api_key': kwargs.get('api_key', config.api_key),
-            'model': kwargs.get('model', config.model),
-            'base_url': kwargs.get('base_url', config.base_url),
-            'organization': kwargs.get('organization', config.organization),
-        })
+        adapter_kwargs.update(
+            {
+                "api_key": kwargs.get("api_key", config.api_key),
+                "model": kwargs.get("model", config.model),
+                "base_url": kwargs.get("base_url", config.base_url),
+                "organization": kwargs.get("organization", config.organization),
+            }
+        )
 
     elif config.provider == "anthropic":
-        adapter_kwargs.update({
-            'api_key': kwargs.get('api_key', config.api_key),
-            'model': kwargs.get('model', config.model),
-            'base_url': kwargs.get('base_url', config.base_url),
-        })
+        adapter_kwargs.update(
+            {
+                "api_key": kwargs.get("api_key", config.api_key),
+                "model": kwargs.get("model", config.model),
+                "base_url": kwargs.get("base_url", config.base_url),
+            }
+        )
 
     elif config.provider == "google":
-        adapter_kwargs.update({
-            'api_key': kwargs.get('api_key', config.api_key),
-            'model': kwargs.get('model', config.model),
-            'safety_settings': kwargs.get('safety_settings', config.safety_settings),
-        })
+        adapter_kwargs.update(
+            {
+                "api_key": kwargs.get("api_key", config.api_key),
+                "model": kwargs.get("model", config.model),
+                "safety_settings": kwargs.get("safety_settings", config.safety_settings),
+            }
+        )
 
     elif config.provider == "ollama":
-        adapter_kwargs.update({
-            'model': kwargs.get('model', config.model),
-            'base_url': kwargs.get('base_url', config.base_url),
-            'temperature': kwargs.get('temperature', config.temperature),
-            'top_p': kwargs.get('top_p', config.top_p),
-            'top_k': kwargs.get('top_k', config.top_k),
-        })
+        adapter_kwargs.update(
+            {
+                "model": kwargs.get("model", config.model),
+                "base_url": kwargs.get("base_url", config.base_url),
+                "temperature": kwargs.get("temperature", config.temperature),
+                "top_p": kwargs.get("top_p", config.top_p),
+                "top_k": kwargs.get("top_k", config.top_k),
+            }
+        )
 
     elif config.provider == "llamacpp":
-        adapter_kwargs.update({
-            'model_path': kwargs.get('model_path', config.model_path),
-            'n_gpu_layers': kwargs.get('n_gpu_layers', config.n_gpu_layers),
-            'n_ctx': kwargs.get('n_ctx', config.n_ctx),
-            'n_threads': kwargs.get('n_threads', config.n_threads),
-            'n_batch': kwargs.get('n_batch', config.n_batch),
-            'use_mmap': kwargs.get('use_mmap', config.use_mmap),
-            'use_mlock': kwargs.get('use_mlock', config.use_mlock),
-            'temperature': kwargs.get('temperature', config.temperature),
-            'max_tokens': kwargs.get('max_tokens', config.max_tokens),
-            'top_p': kwargs.get('top_p', config.top_p),
-            'top_k': kwargs.get('top_k', config.top_k),
-        })
+        adapter_kwargs.update(
+            {
+                "model_path": kwargs.get("model_path", config.model_path),
+                "n_gpu_layers": kwargs.get("n_gpu_layers", config.n_gpu_layers),
+                "n_ctx": kwargs.get("n_ctx", config.n_ctx),
+                "n_threads": kwargs.get("n_threads", config.n_threads),
+                "n_batch": kwargs.get("n_batch", config.n_batch),
+                "use_mmap": kwargs.get("use_mmap", config.use_mmap),
+                "use_mlock": kwargs.get("use_mlock", config.use_mlock),
+                "temperature": kwargs.get("temperature", config.temperature),
+                "max_tokens": kwargs.get("max_tokens", config.max_tokens),
+                "top_p": kwargs.get("top_p", config.top_p),
+                "top_k": kwargs.get("top_k", config.top_k),
+            }
+        )
 
     elif config.provider == "custom":
-        adapter_kwargs.update({
-            'api_key': kwargs.get('api_key', config.api_key),
-            'model': kwargs.get('model', config.model),
-            'base_url': kwargs.get('base_url', config.base_url),
-        })
+        adapter_kwargs.update(
+            {
+                "api_key": kwargs.get("api_key", config.api_key),
+                "model": kwargs.get("model", config.model),
+                "base_url": kwargs.get("base_url", config.base_url),
+            }
+        )
 
     # Add any extra kwargs
     for key, value in kwargs.items():
@@ -408,15 +424,14 @@ def create_adapter(
             adapter_kwargs[key] = value
 
     # Create and return adapter
-    logger.info(f"Creating {config.provider} adapter with model: {adapter_kwargs.get('model', adapter_kwargs.get('model_path', 'default'))}")
+    logger.info(
+        f"Creating {config.provider} adapter with model: {adapter_kwargs.get('model', adapter_kwargs.get('model_path', 'default'))}"
+    )
 
     return adapter_class(**adapter_kwargs)
 
 
-async def get_adapter(
-    provider: Optional[str] = None,
-    **kwargs
-) -> BaseLLMAdapter:
+async def get_adapter(provider: str | None = None, **kwargs) -> BaseLLMAdapter:
     """Async factory for creating LLM adapters.
 
     This is an async wrapper around create_adapter() for use in async contexts.
@@ -437,10 +452,7 @@ async def get_adapter(
     return create_adapter(provider=provider, **kwargs)
 
 
-def get_adapter_sync(
-    provider: Optional[str] = None,
-    **kwargs
-) -> BaseLLMAdapter:
+def get_adapter_sync(provider: str | None = None, **kwargs) -> BaseLLMAdapter:
     """Sync factory alias for create_adapter().
 
     Convenience alias for create_adapter() that makes the sync nature explicit.
@@ -464,7 +476,7 @@ def list_providers() -> list[str]:
     return [p.value for p in LLMProvider]
 
 
-def get_provider_requirements(provider: str) -> Dict[str, Any]:
+def get_provider_requirements(provider: str) -> dict[str, Any]:
     """Get requirements for a specific provider.
 
     Args:
@@ -478,43 +490,40 @@ def get_provider_requirements(provider: str) -> Dict[str, Any]:
             "required": ["api_key"],
             "optional": ["model", "base_url", "organization"],
             "package": "openai",
-            "env_vars": ["OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"]
+            "env_vars": ["OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"],
         },
         "anthropic": {
             "required": ["api_key"],
             "optional": ["model", "base_url"],
             "package": "anthropic",
-            "env_vars": ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"]
+            "env_vars": ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
         },
         "google": {
             "required": ["api_key"],
             "optional": ["model", "safety_settings"],
             "package": "google-generativeai",
-            "env_vars": ["GOOGLE_API_KEY", "GOOGLE_MODEL"]
+            "env_vars": ["GOOGLE_API_KEY", "GOOGLE_MODEL"],
         },
         "ollama": {
             "required": [],
             "optional": ["model", "base_url"],
             "package": "httpx",
-            "env_vars": ["OLLAMA_BASE_URL", "OLLAMA_MODEL"]
+            "env_vars": ["OLLAMA_BASE_URL", "OLLAMA_MODEL"],
         },
         "llamacpp": {
             "required": ["model_path"],
             "optional": ["n_gpu_layers", "n_ctx", "n_threads"],
             "package": "llama-cpp-python",
-            "env_vars": ["GGUF_MODEL_PATH", "LLM_GPU_LAYERS", "LLM_CONTEXT_WINDOW"]
+            "env_vars": ["GGUF_MODEL_PATH", "LLM_GPU_LAYERS", "LLM_CONTEXT_WINDOW"],
         },
         "custom": {
             "required": ["api_key", "base_url"],
             "optional": ["model"],
             "package": "openai",
-            "env_vars": []
-        }
+            "env_vars": [],
+        },
     }
 
-    return requirements.get(provider.lower(), {
-        "required": [],
-        "optional": [],
-        "package": None,
-        "env_vars": []
-    })
+    return requirements.get(
+        provider.lower(), {"required": [], "optional": [], "package": None, "env_vars": []}
+    )

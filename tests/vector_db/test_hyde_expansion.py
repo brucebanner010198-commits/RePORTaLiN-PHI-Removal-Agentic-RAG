@@ -4,20 +4,18 @@ Tests the HyDEExpander class and related functions for generating
 hypothetical documents to improve retrieval accuracy.
 """
 
-import pytest
-import json
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from scripts.vector_db.hyde_expansion import (
-    HyDEExpander,
+    CLINICAL_HYDE_PROMPTS,
     HyDEConfig,
+    HyDEExpander,
     HyDEResult,
     create_hyde_expander,
     expand_clinical_query,
     expand_tb_query,
-    CLINICAL_HYDE_PROMPTS,
 )
 
 
@@ -43,7 +41,7 @@ class TestHyDEConfig:
             domain="tuberculosis",
             num_hypotheses=3,
             temperature=0.5,
-            cache_enabled=False
+            cache_enabled=False,
         )
         assert config.llm_callable is mock_llm
         assert config.domain == "tuberculosis"
@@ -62,7 +60,7 @@ class TestHyDEResult:
             hypothetical_documents=["Tuberculosis symptoms include..."],
             combined_query="TB symptoms\n\nTuberculosis symptoms include...",
             domain="tuberculosis",
-            from_cache=False
+            from_cache=False,
         )
         assert result.original_query == "TB symptoms"
         assert len(result.hypothetical_documents) == 1
@@ -76,7 +74,7 @@ class TestHyDEResult:
             hypothetical_documents=["hypo doc"],
             combined_query="combined",
             domain="default",
-            from_cache=True
+            from_cache=True,
         )
         d = result.to_dict()
         assert d["original_query"] == "test query"
@@ -173,6 +171,7 @@ class TestHyDEExpanderWithLLM:
     def test_expand_with_multiple_hypotheses(self):
         """Test generating multiple hypotheses."""
         call_count = [0]
+
         def mock_llm(prompt):
             call_count[0] += 1
             return f"Hypothesis {call_count[0]}"
@@ -192,6 +191,7 @@ class TestHyDEExpanderCaching:
     def test_memory_cache_hit(self):
         """Test that same query returns cached result."""
         call_count = [0]
+
         def mock_llm(prompt):
             call_count[0] += 1
             return "Generated hypothesis"
@@ -216,15 +216,11 @@ class TestHyDEExpanderCaching:
             def mock_llm(prompt):
                 return "Cached hypothesis"
 
-            config = HyDEConfig(
-                llm_callable=mock_llm,
-                cache_enabled=True,
-                cache_dir=cache_dir
-            )
+            config = HyDEConfig(llm_callable=mock_llm, cache_enabled=True, cache_dir=cache_dir)
 
             # First expander - generates and caches
             expander1 = HyDEExpander(config=config)
-            result1 = expander1.expand("TB diagnosis")
+            expander1.expand("TB diagnosis")
 
             # Verify cache file exists
             cache_files = list(cache_dir.glob("*.json"))
@@ -234,7 +230,7 @@ class TestHyDEExpanderCaching:
             config2 = HyDEConfig(
                 llm_callable=mock_llm,  # Won't be called
                 cache_enabled=True,
-                cache_dir=cache_dir
+                cache_dir=cache_dir,
             )
             expander2 = HyDEExpander(config=config2)
             result2 = expander2.expand("TB diagnosis")
@@ -305,11 +301,7 @@ class TestHyDEExpanderStats:
     def test_get_stats(self):
         """Test get_stats returns expected info."""
         mock_llm = MagicMock()
-        config = HyDEConfig(
-            llm_callable=mock_llm,
-            domain="tuberculosis",
-            num_hypotheses=2
-        )
+        config = HyDEConfig(llm_callable=mock_llm, domain="tuberculosis", num_hypotheses=2)
         expander = HyDEExpander(config=config)
 
         stats = expander.get_stats()
@@ -332,7 +324,7 @@ class TestClinicalHyDEPrompts:
             "patient_data",
             "diagnostic",
             "treatment",
-            "epidemiology"
+            "epidemiology",
         ]
 
         for domain in expected_domains:
@@ -341,7 +333,7 @@ class TestClinicalHyDEPrompts:
 
     def test_prompts_format_correctly(self):
         """Test that prompts can be formatted with query."""
-        for domain, prompt in CLINICAL_HYDE_PROMPTS.items():
+        for _domain, prompt in CLINICAL_HYDE_PROMPTS.items():
             formatted = prompt.format(query="test query")
             assert "test query" in formatted
 
@@ -362,10 +354,7 @@ class TestCreateHyDEExpander:
         """Test factory with custom settings."""
         mock_llm = MagicMock()
         expander = create_hyde_expander(
-            llm_callable=mock_llm,
-            domain="diagnostic",
-            num_hypotheses=2,
-            cache_enabled=False
+            llm_callable=mock_llm, domain="diagnostic", num_hypotheses=2, cache_enabled=False
         )
 
         assert expander.config.llm_callable is mock_llm
@@ -424,10 +413,7 @@ class TestCustomPromptTemplate:
             call_received.append(prompt)
             return "Custom response"
 
-        config = HyDEConfig(
-            llm_callable=mock_llm,
-            prompt_template=custom_prompt
-        )
+        config = HyDEConfig(llm_callable=mock_llm, prompt_template=custom_prompt)
         expander = HyDEExpander(config=config)
 
         expander.expand("my query")

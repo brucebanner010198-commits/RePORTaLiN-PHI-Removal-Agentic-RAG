@@ -1,8 +1,8 @@
 """Unit tests for Cross-Encoder reranker."""
 
-import pytest
-from typing import List
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Skip all tests if dependencies not available
 pytest.importorskip("sentence_transformers")
@@ -28,11 +28,7 @@ class TestRerankerConfig:
 
     def test_custom_config(self):
         """Test custom configuration."""
-        config = RerankerConfig(
-            model_name="custom-model",
-            max_length=256,
-            batch_size=16
-        )
+        config = RerankerConfig(model_name="custom-model", max_length=256, batch_size=16)
         assert config.model_name == "custom-model"
         assert config.max_length == 256
         assert config.batch_size == 16
@@ -44,11 +40,7 @@ class TestRerankResult:
     def test_creation(self):
         """Test result creation."""
         result = RerankResult(
-            id="doc1",
-            content="Test content",
-            score=0.95,
-            original_rank=3,
-            new_rank=1
+            id="doc1", content="Test content", score=0.95, original_rank=3, new_rank=1
         )
         assert result.id == "doc1"
         assert result.score == 0.95
@@ -57,13 +49,7 @@ class TestRerankResult:
 
     def test_to_dict(self):
         """Test to_dict method."""
-        result = RerankResult(
-            id="doc1",
-            content="Test",
-            score=0.9,
-            original_rank=2,
-            new_rank=1
-        )
+        result = RerankResult(id="doc1", content="Test", score=0.9, original_rank=2, new_rank=1)
         d = result.to_dict()
         assert d["id"] == "doc1"
         assert d["score"] == 0.9
@@ -74,19 +60,19 @@ class TestRerankResult:
 class TestCrossEncoderRerankerInit:
     """Tests for CrossEncoderReranker initialization."""
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_init_with_defaults(self, mock_ce):
         """Test initialization with default config."""
         reranker = CrossEncoderReranker()
         assert reranker.config.model_name == "BAAI/bge-reranker-v2-m3"
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_init_with_custom_model(self, mock_ce):
         """Test initialization with custom model."""
         reranker = CrossEncoderReranker(model_name="custom-model")
         assert reranker.config.model_name == "custom-model"
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_init_with_preset(self, mock_ce):
         """Test initialization with preset name."""
         reranker = CrossEncoderReranker(model_name="fast")
@@ -101,7 +87,7 @@ class TestCrossEncoderRerankerInit:
         reranker = CrossEncoderReranker(model_name="medical")
         assert "bge-reranker-v2-m3" in reranker.config.model_name
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_init_with_config(self, mock_ce):
         """Test initialization with RerankerConfig."""
         config = RerankerConfig(model_name="test-model", batch_size=64)
@@ -116,7 +102,7 @@ class TestCrossEncoderRerankerOperations:
     @pytest.fixture
     def mock_reranker(self):
         """Create reranker with mocked model."""
-        with patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder') as mock_ce:
+        with patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder") as mock_ce:
             mock_model = MagicMock()
             mock_model.predict.return_value = [0.95, 0.75, 0.45]
             mock_ce.return_value = mock_model
@@ -156,9 +142,7 @@ class TestCrossEncoderRerankerOperations:
         ids = ["id1", "id2", "id3"]
 
         results = mock_reranker.rerank_with_details(
-            query="test query",
-            documents=documents,
-            ids=ids
+            query="test query", documents=documents, ids=ids
         )
 
         assert len(results) == 3
@@ -172,9 +156,7 @@ class TestCrossEncoderRerankerOperations:
         documents = ["doc1", "doc2", "doc3"]
 
         results = mock_reranker.rerank_with_details(
-            query="test query",
-            documents=documents,
-            top_k=2
+            query="test query", documents=documents, top_k=2
         )
 
         assert len(results) == 2
@@ -186,9 +168,7 @@ class TestCrossEncoderRerankerOperations:
         documents = ["doc1", "doc2", "doc3"]
 
         results = mock_reranker.rerank_with_details(
-            query="test query",
-            documents=documents,
-            score_threshold=0.5
+            query="test query", documents=documents, score_threshold=0.5
         )
 
         # Only scores >= 0.5 should be included
@@ -218,7 +198,7 @@ class TestBatchRerank:
     @pytest.fixture
     def mock_reranker(self):
         """Create reranker with mocked model."""
-        with patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder') as mock_ce:
+        with patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder") as mock_ce:
             mock_model = MagicMock()
             # Return scores for 5 total pairs (2+3)
             mock_model.predict.return_value = [0.9, 0.8, 0.7, 0.6, 0.5]
@@ -231,10 +211,7 @@ class TestBatchRerank:
     def test_batch_rerank(self, mock_reranker):
         """Test batch reranking multiple queries."""
         queries = ["query1", "query2"]
-        documents = [
-            ["doc1", "doc2"],
-            ["doc3", "doc4", "doc5"]
-        ]
+        documents = [["doc1", "doc2"], ["doc3", "doc4", "doc5"]]
 
         results = mock_reranker.batch_rerank(queries, documents)
 
@@ -254,7 +231,7 @@ class TestBatchRerank:
 class TestRerankerStats:
     """Tests for get_stats method."""
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_get_stats(self, mock_ce):
         """Test get_stats method."""
         reranker = CrossEncoderReranker()
@@ -269,7 +246,7 @@ class TestRerankerStats:
 class TestCreateReranker:
     """Tests for create_reranker factory function."""
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_create_with_quality_levels(self, mock_ce):
         """Test factory with different quality levels."""
         fast = create_reranker(quality="fast")
@@ -284,13 +261,13 @@ class TestCreateReranker:
         medical = create_reranker(quality="medical")
         assert "bge-reranker-v2-m3" in medical.config.model_name
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_create_with_device(self, mock_ce):
         """Test factory with device parameter."""
         reranker = create_reranker(quality="balanced", device="cuda")
         assert reranker.config.device == "cuda"
 
-    @patch('scripts.vector_db.cross_encoder_reranker.CrossEncoder')
+    @patch("scripts.vector_db.cross_encoder_reranker.CrossEncoder")
     def test_create_bge_uses_long_max_length(self, mock_ce):
         """Test that BGE models use longer max_length."""
         balanced = create_reranker(quality="balanced")

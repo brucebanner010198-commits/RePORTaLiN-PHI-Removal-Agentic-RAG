@@ -6,11 +6,12 @@ Phase 3.4 (main.instructions.md §3.4):
 
 Uses both hard-coded regex patterns (authoritative) and Presidio (supporting).
 """
+
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 __all__ = ["PHIGateResult", "phi_gate_check"]
 
@@ -26,12 +27,11 @@ _PHI_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("IP", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
     ("AADHAAR", re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b")),
     ("DATE_MDY", re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")),
-    ("PERSON_NAME_PREFIX", re.compile(
-        r"\b(?:Mr|Mrs|Ms|Dr|Prof)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b"
-    )),
-    ("PERSON_NAME", re.compile(
-        r"\b[A-Z][a-z]{1,15}\s+[A-Z][a-z]{1,15}\b"
-    )),
+    (
+        "PERSON_NAME_PREFIX",
+        re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b"),
+    ),
+    ("PERSON_NAME", re.compile(r"\b[A-Z][a-z]{1,15}\s+[A-Z][a-z]{1,15}\b")),
 ]
 
 # ---------------------------------------------------------------------------
@@ -42,6 +42,7 @@ _presidio_analyzer = None
 
 try:
     from presidio_analyzer import AnalyzerEngine
+
     _presidio_analyzer = AnalyzerEngine()
     _PRESIDIO_READY = True
 except Exception:  # noqa: BLE001

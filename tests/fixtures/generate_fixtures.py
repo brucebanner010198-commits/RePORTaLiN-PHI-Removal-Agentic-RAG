@@ -7,7 +7,7 @@ All data is synthetic — NO real PHI. Run once to regenerate fixtures.
 Usage:
     uv run python tests/fixtures/generate_fixtures.py
 """
-import json
+
 from pathlib import Path
 
 import pandas as pd
@@ -19,15 +19,17 @@ GOLDEN_DIR = Path(__file__).parent / "golden"
 
 def create_dataset_excel() -> None:
     """Create test_enrollment.xlsx with 3 rows, including a duplicate column."""
-    df = pd.DataFrame({
-        "SUBJID": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
-        "AGE": [45, 62, 38],
-        "SEX": ["M", "F", "M"],
-        "ENROLLDT": pd.to_datetime(["2024-01-15", "2024-02-20", "2024-03-10"]),
-        "SITE": ["Site_A", "Site_B", "Site_A"],
-        # Duplicate column — identical to SUBJID, should be removed in cleaned output
-        "SUBJID2": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
-    })
+    df = pd.DataFrame(
+        {
+            "SUBJID": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
+            "AGE": [45, 62, 38],
+            "SEX": ["M", "F", "M"],
+            "ENROLLDT": pd.to_datetime(["2024-01-15", "2024-02-20", "2024-03-10"]),
+            "SITE": ["Site_A", "Site_B", "Site_A"],
+            # Duplicate column — identical to SUBJID, should be removed in cleaned output
+            "SUBJID2": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
+        }
+    )
     out = FIXTURE_DIR / "datasets" / "test_enrollment.xlsx"
     df.to_excel(out, index=False, engine="openpyxl")
     print(f"✓ Created {out}")
@@ -35,18 +37,20 @@ def create_dataset_excel() -> None:
 
 def create_dictionary_excel() -> None:
     """Create RePORT_DEB_to_Tables_mapping.xlsx with one sheet, one table."""
-    df = pd.DataFrame({
-        "Variable": ["SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"],
-        "Label": [
-            "Subject Identifier",
-            "Age at Enrollment",
-            "Sex",
-            "Enrollment Date",
-            "Study Site",
-        ],
-        "Type": ["char", "num", "char", "date", "char"],
-        "Table": ["Enrollment"] * 5,
-    })
+    df = pd.DataFrame(
+        {
+            "Variable": ["SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"],
+            "Label": [
+                "Subject Identifier",
+                "Age at Enrollment",
+                "Sex",
+                "Enrollment Date",
+                "Study Site",
+            ],
+            "Type": ["char", "num", "char", "date", "char"],
+            "Table": ["Enrollment"] * 5,
+        }
+    )
     out = FIXTURE_DIR / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx"
     df.to_excel(out, sheet_name="Enrollment", index=False, engine="openpyxl")
     print(f"✓ Created {out}")

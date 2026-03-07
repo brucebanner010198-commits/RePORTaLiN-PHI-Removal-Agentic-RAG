@@ -4,9 +4,10 @@ Setup Wizard
 Step-by-step configuration for LLM provider and data sources.
 """
 
-import streamlit as st
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -70,8 +71,8 @@ def render_llm_config_step():
             "anthropic": "Anthropic (Claude 3.5)",
             "google": "Google (Gemini 1.5)",
             "ollama": "Ollama (Local Server)",
-            "llamacpp": "LlamaCpp (Local GGUF)"
-        }.get(x, x)
+            "llamacpp": "LlamaCpp (Local GGUF)",
+        }.get(x, x),
     )
 
     st.session_state.llm_provider = provider
@@ -81,27 +82,27 @@ def render_llm_config_step():
         api_key = st.text_input(
             f"{provider.title()} API Key",
             type="password",
-            placeholder=f"Enter your {provider.title()} API key"
+            placeholder=f"Enter your {provider.title()} API key",
         )
         st.session_state[f"{provider}_api_key"] = api_key
 
         if provider == "openai":
             model = st.selectbox(
-                "Model",
-                options=["gpt-4-turbo", "gpt-4", "gpt-3.5-turbo"],
-                index=0
+                "Model", options=["gpt-4-turbo", "gpt-4", "gpt-3.5-turbo"], index=0
             )
         elif provider == "anthropic":
             model = st.selectbox(
                 "Model",
-                options=["claude-3-5-sonnet-20241022", "claude-3-opus-20240229", "claude-3-sonnet-20240229"],
-                index=0
+                options=[
+                    "claude-3-5-sonnet-20241022",
+                    "claude-3-opus-20240229",
+                    "claude-3-sonnet-20240229",
+                ],
+                index=0,
             )
         elif provider == "google":
             model = st.selectbox(
-                "Model",
-                options=["gemini-1.5-pro", "gemini-1.5-flash", "gemini-pro"],
-                index=0
+                "Model", options=["gemini-1.5-pro", "gemini-1.5-flash", "gemini-pro"], index=0
             )
 
         st.session_state.llm_model = model
@@ -110,13 +111,9 @@ def render_llm_config_step():
         base_url = st.text_input(
             "Ollama Server URL",
             value="http://localhost:11434",
-            placeholder="http://localhost:11434"
+            placeholder="http://localhost:11434",
         )
-        model = st.text_input(
-            "Model Name",
-            value="llama3:8b",
-            placeholder="llama3:8b"
-        )
+        model = st.text_input("Model Name", value="llama3:8b", placeholder="llama3:8b")
         st.session_state.ollama_base_url = base_url
         st.session_state.llm_model = model
 
@@ -127,24 +124,17 @@ def render_llm_config_step():
         model_path = st.text_input(
             "GGUF Model Path",
             value=str(default_model) if default_model.exists() else "",
-            placeholder="/path/to/model.gguf"
+            placeholder="/path/to/model.gguf",
         )
 
         col1, col2 = st.columns(2)
         with col1:
             context_window = st.number_input(
-                "Context Window",
-                min_value=512,
-                max_value=32768,
-                value=4096,
-                step=512
+                "Context Window", min_value=512, max_value=32768, value=4096, step=512
             )
         with col2:
             gpu_layers = st.number_input(
-                "GPU Layers (-1 for all)",
-                min_value=-1,
-                max_value=100,
-                value=-1
+                "GPU Layers (-1 for all)", min_value=-1, max_value=100, value=-1
             )
 
         st.session_state.gguf_model_path = model_path
@@ -193,7 +183,7 @@ def render_data_config_step():
     global_index_path = st.text_input(
         "Global Index Path",
         value=str(default_global) if default_global.exists() else "",
-        placeholder="/path/to/global_index"
+        placeholder="/path/to/global_index",
     )
     st.session_state.global_index_path = global_index_path
 
@@ -226,7 +216,7 @@ def render_data_config_step():
     user_data_path = st.text_input(
         "User Data Path",
         value=str(default_data) if default_data.exists() else "",
-        placeholder="/path/to/user/data"
+        placeholder="/path/to/user/data",
     )
     st.session_state.user_data_path = user_data_path
 
@@ -251,9 +241,7 @@ def render_data_config_step():
 
     default_output = PROJECT_ROOT / "output"
     output_path = st.text_input(
-        "Output Path",
-        value=str(default_output),
-        placeholder="/path/to/output"
+        "Output Path", value=str(default_output), placeholder="/path/to/output"
     )
     st.session_state.output_path = output_path
 
@@ -351,6 +339,7 @@ def test_llm_connection():
 
         elif provider == "ollama":
             import httpx
+
             base_url = st.session_state.get("ollama_base_url", "http://localhost:11434")
 
             try:

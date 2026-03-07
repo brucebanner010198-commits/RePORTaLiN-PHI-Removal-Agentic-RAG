@@ -4,12 +4,13 @@ Tests for Session State Component
 Tests for app/components/session_state.py
 """
 
-import pytest
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-import tempfile
 import shutil
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -23,7 +24,7 @@ class SessionStateMock(dict):
         try:
             return self[key]
         except KeyError:
-            raise AttributeError(f"'SessionStateMock' object has no attribute '{key}'")
+            raise AttributeError(f"'SessionStateMock' object has no attribute '{key}'") from None
 
     def __setattr__(self, key, value):
         self[key] = value
@@ -32,7 +33,7 @@ class SessionStateMock(dict):
         try:
             del self[key]
         except KeyError:
-            raise AttributeError(key)
+            raise AttributeError(key) from None
 
 
 class TestSessionManager:
@@ -92,9 +93,7 @@ class TestSessionManager:
         manager = SessionManager()
 
         artifact = manager.add_artifact(
-            artifact_type="plot",
-            name="Test Plot",
-            metadata={"width": 800, "height": 600}
+            artifact_type="plot", name="Test Plot", metadata={"width": 800, "height": 600}
         )
 
         assert artifact["type"] == "plot"
@@ -116,11 +115,7 @@ class TestSessionManager:
             temp_path = manager.get_temp_path("test.png")
             temp_path.write_bytes(b"fake image data")
 
-            artifact = manager.add_artifact(
-                artifact_type="plot",
-                name="Test Image",
-                path=temp_path
-            )
+            artifact = manager.add_artifact(artifact_type="plot", name="Test Image", path=temp_path)
 
             assert artifact["path"] == str(temp_path)
         finally:
@@ -265,7 +260,7 @@ class TestSessionHelpers:
 
     def test_add_message(self):
         """Test adding a message."""
-        with patch('app.components.session_state.st') as mock_st:
+        with patch("app.components.session_state.st") as mock_st:
             mock_st.session_state = SessionStateMock({"messages": []})
 
             from app.components.session_state import add_message
@@ -280,7 +275,7 @@ class TestSessionHelpers:
 
     def test_add_message_with_kwargs(self):
         """Test adding message with extra fields."""
-        with patch('app.components.session_state.st') as mock_st:
+        with patch("app.components.session_state.st") as mock_st:
             mock_st.session_state = SessionStateMock({"messages": []})
 
             from app.components.session_state import add_message
@@ -289,7 +284,7 @@ class TestSessionHelpers:
                 "assistant",
                 "Here's the answer",
                 citations=[{"source": "doc1.pdf"}],
-                confidence=0.85
+                confidence=0.85,
             )
 
             assert message["citations"] == [{"source": "doc1.pdf"}]
@@ -297,10 +292,10 @@ class TestSessionHelpers:
 
     def test_get_messages(self):
         """Test getting all messages."""
-        with patch('app.components.session_state.st') as mock_st:
+        with patch("app.components.session_state.st") as mock_st:
             test_messages = [
                 {"role": "user", "content": "Hi"},
-                {"role": "assistant", "content": "Hello!"}
+                {"role": "assistant", "content": "Hello!"},
             ]
             mock_st.session_state = SessionStateMock({"messages": test_messages})
 
@@ -313,8 +308,10 @@ class TestSessionHelpers:
 
     def test_clear_messages(self):
         """Test clearing messages."""
-        with patch('app.components.session_state.st') as mock_st:
-            mock_st.session_state = SessionStateMock({"messages": [{"role": "user", "content": "Hi"}]})
+        with patch("app.components.session_state.st") as mock_st:
+            mock_st.session_state = SessionStateMock(
+                {"messages": [{"role": "user", "content": "Hi"}]}
+            )
 
             from app.components.session_state import clear_messages
 

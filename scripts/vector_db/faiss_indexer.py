@@ -6,17 +6,18 @@ Phase 5 (Indexing pipeline, §5.2):
   * Write sidecar metadata (chunk_id → provenance) to ``clean_meta.json``.
   * Hard-fail if any input path touches data/raw/ or data/keyvault/.
 """
+
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 
-from scripts.security.zone_guard import assert_not_raw, assert_not_keyvault
+from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw
 from scripts.vector_db.clean_chunker import Chunk
 
 __all__ = ["IndexResult", "build_faiss_index"]
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Result container
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class IndexResult:
@@ -41,6 +43,7 @@ class IndexResult:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def build_faiss_index(
     chunks: Sequence[Chunk],
@@ -85,8 +88,7 @@ def build_faiss_index(
         import faiss
     except ImportError as exc:
         raise ImportError(
-            "faiss-cpu (or faiss-gpu) is required for indexing. "
-            "Install via: pip install faiss-cpu"
+            "faiss-cpu (or faiss-gpu) is required for indexing. Install via: pip install faiss-cpu"
         ) from exc
 
     from sentence_transformers import SentenceTransformer

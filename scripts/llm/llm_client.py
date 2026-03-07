@@ -248,7 +248,7 @@ def get_llm_callable(
     builder = _BUILDERS.get(provider)
     if builder is None:
         raise ValueError(
-            f"Unknown LLM provider: {provider!r}. " f"Supported: {', '.join(sorted(_BUILDERS))}"
+            f"Unknown LLM provider: {provider!r}. Supported: {', '.join(sorted(_BUILDERS))}"
         )
 
     return builder(cfg)

@@ -272,11 +272,24 @@ ignore = [
     "B008",   # function call in default argument
     "B905",   # zip without explicit strict
     "ARG001", # unused function argument
+    "ARG002", # unused method argument (interface/ABC compliance)
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]  # Allow unused imports in __init__.py
-"tests/*" = ["ARG"]       # Allow unused arguments in tests
+"tests/*" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, blind except in fixtures
+# Intentional late imports after sys.path / version-guard blocks
+"migrate.py" = ["E402"]
+"scripts/llm/benchmarks.py" = ["E402"]
+"scripts/utils/doc_maintenance_toolkit.py" = ["E402"]
+"scripts/utils/migrate_data_structure.py" = ["E402"]
+# Availability-check imports (imported to test presence, not used)
+"scripts/utils/verify_deps.py" = ["F401"]
+"scripts/vector_db/adaptive_embeddings.py" = ["F401"]
+"scripts/vector_db/vector_store.py" = ["F401"]
+"scripts/agents/analyst_agent.py" = ["F401"]
+"scripts/deidentify.py" = ["F401", "F402"]  # availability check + loop var shadows import
+"scripts/utils/country_regulations.py" = ["F402"]  # loop var shadows import (field)
 
 [tool.ruff.lint.isort]
 known-first-party = ["scripts", "config"]

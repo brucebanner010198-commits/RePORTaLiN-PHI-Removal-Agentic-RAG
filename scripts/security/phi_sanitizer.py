@@ -7,13 +7,13 @@ Phase 3.1 / 3.3 (main.instructions.md §3.1, §3.3):
   * Write sanitized JSONL to data/clean/jsonl/ and audit report to data/clean/audit/.
   * Forward PDF + dictionary JSONL unchanged.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
-import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ _presidio_analyzer = None
 if _PRESIDIO_READY:
     try:
         from presidio_analyzer import AnalyzerEngine
+
         _presidio_analyzer = AnalyzerEngine()
     except Exception:  # noqa: BLE001
         pass
@@ -60,7 +61,12 @@ def _redact_text(
     for label, pat in _PHI_PATTERNS:
         m = pat.search(text)
         if m:
-            findings.append({"category": label, "original_hash": hashlib.sha256(m.group().encode()).hexdigest()[:12]})
+            findings.append(
+                {
+                    "category": label,
+                    "original_hash": hashlib.sha256(m.group().encode()).hexdigest()[:12],
+                }
+            )
             text = text[: m.start()] + _pseudo(m.group(), label, salt) + text[m.end() :]
             return _redact_text(text, salt, presidio=presidio, _acc=findings)
 
@@ -71,7 +77,12 @@ def _redact_text(
             if r.score < 0.6:
                 continue
             matched = text[r.start : r.end]
-            findings.append({"category": r.entity_type, "original_hash": hashlib.sha256(matched.encode()).hexdigest()[:12]})
+            findings.append(
+                {
+                    "category": r.entity_type,
+                    "original_hash": hashlib.sha256(matched.encode()).hexdigest()[:12],
+                }
+            )
             text = text[: r.start] + _pseudo(matched, r.entity_type, salt) + text[r.end :]
 
     return text, findings
@@ -149,7 +160,9 @@ def sanitize_raw_jsonl(
                 if not line:
                     continue
                 record: dict[str, Any] = json.loads(line)
-                source_type = record.get("source_type") or record.get("metadata", {}).get("source_type", "")
+                source_type = record.get("source_type") or record.get("metadata", {}).get(
+                    "source_type", ""
+                )
 
                 # Only sanitize dataset records
                 if source_type == "dataset" or _is_dataset_record(record, src):
@@ -168,11 +181,14 @@ def sanitize_raw_jsonl(
 
     # Store mapping hashes in keyvault (encrypted)
     if mapping_log:
-        vault.save("phi_mapping", {"salt_hash": hashlib.sha256(run_salt.encode()).hexdigest(), "mappings": mapping_log})
+        vault.save(
+            "phi_mapping",
+            {"salt_hash": hashlib.sha256(run_salt.encode()).hexdigest(), "mappings": mapping_log},
+        )
 
     # Build audit report
     audit: dict[str, Any] = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "files_processed": files_processed,
         "records_sanitized": records_processed,
         "total_redactions": total_redactions,

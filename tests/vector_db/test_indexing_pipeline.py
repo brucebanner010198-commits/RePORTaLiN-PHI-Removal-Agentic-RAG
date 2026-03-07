@@ -12,6 +12,7 @@ Coverage:
   9. FAISS index load + search round-trip.
  10. End-to-end: JSONL → chunks → index → search.
 """
+
 from __future__ import annotations
 
 import json
@@ -39,6 +40,7 @@ from scripts.vector_db.clean_chunker import (
 _FAISS_AVAILABLE = False
 try:
     import faiss  # noqa: F401
+
     _FAISS_AVAILABLE = True
 except ImportError:
     pass
@@ -46,6 +48,7 @@ except ImportError:
 _ST_AVAILABLE = False
 try:
     from sentence_transformers import SentenceTransformer  # noqa: F401
+
     _ST_AVAILABLE = True
 except ImportError:
     pass
@@ -58,6 +61,7 @@ needs_st = pytest.mark.skipif(not _ST_AVAILABLE, reason="sentence-transformers n
 # Fixtures
 # ===================================================================
 
+
 @pytest.fixture()
 def clean_zone(tmp_path: Path) -> Generator[Path, None, None]:
     """Create a fake clean zone directory tree that zone_guard will accept.
@@ -69,6 +73,7 @@ def clean_zone(tmp_path: Path) -> Generator[Path, None, None]:
     clean.mkdir(parents=True)
     # Monkey-patch zone_guard markers
     import scripts.security.zone_guard as zg
+
     original_clean = zg._CLEAN_MARKER
     zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "data" / "clean"))
     yield clean
@@ -81,6 +86,7 @@ def raw_zone(tmp_path: Path) -> Generator[Path, None, None]:
     raw = tmp_path / "data" / "raw" / "TestStudy"
     raw.mkdir(parents=True)
     import scripts.security.zone_guard as zg
+
     original_raw = zg._RAW_MARKER
     zg._RAW_MARKER = os.path.realpath(str(tmp_path / "data" / "raw"))
     yield raw
@@ -92,6 +98,7 @@ def keyvault_zone(tmp_path: Path) -> Generator[Path, None, None]:
     kv = tmp_path / "data" / "keyvault" / "TestStudy"
     kv.mkdir(parents=True)
     import scripts.security.zone_guard as zg
+
     original_kv = zg._KEYVAULT_MARKER
     zg._KEYVAULT_MARKER = os.path.realpath(str(tmp_path / "data" / "keyvault"))
     yield kv
@@ -117,21 +124,18 @@ def sample_jsonl(clean_zone: Path) -> Path:
         {"source_type": "pdf", "doc_id": "CRF-ENR", "text": "Enrollment form section A."},
     ]
     fpath_a = clean_zone / "enrollment.jsonl"
-    fpath_a.write_text(
-        "\n".join(json.dumps(r) for r in records_a) + "\n", encoding="utf-8"
-    )
+    fpath_a.write_text("\n".join(json.dumps(r) for r in records_a) + "\n", encoding="utf-8")
     subdir = clean_zone / "pdfs"
     subdir.mkdir()
     fpath_b = subdir / "crf.jsonl"
-    fpath_b.write_text(
-        "\n".join(json.dumps(r) for r in records_b) + "\n", encoding="utf-8"
-    )
+    fpath_b.write_text("\n".join(json.dumps(r) for r in records_b) + "\n", encoding="utf-8")
     return clean_zone
 
 
 # ===================================================================
 # 1–2. Chunk ID determinism
 # ===================================================================
+
 
 class TestStableId:
     def test_deterministic(self):
@@ -151,6 +155,7 @@ class TestStableId:
 # ===================================================================
 # 3. Sentence-boundary splitting
 # ===================================================================
+
 
 class TestSplitText:
     def test_short_text_single_chunk(self):
@@ -174,6 +179,7 @@ class TestSplitText:
 # ===================================================================
 # 4. Record-to-text flattening
 # ===================================================================
+
 
 class TestRecordToText:
     def test_flat_record(self):
@@ -208,6 +214,7 @@ class TestRecordToText:
 # 5. Full chunker pipeline — zone guardrails
 # ===================================================================
 
+
 class TestChunkerGuardrails:
     def test_rejects_raw_zone(self, raw_zone: Path):
         with pytest.raises(ZoneViolationError, match="raw"):
@@ -229,6 +236,7 @@ class TestChunkerGuardrails:
 # ===================================================================
 # 6. Full chunker pipeline — provenance and ordering
 # ===================================================================
+
 
 class TestChunkerPipeline:
     def test_produces_chunks(self, sample_jsonl: Path):
@@ -259,11 +267,13 @@ class TestChunkerPipeline:
 # 7–8. Indexer zone guardrails
 # ===================================================================
 
+
 class TestIndexerGuardrails:
     @needs_faiss
     @needs_st
     def test_rejects_raw_zone(self, raw_zone: Path):
         from scripts.vector_db.faiss_indexer import build_faiss_index
+
         dummy = [Chunk("id", "text", "f.jsonl", 0, "dataset", 0)]
         with pytest.raises(ZoneViolationError, match="raw"):
             build_faiss_index(dummy, raw_zone)
@@ -272,6 +282,7 @@ class TestIndexerGuardrails:
     @needs_st
     def test_rejects_keyvault_zone(self, keyvault_zone: Path):
         from scripts.vector_db.faiss_indexer import build_faiss_index
+
         dummy = [Chunk("id", "text", "f.jsonl", 0, "dataset", 0)]
         with pytest.raises(ZoneViolationError, match="[Kk]eyvault"):
             build_faiss_index(dummy, keyvault_zone)
@@ -280,6 +291,7 @@ class TestIndexerGuardrails:
     @needs_st
     def test_empty_chunks_raises(self, index_zone: Path):
         from scripts.vector_db.faiss_indexer import build_faiss_index
+
         with pytest.raises(ValueError, match="zero chunks"):
             build_faiss_index([], index_zone)
 
@@ -288,11 +300,13 @@ class TestIndexerGuardrails:
 # 9. FAISS index build + metadata integrity
 # ===================================================================
 
+
 @needs_faiss
 @needs_st
 class TestFAISSBuild:
     def test_builds_index_and_metadata(self, sample_jsonl: Path, index_zone: Path):
         from scripts.vector_db.faiss_indexer import build_faiss_index
+
         chunks = chunk_clean_jsonl(sample_jsonl)
         result = build_faiss_index(chunks, index_zone)
 
@@ -303,6 +317,7 @@ class TestFAISSBuild:
 
     def test_metadata_aligned_with_index(self, sample_jsonl: Path, index_zone: Path):
         import faiss as _faiss
+
         from scripts.vector_db.faiss_indexer import build_faiss_index
 
         chunks = chunk_clean_jsonl(sample_jsonl)
@@ -321,6 +336,7 @@ class TestFAISSBuild:
     def test_deterministic_rebuild(self, sample_jsonl: Path, index_zone: Path):
         """Two builds from the same data produce identical metadata."""
         from scripts.vector_db.faiss_indexer import build_faiss_index
+
         chunks = chunk_clean_jsonl(sample_jsonl)
 
         dir_a = index_zone / "a"
@@ -338,12 +354,14 @@ class TestFAISSBuild:
 # 10. End-to-end: JSONL → chunks → index → search
 # ===================================================================
 
+
 @needs_faiss
 @needs_st
 class TestEndToEnd:
     def test_search_returns_relevant_result(self, sample_jsonl: Path, index_zone: Path):
         import faiss as _faiss
         from sentence_transformers import SentenceTransformer as ST
+
         from scripts.vector_db.faiss_indexer import build_faiss_index
 
         chunks = chunk_clean_jsonl(sample_jsonl)

@@ -45,7 +45,7 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -59,16 +59,13 @@ def setup_logging(verbose: bool = False) -> None:
     """Configure logging for migration script."""
     level = logging.DEBUG if verbose else logging.INFO
     logging.basicConfig(
-        level=level,
-        format='%(asctime)s - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
+        level=level, format="%(asctime)s - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
 
 
 def export_chromadb_collection(
-    collection_name: str,
-    chroma_path: str
-) -> Tuple[List[str], List[str], List[Dict[str, Any]]]:
+    collection_name: str, chroma_path: str
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     """Export documents from ChromaDB collection.
 
     Args:
@@ -82,13 +79,12 @@ def export_chromadb_collection(
         import chromadb
         from chromadb.config import Settings
     except ImportError:
-        raise ImportError("chromadb is required for migration. Run: uv sync")
+        raise ImportError("chromadb is required for migration. Run: uv sync") from None
 
     logger.info(f"Exporting ChromaDB collection: {collection_name}")
 
     client = chromadb.PersistentClient(
-        path=chroma_path,
-        settings=Settings(anonymized_telemetry=False)
+        path=chroma_path, settings=Settings(anonymized_telemetry=False)
     )
 
     try:
@@ -98,9 +94,7 @@ def export_chromadb_collection(
         return [], [], []
 
     # Get all documents
-    results = collection.get(
-        include=["documents", "metadatas"]
-    )
+    results = collection.get(include=["documents", "metadatas"])
 
     ids = results.get("ids", [])
     documents = results.get("documents", [])
@@ -115,9 +109,8 @@ def export_chromadb_collection(
 
 
 def export_qdrant_collection(
-    collection_name: str,
-    qdrant_path: str
-) -> Tuple[List[str], List[str], List[Dict[str, Any]]]:
+    collection_name: str, qdrant_path: str
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
     """Export documents from Qdrant collection.
 
     Args:
@@ -130,7 +123,7 @@ def export_qdrant_collection(
     try:
         from qdrant_client import QdrantClient
     except ImportError:
-        raise ImportError("qdrant-client is required. Run: uv sync")
+        raise ImportError("qdrant-client is required. Run: uv sync") from None
 
     logger.info(f"Exporting Qdrant collection: {collection_name}")
 
@@ -157,7 +150,7 @@ def export_qdrant_collection(
                 limit=batch_size,
                 offset=offset,
                 with_payload=True,
-                with_vectors=False
+                with_vectors=False,
             )
 
             points, next_offset = results
@@ -187,12 +180,12 @@ def export_qdrant_collection(
 
 
 def build_faiss_index(
-    ids: List[str],
-    documents: List[str],
-    metadatas: List[Dict[str, Any]],
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict[str, Any]],
     output_path: str,
-    embedding_model: str = "BAAI/bge-m3"
-) -> Dict[str, Any]:
+    embedding_model: str = "BAAI/bge-m3",
+) -> dict[str, Any]:
     """Build FAISS index from documents.
 
     Args:
@@ -209,10 +202,7 @@ def build_faiss_index(
 
     logger.info(f"Building FAISS index with {len(documents)} documents")
 
-    config = FAISSConfig(
-        embedding_model=embedding_model,
-        normalize_embeddings=True
-    )
+    config = FAISSConfig(embedding_model=embedding_model, normalize_embeddings=True)
 
     backend = FAISSBackend(config=config)
     backend.add_documents(documents, ids, metadatas, show_progress=True)
@@ -222,12 +212,12 @@ def build_faiss_index(
 
 
 def build_bm25_index(
-    ids: List[str],
-    documents: List[str],
-    metadatas: List[Dict[str, Any]],
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict[str, Any]],
     output_path: str,
-    tokenizer: str = "medical"
-) -> Dict[str, Any]:
+    tokenizer: str = "medical",
+) -> dict[str, Any]:
     """Build BM25 index from documents.
 
     Args:
@@ -254,9 +244,7 @@ def build_bm25_index(
 
 
 def verify_migration(
-    source_count: int,
-    faiss_stats: Dict[str, Any],
-    bm25_stats: Dict[str, Any]
+    source_count: int, faiss_stats: dict[str, Any], bm25_stats: dict[str, Any]
 ) -> bool:
     """Verify migration integrity.
 
@@ -283,9 +271,7 @@ def verify_migration(
     return True
 
 
-def get_collections_to_migrate(
-    collection: Optional[str] = None
-) -> List[str]:
+def get_collections_to_migrate(collection: str | None = None) -> list[str]:
     """Get list of collections to migrate.
 
     Args:
@@ -302,14 +288,11 @@ def get_collections_to_migrate(
         config.PDF_COLLECTION,
         config.JSONL_COLLECTION,
         config.JSONL_COLLECTION_CLEANED,
-        config.JSONL_COLLECTION_ORIGINAL
+        config.JSONL_COLLECTION_ORIGINAL,
     ]
 
 
-def generate_report(
-    migrations: List[Dict[str, Any]],
-    output_path: str
-) -> None:
+def generate_report(migrations: list[dict[str, Any]], output_path: str) -> None:
     """Generate migration report.
 
     Args:
@@ -324,23 +307,21 @@ def generate_report(
             "total_collections": len(migrations),
             "successful": sum(1 for m in migrations if m.get("success")),
             "failed": sum(1 for m in migrations if not m.get("success")),
-            "total_documents": sum(m.get("source_count", 0) for m in migrations)
-        }
+            "total_documents": sum(m.get("source_count", 0) for m in migrations),
+        },
     }
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
-    with open(output_path, 'w') as f:
+    with open(output_path, "w") as f:
         json.dump(report, f, indent=2)
 
     logger.info(f"Migration report saved to {output_path}")
 
 
 def migrate_collection(
-    collection_name: str,
-    dry_run: bool = False,
-    skip_verify: bool = False
-) -> Dict[str, Any]:
+    collection_name: str, dry_run: bool = False, skip_verify: bool = False
+) -> dict[str, Any]:
     """Migrate a single collection.
 
     Args:
@@ -357,7 +338,7 @@ def migrate_collection(
         "source_count": 0,
         "faiss_stats": {},
         "bm25_stats": {},
-        "error": None
+        "error": None,
     }
 
     try:
@@ -366,14 +347,12 @@ def migrate_collection(
 
         if os.path.exists(config.CHROMA_DB_PATH):
             ids, documents, metadatas = export_chromadb_collection(
-                collection_name,
-                config.CHROMA_DB_PATH
+                collection_name, config.CHROMA_DB_PATH
             )
 
         if not ids and os.path.exists(config.QDRANT_STORAGE_PATH):
             ids, documents, metadatas = export_qdrant_collection(
-                collection_name,
-                config.QDRANT_STORAGE_PATH
+                collection_name, config.QDRANT_STORAGE_PATH
             )
 
         if not ids:
@@ -394,24 +373,17 @@ def migrate_collection(
 
         # Build indexes
         faiss_stats = build_faiss_index(
-            ids, documents, metadatas,
-            faiss_path,
-            config.FAISS_EMBEDDING_MODEL
+            ids, documents, metadatas, faiss_path, config.FAISS_EMBEDDING_MODEL
         )
         result["faiss_stats"] = faiss_stats
 
-        bm25_stats = build_bm25_index(
-            ids, documents, metadatas,
-            bm25_path,
-            config.BM25_TOKENIZER
-        )
+        bm25_stats = build_bm25_index(ids, documents, metadatas, bm25_path, config.BM25_TOKENIZER)
         result["bm25_stats"] = bm25_stats
 
         # Verify
-        if not skip_verify:
-            if not verify_migration(len(ids), faiss_stats, bm25_stats):
-                result["error"] = "Verification failed"
-                return result
+        if not skip_verify and not verify_migration(len(ids), faiss_stats, bm25_stats):
+            result["error"] = "Verification failed"
+            return result
 
         result["success"] = True
         logger.info(f"Successfully migrated {collection_name}")
@@ -425,28 +397,13 @@ def migrate_collection(
 
 def main():
     """Main migration entry point."""
-    parser = argparse.ArgumentParser(
-        description="Migrate from ChromaDB/Qdrant to FAISS/BM25"
-    )
+    parser = argparse.ArgumentParser(description="Migrate from ChromaDB/Qdrant to FAISS/BM25")
+    parser.add_argument("--collection", "-c", help="Specific collection to migrate (default: all)")
     parser.add_argument(
-        "--collection", "-c",
-        help="Specific collection to migrate (default: all)"
+        "--dry-run", action="store_true", help="Report what would be done without making changes"
     )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Report what would be done without making changes"
-    )
-    parser.add_argument(
-        "--skip-verify",
-        action="store_true",
-        help="Skip verification step"
-    )
-    parser.add_argument(
-        "--verbose", "-v",
-        action="store_true",
-        help="Enable verbose logging"
-    )
+    parser.add_argument("--skip-verify", action="store_true", help="Skip verification step")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose logging")
 
     args = parser.parse_args()
     setup_logging(args.verbose)
@@ -467,9 +424,7 @@ def main():
     migrations = []
     for collection_name in collections:
         result = migrate_collection(
-            collection_name,
-            dry_run=args.dry_run,
-            skip_verify=args.skip_verify
+            collection_name, dry_run=args.dry_run, skip_verify=args.skip_verify
         )
         migrations.append(result)
 
@@ -478,7 +433,7 @@ def main():
         report_path = os.path.join(
             config.OUTPUT_DIR,
             "migration_reports",
-            f"migration_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            f"migration_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
         )
         generate_report(migrations, report_path)
 

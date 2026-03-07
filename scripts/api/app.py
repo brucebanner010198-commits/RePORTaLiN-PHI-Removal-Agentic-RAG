@@ -5,12 +5,12 @@ Phase 7.1 (main.instructions.md §7.1):
   GET  /variables/search — Search registry with presence flags
   GET  /variables/{name} — Variable detail + provenance + warnings
 """
+
 from __future__ import annotations
 
 import logging
 import os
 import re
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -36,9 +36,11 @@ app = FastAPI(
 # Startup: resolve paths from config or environment
 # ---------------------------------------------------------------------------
 
+
 def _get_index_dir() -> str:
     try:
         import config
+
         return config.STUDY_INDEX_DIR
     except (ImportError, AttributeError):
         return os.environ.get("REPORTALIN_INDEX_DIR", "data/index")
@@ -47,6 +49,7 @@ def _get_index_dir() -> str:
 def _get_registry_path() -> str:
     try:
         import config
+
         return config.STUDY_CLEAN_VARIABLES_DIR
     except (ImportError, AttributeError):
         return os.environ.get("REPORTALIN_REGISTRY_PATH", "data/clean/variables")
@@ -60,6 +63,7 @@ def _get_llm_generate() -> Any:
     """
     try:
         from scripts.llm import LLMMessage, get_sync_adapter_blocking
+
         adapter = get_sync_adapter_blocking()
 
         def _generate(sys_prompt: str, usr_prompt: str) -> str:
@@ -83,6 +87,7 @@ def _get_llm_generate() -> Any:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
 
 @app.post("/query", response_model=QueryResponse)
 def query_endpoint(req: QueryRequest) -> QueryResponse:
@@ -108,16 +113,18 @@ def variable_search(q: str = Query(min_length=1, max_length=200)) -> VariableSea
     for rec in registry:
         if pattern.search(rec.get("variable", "")):
             warnings = list(_compute_warnings(rec))
-            hits.append(VariableRecord(
-                variable=rec["variable"],
-                label=rec.get("label", ""),
-                type=rec.get("type", ""),
-                table=rec.get("table", ""),
-                in_dictionary=rec.get("in_dictionary", False),
-                in_dataset=rec.get("in_dataset", False),
-                in_pdf=rec.get("in_pdf", False),
-                warnings=warnings,
-            ))
+            hits.append(
+                VariableRecord(
+                    variable=rec["variable"],
+                    label=rec.get("label", ""),
+                    type=rec.get("type", ""),
+                    table=rec.get("table", ""),
+                    in_dictionary=rec.get("in_dictionary", False),
+                    in_dataset=rec.get("in_dataset", False),
+                    in_pdf=rec.get("in_pdf", False),
+                    warnings=warnings,
+                )
+            )
     return VariableSearchResponse(results=hits, total=len(hits))
 
 

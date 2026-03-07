@@ -45,11 +45,11 @@ See Also:
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['RetrievalNode', 'RetrievalConfig', 'RetrievedDocument']
+__all__ = ["RetrievalNode", "RetrievalConfig", "RetrievedDocument"]
 
 
 @dataclass
@@ -65,6 +65,7 @@ class RetrievalConfig:
         min_score: Minimum relevance score threshold
         dedup_by_content: Deduplicate by content similarity
     """
+
     top_k_per_query: int = 10
     final_top_k: int = 5
     use_reranker: bool = True
@@ -86,14 +87,15 @@ class RetrievedDocument:
         metadata: Document metadata
         query: Query that retrieved this document
     """
+
     id: str
     content: str
     score: float
     source: str = "unknown"
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     query: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "id": self.id,
@@ -101,7 +103,7 @@ class RetrievedDocument:
             "score": self.score,
             "source": self.source,
             "metadata": self.metadata,
-            "query": self.query
+            "query": self.query,
         }
 
 
@@ -130,9 +132,9 @@ class RetrievalNode:
 
     def __init__(
         self,
-        global_retriever: Optional[Any] = None,  # HybridRetriever
-        session_retriever: Optional[Any] = None,  # HybridRetriever
-        config: Optional[RetrievalConfig] = None
+        global_retriever: Any | None = None,  # HybridRetriever
+        session_retriever: Any | None = None,  # HybridRetriever
+        config: RetrievalConfig | None = None,
     ):
         """Initialize retrieval node.
 
@@ -146,10 +148,8 @@ class RetrievalNode:
         self.config = config or RetrievalConfig()
 
     def retrieve(
-        self,
-        queries: List[str],
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[RetrievedDocument]:
+        self, queries: list[str], filters: dict[str, Any] | None = None
+    ) -> list[RetrievedDocument]:
         """Retrieve documents for multiple queries.
 
         Args:
@@ -159,26 +159,20 @@ class RetrievalNode:
         Returns:
             List of RetrievedDocument sorted by relevance
         """
-        all_results: List[RetrievedDocument] = []
+        all_results: list[RetrievedDocument] = []
 
         for query in queries:
             # Retrieve from global index
             if self.config.use_global and self.global_retriever:
                 global_results = self._retrieve_from_index(
-                    self.global_retriever,
-                    query,
-                    source="global",
-                    filters=filters
+                    self.global_retriever, query, source="global", filters=filters
                 )
                 all_results.extend(global_results)
 
             # Retrieve from session index
             if self.config.use_session and self.session_retriever:
                 session_results = self._retrieve_from_index(
-                    self.session_retriever,
-                    query,
-                    source="session",
-                    filters=filters
+                    self.session_retriever, query, source="session", filters=filters
                 )
                 all_results.extend(session_results)
 
@@ -188,7 +182,7 @@ class RetrievalNode:
 
         # Sort by score and limit
         all_results.sort(key=lambda x: x.score, reverse=True)
-        all_results = all_results[:self.config.final_top_k]
+        all_results = all_results[: self.config.final_top_k]
 
         # Apply minimum score filter
         if self.config.min_score > 0:
@@ -201,8 +195,8 @@ class RetrievalNode:
         retriever: Any,  # HybridRetriever
         query: str,
         source: str,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[RetrievedDocument]:
+        filters: dict[str, Any] | None = None,
+    ) -> list[RetrievedDocument]:
         """Retrieve from a single index.
 
         Args:
@@ -219,7 +213,7 @@ class RetrievalNode:
                 query,
                 top_k=self.config.top_k_per_query,
                 use_reranker=self.config.use_reranker,
-                filters=filters
+                filters=filters,
             )
 
             return [
@@ -229,7 +223,7 @@ class RetrievalNode:
                     score=r.score,
                     source=source,
                     metadata=r.metadata,
-                    query=query
+                    query=query,
                 )
                 for r in results
             ]
@@ -238,10 +232,7 @@ class RetrievalNode:
             logger.error(f"Retrieval failed from {source}: {e}")
             return []
 
-    def _deduplicate_results(
-        self,
-        results: List[RetrievedDocument]
-    ) -> List[RetrievedDocument]:
+    def _deduplicate_results(self, results: list[RetrievedDocument]) -> list[RetrievedDocument]:
         """Deduplicate results by document ID.
 
         Keeps the result with highest score for each ID.
@@ -252,7 +243,7 @@ class RetrievalNode:
         Returns:
             Deduplicated list
         """
-        seen: Dict[str, RetrievedDocument] = {}
+        seen: dict[str, RetrievedDocument] = {}
 
         for result in results:
             existing = seen.get(result.id)
@@ -262,10 +253,8 @@ class RetrievalNode:
         return list(seen.values())
 
     def retrieve_single(
-        self,
-        query: str,
-        filters: Optional[Dict[str, Any]] = None
-    ) -> List[RetrievedDocument]:
+        self, query: str, filters: dict[str, Any] | None = None
+    ) -> list[RetrievedDocument]:
         """Retrieve documents for a single query.
 
         Args:
@@ -278,10 +267,7 @@ class RetrievalNode:
         return self.retrieve([query], filters)
 
     def add_session_documents(
-        self,
-        documents: List[str],
-        ids: List[str],
-        metadata: Optional[List[Dict[str, Any]]] = None
+        self, documents: list[str], ids: list[str], metadata: list[dict[str, Any]] | None = None
     ) -> int:
         """Add documents to session index.
 
@@ -299,14 +285,10 @@ class RetrievalNode:
 
         try:
             # Add to FAISS backend
-            self.session_retriever.faiss_backend.add_documents(
-                documents, ids, metadata
-            )
+            self.session_retriever.faiss_backend.add_documents(documents, ids, metadata)
 
             # Add to BM25 backend
-            self.session_retriever.bm25_backend.add_documents(
-                documents, ids, metadata
-            )
+            self.session_retriever.bm25_backend.add_documents(documents, ids, metadata)
 
             return len(documents)
 
@@ -324,7 +306,7 @@ class RetrievalNode:
             except Exception as e:
                 logger.error(f"Failed to clear session: {e}")
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get retrieval statistics.
 
         Returns:
@@ -334,7 +316,7 @@ class RetrievalNode:
             "config": {
                 "top_k_per_query": self.config.top_k_per_query,
                 "final_top_k": self.config.final_top_k,
-                "use_reranker": self.config.use_reranker
+                "use_reranker": self.config.use_reranker,
             }
         }
 
@@ -346,7 +328,7 @@ class RetrievalNode:
 
         return stats
 
-    def __call__(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """LangGraph node interface.
 
         Args:
@@ -372,15 +354,15 @@ class RetrievalNode:
             "retrieval_stats": {
                 "num_queries": len(queries),
                 "num_results": len(results),
-                "sources": list(set(r.source for r in results))
-            }
+                "sources": list({r.source for r in results}),
+            },
         }
 
 
 def create_retrieval_node(
-    global_index_path: Optional[str] = None,
+    global_index_path: str | None = None,
     embedding_model: str = "BAAI/bge-m3",
-    use_reranker: bool = True
+    use_reranker: bool = True,
 ) -> RetrievalNode:
     """Create a retrieval node with optional global index.
 
@@ -401,21 +383,18 @@ def create_retrieval_node(
                 faiss_index_path=f"{global_index_path}.faiss",
                 bm25_index_path=f"{global_index_path}.bm25",
                 embedding_model=embedding_model,
-                use_reranker=use_reranker
+                use_reranker=use_reranker,
             )
         except Exception as e:
             logger.warning(f"Failed to load global index: {e}")
 
     # Create empty session retriever
     session_retriever = create_hybrid_retriever(
-        embedding_model=embedding_model,
-        use_reranker=use_reranker
+        embedding_model=embedding_model, use_reranker=use_reranker
     )
 
     config = RetrievalConfig(use_reranker=use_reranker)
 
     return RetrievalNode(
-        global_retriever=global_retriever,
-        session_retriever=session_retriever,
-        config=config
+        global_retriever=global_retriever, session_retriever=session_retriever, config=config
     )

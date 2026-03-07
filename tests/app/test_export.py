@@ -4,15 +4,16 @@ Tests for Session Export Component
 Tests for app/components/export.py
 """
 
-import pytest
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-import tempfile
-import shutil
-import zipfile
-import json
 import io
+import json
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -38,17 +39,13 @@ class TestSessionExporter:
         exporter = SessionExporter("test123")
 
         messages = [
-            {
-                "role": "user",
-                "content": "What is TB-LAM?",
-                "timestamp": "2025-12-08T10:00:00"
-            },
+            {"role": "user", "content": "What is TB-LAM?", "timestamp": "2025-12-08T10:00:00"},
             {
                 "role": "assistant",
                 "content": "TB-LAM is a urine test for TB.",
                 "timestamp": "2025-12-08T10:00:05",
-                "citations": [{"source": "protocol.pdf"}]
-            }
+                "citations": [{"source": "protocol.pdf"}],
+            },
         ]
 
         markdown = exporter._format_chat_markdown(messages)
@@ -67,7 +64,7 @@ class TestSessionExporter:
 
         messages = [
             {"role": "user", "content": "Hello", "id": "msg1"},
-            {"role": "assistant", "content": "Hi!", "id": "msg2"}
+            {"role": "assistant", "content": "Hi!", "id": "msg2"},
         ]
 
         result = exporter._format_chat_json(messages)
@@ -83,9 +80,7 @@ class TestSessionExporter:
 
         exporter = SessionExporter("test123")
 
-        messages = [
-            {"role": "user", "content": "Test message"}
-        ]
+        messages = [{"role": "user", "content": "Test message"}]
         artifacts = []
         config = {"llm_provider": "openai"}
 
@@ -132,7 +127,7 @@ class TestSessionExporter:
 
         messages = [
             {"role": "user", "content": "Question?", "id": "q1"},
-            {"role": "assistant", "content": "Answer.", "id": "a1"}
+            {"role": "assistant", "content": "Answer.", "id": "a1"},
         ]
 
         zip_bytes = exporter.export_to_zip(messages, [], {})
@@ -155,7 +150,7 @@ class TestSessionExporter:
             "llm_provider": "anthropic",
             "llm_model": "claude-3-opus",
             "user_data_path": "/data/study",
-            "output_path": "/output"
+            "output_path": "/output",
         }
 
         zip_bytes = exporter.export_to_zip([], [], config)
@@ -179,13 +174,15 @@ class TestSessionExporter:
             artifact_file = temp_dir / "plot.png"
             artifact_file.write_bytes(b"fake png data")
 
-            artifacts = [{
-                "id": "art1",
-                "type": "plot",
-                "name": "Test Plot",
-                "path": str(artifact_file),
-                "created_at": "2025-12-08T10:00:00"
-            }]
+            artifacts = [
+                {
+                    "id": "art1",
+                    "type": "plot",
+                    "name": "Test Plot",
+                    "path": str(artifact_file),
+                    "created_at": "2025-12-08T10:00:00",
+                }
+            ]
 
             zip_bytes = exporter.export_to_zip([], artifacts, {})
 
@@ -216,9 +213,7 @@ class TestSessionExporter:
             (uploads_dir / "notes.txt").write_text("notes")
 
             zip_bytes = exporter.export_to_zip(
-                [], [], {},
-                include_uploads=True,
-                uploads_path=uploads_dir
+                [], [], {}, include_uploads=True, uploads_path=uploads_dir
             )
 
             zip_buffer = io.BytesIO(zip_bytes)
@@ -252,7 +247,7 @@ class TestExportHelpers:
 
     def test_export_current_session_no_session(self):
         """Test export returns None when no session."""
-        with patch('app.components.export.st') as mock_st:
+        with patch("app.components.export.st") as mock_st:
             mock_st.session_state = {}
 
             from app.components.export import export_current_session
@@ -263,7 +258,7 @@ class TestExportHelpers:
 
     def test_export_current_session_success(self):
         """Test successful session export."""
-        with patch('app.components.export.st') as mock_st:
+        with patch("app.components.export.st") as mock_st:
             mock_st.session_state = {
                 "session_id": "test123",
                 "messages": [{"role": "user", "content": "Hi"}],
@@ -272,7 +267,7 @@ class TestExportHelpers:
                 "llm_model": "gpt-4",
                 "user_data_path": None,
                 "output_path": None,
-                "session_manager": None
+                "session_manager": None,
             }
 
             from app.components.export import export_current_session
@@ -305,18 +300,16 @@ def sample_messages():
             "id": "msg1",
             "role": "user",
             "content": "What is the study protocol?",
-            "timestamp": "2025-12-08T10:00:00"
+            "timestamp": "2025-12-08T10:00:00",
         },
         {
             "id": "msg2",
             "role": "assistant",
             "content": "The study protocol describes...",
             "timestamp": "2025-12-08T10:00:05",
-            "citations": [
-                {"source": "protocol_v1.pdf", "page": 5}
-            ],
-            "confidence": 0.92
-        }
+            "citations": [{"source": "protocol_v1.pdf", "page": 5}],
+            "confidence": 0.92,
+        },
     ]
 
 
@@ -333,7 +326,7 @@ def sample_artifacts(temp_dir):
             "type": "plot",
             "name": "Demographics Plot",
             "path": str(plot_file),
-            "created_at": "2025-12-08T10:05:00"
+            "created_at": "2025-12-08T10:05:00",
         }
     ]
 

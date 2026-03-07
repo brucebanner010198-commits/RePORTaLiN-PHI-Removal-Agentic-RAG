@@ -52,20 +52,16 @@ See Also:
 
 import logging
 import os
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any
 
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMProvider,
-    LLMResponse
-)
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['LlamaCppAdapter', 'LlamaCppConfig']
+__all__ = ["LlamaCppAdapter", "LlamaCppConfig"]
 
 
 @dataclass
@@ -83,10 +79,11 @@ class LlamaCppConfig:
         use_mlock: Lock model in RAM
         seed: Random seed (-1 for random)
     """
+
     model_path: str = ""
     n_ctx: int = 4096
     n_gpu_layers: int = 0  # CPU by default, -1 for all GPU
-    n_threads: Optional[int] = None
+    n_threads: int | None = None
     n_batch: int = 512
     verbose: bool = False
     use_mmap: bool = True
@@ -122,14 +119,14 @@ class LlamaCppAdapter(BaseLLMAdapter):
 
     def __init__(
         self,
-        model_path: Optional[str] = None,
-        api_key: Optional[str] = None,  # Not used, for interface compatibility
-        model: Optional[str] = None,
-        base_url: Optional[str] = None,  # Not used
+        model_path: str | None = None,
+        api_key: str | None = None,  # Not used, for interface compatibility
+        model: str | None = None,
+        base_url: str | None = None,  # Not used
         timeout: int = 300,
         max_retries: int = 1,
-        config: Optional[LlamaCppConfig] = None,
-        **kwargs
+        config: LlamaCppConfig | None = None,
+        **kwargs,
     ):
         """Initialize llama-cpp adapter.
 
@@ -149,7 +146,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
         else:
             self.config = LlamaCppConfig(
                 model_path=model_path or model or "",
-                **{k: v for k, v in kwargs.items() if hasattr(LlamaCppConfig, k)}
+                **{k: v for k, v in kwargs.items() if hasattr(LlamaCppConfig, k)},
             )
 
         # Override model path if provided directly
@@ -168,7 +165,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
             model=model or model_path or "",
             base_url=base_url,
             timeout=timeout,
-            max_retries=max_retries
+            max_retries=max_retries,
         )
 
     @property
@@ -183,15 +180,13 @@ class LlamaCppAdapter(BaseLLMAdapter):
             ValueError: If model path not configured or file doesn't exist
         """
         if not self.config.model_path:
-            raise ValueError(
-                "Model path not specified. Set model_path in config or constructor."
-            )
+            raise ValueError("Model path not specified. Set model_path in config or constructor.")
 
         model_path = Path(self.config.model_path)
         if not model_path.exists():
             raise ValueError(f"Model file not found: {model_path}")
 
-        if not model_path.suffix.lower() == '.gguf':
+        if model_path.suffix.lower() != ".gguf":
             logger.warning(f"Model file may not be GGUF format: {model_path}")
 
     def _load_model(self) -> None:
@@ -206,9 +201,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
         try:
             from llama_cpp import Llama
         except ImportError:
-            raise ImportError(
-                "llama-cpp-python is required. Run: uv sync"
-            )
+            raise ImportError("llama-cpp-python is required. Run: uv sync") from None
 
         logger.info(f"Loading GGUF model: {self.config.model_path}")
         logger.info(f"GPU layers: {self.config.n_gpu_layers}, Context: {self.config.n_ctx}")
@@ -222,7 +215,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
             verbose=self.config.verbose,
             use_mmap=self.config.use_mmap,
             use_mlock=self.config.use_mlock,
-            seed=self.config.seed
+            seed=self.config.seed,
         )
 
         self._model_loaded = True
@@ -231,11 +224,11 @@ class LlamaCppAdapter(BaseLLMAdapter):
     async def generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate text from prompt.
 
@@ -267,30 +260,28 @@ class LlamaCppAdapter(BaseLLMAdapter):
                 full_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                top_p=kwargs.get('top_p', self.config.top_p),
-                top_k=kwargs.get('top_k', self.config.top_k),
-                repeat_penalty=kwargs.get('repeat_penalty', self.config.repeat_penalty),
+                top_p=kwargs.get("top_p", self.config.top_p),
+                top_k=kwargs.get("top_k", self.config.top_k),
+                repeat_penalty=kwargs.get("repeat_penalty", self.config.repeat_penalty),
                 stop=stop_sequences,
-                echo=False
+                echo=False,
             )
 
             # Extract response
-            content = output['choices'][0]['text'].strip()
-            usage = output.get('usage', {})
+            content = output["choices"][0]["text"].strip()
+            usage = output.get("usage", {})
 
             return LLMResponse(
                 content=content,
                 model=Path(self.config.model_path).name,
                 provider="llama-cpp",
                 usage={
-                    'prompt_tokens': usage.get('prompt_tokens', 0),
-                    'completion_tokens': usage.get('completion_tokens', 0),
-                    'total_tokens': usage.get('total_tokens', 0)
+                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0),
+                    "total_tokens": usage.get("total_tokens", 0),
                 },
-                finish_reason=output['choices'][0].get('finish_reason', 'stop'),
-                metadata={
-                    'model_path': self.config.model_path
-                }
+                finish_reason=output["choices"][0].get("finish_reason", "stop"),
+                metadata={"model_path": self.config.model_path},
             )
 
         except Exception as e:
@@ -299,11 +290,11 @@ class LlamaCppAdapter(BaseLLMAdapter):
 
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        messages: list[LLMMessage],
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate response from chat messages.
 
@@ -327,23 +318,20 @@ class LlamaCppAdapter(BaseLLMAdapter):
 
         try:
             # Try using chat completion if available
-            if hasattr(self._llm, 'create_chat_completion'):
+            if hasattr(self._llm, "create_chat_completion"):
                 # Format messages for llama-cpp chat
-                chat_messages = [
-                    {"role": msg.role, "content": msg.content}
-                    for msg in messages
-                ]
+                chat_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
 
                 output = self._llm.create_chat_completion(
                     messages=chat_messages,
                     max_tokens=max_tokens,
                     temperature=temperature,
-                    top_p=kwargs.get('top_p', self.config.top_p),
-                    stop=stop_sequences
+                    top_p=kwargs.get("top_p", self.config.top_p),
+                    stop=stop_sequences,
                 )
 
-                content = output['choices'][0]['message']['content'].strip()
-                usage = output.get('usage', {})
+                content = output["choices"][0]["message"]["content"].strip()
+                usage = output.get("usage", {})
 
             else:
                 # Fallback: format as prompt
@@ -353,7 +341,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
                     max_tokens=max_tokens,
                     temperature=temperature,
                     stop_sequences=stop_sequences,
-                    **kwargs
+                    **kwargs,
                 )
 
             return LLMResponse(
@@ -361,18 +349,18 @@ class LlamaCppAdapter(BaseLLMAdapter):
                 model=Path(self.config.model_path).name,
                 provider="llama-cpp",
                 usage={
-                    'prompt_tokens': usage.get('prompt_tokens', 0),
-                    'completion_tokens': usage.get('completion_tokens', 0),
-                    'total_tokens': usage.get('total_tokens', 0)
+                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0),
+                    "total_tokens": usage.get("total_tokens", 0),
                 },
-                finish_reason=output['choices'][0].get('finish_reason', 'stop')
+                finish_reason=output["choices"][0].get("finish_reason", "stop"),
             )
 
         except Exception as e:
             logger.error(f"Chat generation failed: {e}")
             raise
 
-    def _format_chat_as_prompt(self, messages: List[LLMMessage]) -> str:
+    def _format_chat_as_prompt(self, messages: list[LLMMessage]) -> str:
         """Format chat messages as a single prompt.
 
         Uses Llama-style formatting with role markers.
@@ -397,11 +385,11 @@ class LlamaCppAdapter(BaseLLMAdapter):
     async def stream_generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream generate tokens.
 
@@ -432,11 +420,11 @@ class LlamaCppAdapter(BaseLLMAdapter):
                 full_prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
-                top_p=kwargs.get('top_p', self.config.top_p),
+                top_p=kwargs.get("top_p", self.config.top_p),
                 stop=stop_sequences,
-                stream=True
+                stream=True,
             ):
-                token = output['choices'][0]['text']
+                token = output["choices"][0]["text"]
                 yield token
 
         except Exception as e:
@@ -455,7 +443,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
         self._load_model()
 
         try:
-            tokens = self._llm.tokenize(text.encode('utf-8'))
+            tokens = self._llm.tokenize(text.encode("utf-8"))
             return len(tokens)
         except Exception as e:
             logger.warning(f"Token counting failed: {e}")
@@ -472,13 +460,9 @@ class LlamaCppAdapter(BaseLLMAdapter):
             self._load_model()
 
             # Quick test generation
-            output = self._llm(
-                "Hello",
-                max_tokens=5,
-                temperature=0.1
-            )
+            output = self._llm("Hello", max_tokens=5, temperature=0.1)
 
-            return bool(output.get('choices'))
+            return bool(output.get("choices"))
 
         except Exception as e:
             logger.error(f"Validation failed: {e}")
@@ -495,7 +479,7 @@ class LlamaCppAdapter(BaseLLMAdapter):
             self._model_loaded = False
             logger.info("Model unloaded")
 
-    def get_model_info(self) -> Dict[str, Any]:
+    def get_model_info(self) -> dict[str, Any]:
         """Get information about loaded model.
 
         Returns:
@@ -506,15 +490,12 @@ class LlamaCppAdapter(BaseLLMAdapter):
             "loaded": self._model_loaded,
             "n_ctx": self.config.n_ctx,
             "n_gpu_layers": self.config.n_gpu_layers,
-            "provider": "llama-cpp-python"
+            "provider": "llama-cpp-python",
         }
 
 
 def create_llamacpp_adapter(
-    model_path: Optional[str] = None,
-    use_gpu: bool = True,
-    n_ctx: int = 4096,
-    **kwargs
+    model_path: str | None = None, use_gpu: bool = True, n_ctx: int = 4096, **kwargs
 ) -> LlamaCppAdapter:
     """Create a LlamaCppAdapter with common settings.
 
@@ -530,8 +511,9 @@ def create_llamacpp_adapter(
     # Import config for default model path
     try:
         import config as app_config
+
         if model_path is None:
-            model_path = getattr(app_config, 'GGUF_MODEL_PATH', None)
+            model_path = getattr(app_config, "GGUF_MODEL_PATH", None)
     except ImportError:
         pass
 
@@ -540,7 +522,7 @@ def create_llamacpp_adapter(
         common_paths = [
             "models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf",
             "models/llama-3-8b.gguf",
-            "models/mistral-7b.gguf"
+            "models/mistral-7b.gguf",
         ]
         for path in common_paths:
             if os.path.exists(path):
@@ -549,9 +531,4 @@ def create_llamacpp_adapter(
 
     n_gpu_layers = -1 if use_gpu else 0
 
-    return LlamaCppAdapter(
-        model_path=model_path,
-        n_gpu_layers=n_gpu_layers,
-        n_ctx=n_ctx,
-        **kwargs
-    )
+    return LlamaCppAdapter(model_path=model_path, n_gpu_layers=n_gpu_layers, n_ctx=n_ctx, **kwargs)

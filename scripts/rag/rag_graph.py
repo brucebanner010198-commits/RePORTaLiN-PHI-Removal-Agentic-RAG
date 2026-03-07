@@ -55,53 +55,54 @@ See Also:
 """
 
 import logging
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Literal, Optional, TypedDict, Union
+from dataclasses import dataclass
+from typing import Any, TypedDict
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['RAGGraph', 'RAGConfig', 'RAGState', 'create_rag_graph']
+__all__ = ["RAGGraph", "RAGConfig", "RAGState", "create_rag_graph"]
 
 
 # Type definitions for state
 class RAGState(TypedDict, total=False):
     """State schema for RAG graph."""
+
     # Input
     query: str
-    session_id: Optional[str]
-    filters: Optional[Dict[str, Any]]
+    session_id: str | None
+    filters: dict[str, Any] | None
 
     # Router
     intent: str
     intent_confidence: float
-    routing_hints: Dict[str, Any]
+    routing_hints: dict[str, Any]
     needs_clarification: bool
 
     # Query transformation
     original_query: str
-    transformed_queries: List[str]
+    transformed_queries: list[str]
     transform_strategy: str
 
     # Retrieval
-    retrieved_documents: List[Dict[str, Any]]
+    retrieved_documents: list[dict[str, Any]]
     retrieval_count: int
-    retrieval_stats: Dict[str, Any]
+    retrieval_stats: dict[str, Any]
 
     # Generation
     generated_answer: str
-    citations: List[Dict[str, str]]
+    citations: list[dict[str, str]]
     answer_confidence: str
     answer_is_uncertain: bool
 
     # Grading
-    grading_result: Dict[str, Any]
+    grading_result: dict[str, Any]
     grading_passed: bool
     should_retry_generation: bool
     retry_guidance: str
     grading_retry_count: int
 
     # Control
-    error: Optional[str]
+    error: str | None
     completed: bool
 
 
@@ -118,6 +119,7 @@ class RAGConfig:
         min_retrieval_docs: Minimum docs to attempt generation
         stream_output: Enable streaming responses
     """
+
     max_retries: int = 2
     use_router: bool = True
     use_query_transform: bool = True
@@ -151,10 +153,10 @@ class RAGGraph:
 
     def __init__(
         self,
-        llm_adapter: Optional[Any] = None,
-        global_retriever: Optional[Any] = None,
-        session_retriever: Optional[Any] = None,
-        config: Optional[RAGConfig] = None
+        llm_adapter: Any | None = None,
+        global_retriever: Any | None = None,
+        session_retriever: Any | None = None,
+        config: RAGConfig | None = None,
     ):
         """Initialize RAG graph.
 
@@ -173,63 +175,44 @@ class RAGGraph:
         # Build graph
         self.graph = self._build_graph()
 
-    def _init_nodes(
-        self,
-        global_retriever: Optional[Any],
-        session_retriever: Optional[Any]
-    ) -> None:
+    def _init_nodes(self, global_retriever: Any | None, session_retriever: Any | None) -> None:
         """Initialize all graph nodes.
 
         Args:
             global_retriever: Global index retriever
             session_retriever: Session index retriever
         """
-        from .router_node import RouterNode, RouterConfig
+        from .generation_node import GenerationConfig, GenerationNode
+        from .grading_node import GradingConfig, GradingNode
         from .query_transformer import QueryTransformer, TransformConfig
-        from .retrieval_node import RetrievalNode, RetrievalConfig
-        from .generation_node import GenerationNode, GenerationConfig
-        from .grading_node import GradingNode, GradingConfig
+        from .retrieval_node import RetrievalConfig, RetrievalNode
+        from .router_node import RouterConfig, RouterNode
 
         # Router node
         router_config = RouterConfig(use_llm=bool(self.llm_adapter))
-        self.router = RouterNode(
-            llm_adapter=self.llm_adapter,
-            config=router_config
-        )
+        self.router = RouterNode(llm_adapter=self.llm_adapter, config=router_config)
 
         # Query transformer
         transform_config = TransformConfig(use_llm=bool(self.llm_adapter))
         self.query_transformer = QueryTransformer(
-            llm_adapter=self.llm_adapter,
-            config=transform_config
+            llm_adapter=self.llm_adapter, config=transform_config
         )
 
         # Retrieval node
-        retrieval_config = RetrievalConfig(
-            use_reranker=self.config.use_reranker
-        )
+        retrieval_config = RetrievalConfig(use_reranker=self.config.use_reranker)
         self.retrieval_node = RetrievalNode(
             global_retriever=global_retriever,
             session_retriever=session_retriever,
-            config=retrieval_config
+            config=retrieval_config,
         )
 
         # Generation node
-        gen_config = GenerationConfig(
-            include_citations=True,
-            allow_uncertainty=True
-        )
-        self.generation_node = GenerationNode(
-            llm_adapter=self.llm_adapter,
-            config=gen_config
-        )
+        gen_config = GenerationConfig(include_citations=True, allow_uncertainty=True)
+        self.generation_node = GenerationNode(llm_adapter=self.llm_adapter, config=gen_config)
 
         # Grading node
         grading_config = GradingConfig(max_retries=self.config.max_retries)
-        self.grading_node = GradingNode(
-            llm_adapter=self.llm_adapter,
-            config=grading_config
-        )
+        self.grading_node = GradingNode(llm_adapter=self.llm_adapter, config=grading_config)
 
     def _build_graph(self) -> Any:
         """Build LangGraph StateGraph.
@@ -238,7 +221,7 @@ class RAGGraph:
             Compiled graph
         """
         try:
-            from langgraph.graph import StateGraph, END
+            from langgraph.graph import END, StateGraph
         except ImportError:
             logger.warning("LangGraph not installed, using simple sequential execution")
             return None
@@ -268,8 +251,8 @@ class RAGGraph:
                 {
                     "qa": "transform" if self.config.use_query_transform else "retrieve",
                     "clarification": END,
-                    "other": END
-                }
+                    "other": END,
+                },
             )
         else:
             entry = "transform" if self.config.use_query_transform else "retrieve"
@@ -283,13 +266,7 @@ class RAGGraph:
         if self.config.use_grading:
             graph.add_edge("generate", "grade")
             graph.add_conditional_edges(
-                "grade",
-                self._route_after_grading,
-                {
-                    "pass": END,
-                    "retry": "generate",
-                    "fail": END
-                }
+                "grade", self._route_after_grading, {"pass": END, "retry": "generate", "fail": END}
             )
         else:
             graph.add_edge("generate", END)
@@ -336,9 +313,9 @@ class RAGGraph:
     def invoke(
         self,
         query: str,
-        session_id: Optional[str] = None,
-        filters: Optional[Dict[str, Any]] = None,
-        **kwargs
+        session_id: str | None = None,
+        filters: dict[str, Any] | None = None,
+        **kwargs,
     ) -> RAGState:
         """Execute RAG workflow.
 
@@ -358,7 +335,7 @@ class RAGGraph:
             "filters": filters,
             "grading_retry_count": 0,
             "completed": False,
-            **kwargs
+            **kwargs,
         }
 
         # Execute graph
@@ -403,7 +380,7 @@ class RAGGraph:
             state = self.retrieval_node(state)
 
             # Generation with retry loop
-            for attempt in range(self.config.max_retries + 1):
+            for _attempt in range(self.config.max_retries + 1):
                 state = self.generation_node(state)
 
                 if self.config.use_grading:
@@ -429,9 +406,9 @@ class RAGGraph:
     async def ainvoke(
         self,
         query: str,
-        session_id: Optional[str] = None,
-        filters: Optional[Dict[str, Any]] = None,
-        **kwargs
+        session_id: str | None = None,
+        filters: dict[str, Any] | None = None,
+        **kwargs,
     ) -> RAGState:
         """Async execution of RAG workflow.
 
@@ -448,12 +425,7 @@ class RAGGraph:
         # TODO: Implement true async with async LLM calls
         return self.invoke(query, session_id, filters, **kwargs)
 
-    def stream(
-        self,
-        query: str,
-        session_id: Optional[str] = None,
-        **kwargs
-    ):
+    def stream(self, query: str, session_id: str | None = None, **kwargs):
         """Stream RAG workflow execution.
 
         Yields intermediate states and final answer.
@@ -475,21 +447,17 @@ class RAGGraph:
             "query": query,
             "session_id": session_id,
             "grading_retry_count": 0,
-            **kwargs
+            **kwargs,
         }
 
         try:
-            for state in self.graph.stream(initial_state):
-                yield state
+            yield from self.graph.stream(initial_state)
         except Exception as e:
             logger.error(f"Stream failed: {e}")
             yield {"error": str(e)}
 
     def add_session_documents(
-        self,
-        documents: List[str],
-        ids: List[str],
-        metadata: Optional[List[Dict[str, Any]]] = None
+        self, documents: list[str], ids: list[str], metadata: list[dict[str, Any]] | None = None
     ) -> int:
         """Add documents to session index.
 
@@ -507,7 +475,7 @@ class RAGGraph:
         """Clear session index."""
         self.retrieval_node.clear_session()
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get graph statistics.
 
         Returns:
@@ -518,19 +486,19 @@ class RAGGraph:
                 "use_router": self.config.use_router,
                 "use_query_transform": self.config.use_query_transform,
                 "use_grading": self.config.use_grading,
-                "max_retries": self.config.max_retries
+                "max_retries": self.config.max_retries,
             },
             "retrieval": self.retrieval_node.get_stats(),
-            "has_langgraph": self.graph is not None
+            "has_langgraph": self.graph is not None,
         }
 
 
 def create_rag_graph(
-    llm_adapter: Optional[Any] = None,
-    global_index_path: Optional[str] = None,
+    llm_adapter: Any | None = None,
+    global_index_path: str | None = None,
     embedding_model: str = "BAAI/bge-m3",
     use_grading: bool = True,
-    max_retries: int = 2
+    max_retries: int = 2,
 ) -> RAGGraph:
     """Create a RAG graph with common settings.
 
@@ -551,24 +519,18 @@ def create_rag_graph(
     if global_index_path:
         try:
             global_retriever = create_hybrid_retriever(
-                faiss_index_path=f"{global_index_path}",
-                embedding_model=embedding_model
+                faiss_index_path=f"{global_index_path}", embedding_model=embedding_model
             )
         except Exception as e:
             logger.warning(f"Failed to load global index: {e}")
 
-    session_retriever = create_hybrid_retriever(
-        embedding_model=embedding_model
-    )
+    session_retriever = create_hybrid_retriever(embedding_model=embedding_model)
 
-    config = RAGConfig(
-        use_grading=use_grading,
-        max_retries=max_retries
-    )
+    config = RAGConfig(use_grading=use_grading, max_retries=max_retries)
 
     return RAGGraph(
         llm_adapter=llm_adapter,
         global_retriever=global_retriever,
         session_retriever=session_retriever,
-        config=config
+        config=config,
     )

@@ -61,22 +61,28 @@ See Also:
     scripts.vector_db: Vector database ingestion (subpackage)
 """
 
+
 # Lazy imports to allow importing subpackages without requiring all dependencies
 # Core data processing functions require pandas - import on demand
 def __getattr__(name):
     """Lazy import for data processing functions that require pandas."""
-    if name == 'load_study_dictionary':
+    if name == "load_study_dictionary":
         from .load_dictionary import load_study_dictionary
+
         return load_study_dictionary
-    elif name == 'extract_excel_to_jsonl':
+    elif name == "extract_excel_to_jsonl":
         from .extract_data import extract_excel_to_jsonl
+
         return extract_excel_to_jsonl
-    elif name == 'extract_pdfs_to_jsonl':
+    elif name == "extract_pdfs_to_jsonl":
         from .extract_pdf_data import extract_pdfs_to_jsonl
+
         return extract_pdfs_to_jsonl
-    elif name == '__version__':
+    elif name == "__version__":
         from __version__ import __version__
+
         return __version__
     raise AttributeError(f"module 'scripts' has no attribute '{name}'")
 
-__all__ = ['load_study_dictionary', 'extract_excel_to_jsonl', 'extract_pdfs_to_jsonl']
+
+__all__ = ["load_study_dictionary", "extract_excel_to_jsonl", "extract_pdfs_to_jsonl"]

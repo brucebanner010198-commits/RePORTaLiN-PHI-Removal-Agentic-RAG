@@ -6,10 +6,11 @@ Phase 8.1 (main.instructions.md §8.1):
   * Show presence flags, provenance, warnings.
   * NEVER reads files directly — API only.
 """
+
 from __future__ import annotations
 
-import streamlit as st
 import httpx
+import streamlit as st
 
 API_BASE = st.session_state.get("api_base_url", "http://localhost:8000")
 

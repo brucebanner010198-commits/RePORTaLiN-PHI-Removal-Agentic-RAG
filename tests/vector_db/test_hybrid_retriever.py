@@ -1,19 +1,20 @@
 """Unit tests for hybrid retriever."""
 
-import pytest
-from typing import List, Dict, Any
 from unittest.mock import MagicMock, patch
+
+import pytest
+
+from scripts.vector_db.bm25_backend import BM25SearchResult
+from scripts.vector_db.faiss_backend import SearchResult
 
 # Import test subjects
 from scripts.vector_db.hybrid_retriever import (
-    HybridRetriever,
     HybridConfig,
+    HybridRetriever,
     HybridSearchResult,
     ReciprocalRankFusion,
     create_hybrid_retriever,
 )
-from scripts.vector_db.faiss_backend import SearchResult
-from scripts.vector_db.bm25_backend import BM25SearchResult
 
 
 class TestHybridSearchResult:
@@ -29,7 +30,7 @@ class TestHybridSearchResult:
             sparse_score=5.0,
             metadata={"type": "test"},
             rank=1,
-            source="both"
+            source="both",
         )
         assert result.id == "doc1"
         assert result.score == 0.8
@@ -39,13 +40,7 @@ class TestHybridSearchResult:
 
     def test_to_dict(self):
         """Test to_dict method."""
-        result = HybridSearchResult(
-            id="doc1",
-            content="Test",
-            score=0.5,
-            rank=1,
-            source="dense"
-        )
+        result = HybridSearchResult(id="doc1", content="Test", score=0.5, rank=1, source="dense")
         d = result.to_dict()
         assert d["id"] == "doc1"
         assert d["score"] == 0.5
@@ -66,12 +61,7 @@ class TestHybridConfig:
 
     def test_custom_config(self):
         """Test custom configuration."""
-        config = HybridConfig(
-            rrf_k=100,
-            dense_weight=0.7,
-            sparse_weight=0.3,
-            use_reranker=False
-        )
+        config = HybridConfig(rrf_k=100, dense_weight=0.7, sparse_weight=0.3, use_reranker=False)
         assert config.rrf_k == 100
         assert config.dense_weight == 0.7
         assert config.use_reranker is False
@@ -184,11 +174,7 @@ class TestHybridRetriever:
     def retriever(self, mock_faiss, mock_bm25):
         """Create retriever with mocked backends."""
         config = HybridConfig(use_reranker=False)  # Disable reranker for unit tests
-        return HybridRetriever(
-            faiss_backend=mock_faiss,
-            bm25_backend=mock_bm25,
-            config=config
-        )
+        return HybridRetriever(faiss_backend=mock_faiss, bm25_backend=mock_bm25, config=config)
 
     def test_search_uses_both_backends(self, retriever, mock_faiss, mock_bm25):
         """Test that search queries both backends."""
@@ -220,8 +206,8 @@ class TestHybridRetriever:
         result_map = {r.id: r for r in results}
 
         assert result_map["doc1"].source == "dense"  # Only FAISS
-        assert result_map["doc2"].source == "both"   # Both backends
-        assert result_map["doc3"].source == "sparse" # Only BM25
+        assert result_map["doc2"].source == "both"  # Both backends
+        assert result_map["doc3"].source == "sparse"  # Only BM25
 
     def test_search_dense_only(self, retriever, mock_faiss, mock_bm25):
         """Test dense-only search."""
@@ -257,12 +243,7 @@ class TestHybridRetriever:
 
     def test_search_neither_backend_enabled(self, retriever):
         """Test search with both backends disabled."""
-        results = retriever.search(
-            "test query",
-            top_k=5,
-            use_dense=False,
-            use_sparse=False
-        )
+        results = retriever.search("test query", top_k=5, use_dense=False, use_sparse=False)
         assert results == []
 
     def test_get_stats(self, retriever):
@@ -302,10 +283,7 @@ class TestHybridRetrieverWithReranker:
 
         config = HybridConfig(use_reranker=True, reranker_top_k=2)
         retriever = HybridRetriever(
-            faiss_backend=mock_faiss,
-            bm25_backend=mock_bm25,
-            config=config,
-            reranker=mock_reranker
+            faiss_backend=mock_faiss, bm25_backend=mock_bm25, config=config, reranker=mock_reranker
         )
         return retriever
 
@@ -347,8 +325,8 @@ class TestHybridRetrieverFilters:
 class TestCreateHybridRetriever:
     """Tests for create_hybrid_retriever factory function."""
 
-    @patch('scripts.vector_db.faiss_backend.create_faiss_backend')
-    @patch('scripts.vector_db.bm25_backend.create_bm25_backend')
+    @patch("scripts.vector_db.faiss_backend.create_faiss_backend")
+    @patch("scripts.vector_db.bm25_backend.create_bm25_backend")
     def test_creates_retriever(self, mock_bm25_factory, mock_faiss_factory):
         """Test factory creates retriever with backends."""
         mock_faiss = MagicMock()
@@ -361,8 +339,8 @@ class TestCreateHybridRetriever:
         assert retriever.faiss_backend == mock_faiss
         assert retriever.bm25_backend == mock_bm25
 
-    @patch('scripts.vector_db.faiss_backend.create_faiss_backend')
-    @patch('scripts.vector_db.bm25_backend.create_bm25_backend')
+    @patch("scripts.vector_db.faiss_backend.create_faiss_backend")
+    @patch("scripts.vector_db.bm25_backend.create_bm25_backend")
     def test_respects_reranker_flag(self, mock_bm25_factory, mock_faiss_factory):
         """Test factory respects use_reranker parameter."""
         mock_faiss_factory.return_value = MagicMock()

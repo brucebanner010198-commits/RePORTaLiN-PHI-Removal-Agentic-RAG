@@ -53,18 +53,13 @@ See Also:
 
 import logging
 import os
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
 
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMProvider,
-    LLMResponse
-)
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['OpenAIAdapter']
+__all__ = ["OpenAIAdapter"]
 
 
 class OpenAIAdapter(BaseLLMAdapter):
@@ -88,13 +83,13 @@ class OpenAIAdapter(BaseLLMAdapter):
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
         timeout: int = 60,
         max_retries: int = 3,
-        organization: Optional[str] = None,
-        **kwargs
+        organization: str | None = None,
+        **kwargs,
     ):
         """Initialize OpenAI adapter.
 
@@ -123,7 +118,7 @@ class OpenAIAdapter(BaseLLMAdapter):
             model=self._model,
             base_url=self._base_url,
             timeout=timeout,
-            max_retries=max_retries
+            max_retries=max_retries,
         )
 
     @property
@@ -149,9 +144,7 @@ class OpenAIAdapter(BaseLLMAdapter):
             try:
                 from openai import OpenAI
             except ImportError:
-                raise ImportError(
-                    "openai package is required. Run: uv sync"
-                )
+                raise ImportError("openai package is required. Run: uv sync") from None
 
             client_kwargs = {
                 "api_key": self._api_key,
@@ -174,9 +167,7 @@ class OpenAIAdapter(BaseLLMAdapter):
             try:
                 from openai import AsyncOpenAI
             except ImportError:
-                raise ImportError(
-                    "openai package is required. Run: uv sync"
-                )
+                raise ImportError("openai package is required. Run: uv sync") from None
 
             client_kwargs = {
                 "api_key": self._api_key,
@@ -196,11 +187,11 @@ class OpenAIAdapter(BaseLLMAdapter):
     async def generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate text from prompt.
 
@@ -234,10 +225,19 @@ class OpenAIAdapter(BaseLLMAdapter):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stop=stop_sequences,
-                **{k: v for k, v in kwargs.items() if k in [
-                    'top_p', 'frequency_penalty', 'presence_penalty',
-                    'logit_bias', 'user', 'seed'
-                ]}
+                **{
+                    k: v
+                    for k, v in kwargs.items()
+                    if k
+                    in [
+                        "top_p",
+                        "frequency_penalty",
+                        "presence_penalty",
+                        "logit_bias",
+                        "user",
+                        "seed",
+                    ]
+                },
             )
 
             # Extract response
@@ -249,15 +249,12 @@ class OpenAIAdapter(BaseLLMAdapter):
                 model=response.model,
                 provider="openai",
                 usage={
-                    'prompt_tokens': usage.prompt_tokens if usage else 0,
-                    'completion_tokens': usage.completion_tokens if usage else 0,
-                    'total_tokens': usage.total_tokens if usage else 0
+                    "prompt_tokens": usage.prompt_tokens if usage else 0,
+                    "completion_tokens": usage.completion_tokens if usage else 0,
+                    "total_tokens": usage.total_tokens if usage else 0,
                 },
                 finish_reason=response.choices[0].finish_reason or "stop",
-                metadata={
-                    'id': response.id,
-                    'created': response.created
-                }
+                metadata={"id": response.id, "created": response.created},
             )
 
         except Exception as e:
@@ -266,11 +263,11 @@ class OpenAIAdapter(BaseLLMAdapter):
 
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        messages: list[LLMMessage],
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate response from chat messages.
 
@@ -287,10 +284,7 @@ class OpenAIAdapter(BaseLLMAdapter):
         client = await self._get_async_client()
 
         # Convert to OpenAI format
-        api_messages = [
-            {"role": msg.role, "content": msg.content}
-            for msg in messages
-        ]
+        api_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
 
         max_tokens = max_tokens or 1024
         temperature = temperature if temperature is not None else 0.7
@@ -302,10 +296,19 @@ class OpenAIAdapter(BaseLLMAdapter):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stop=stop_sequences,
-                **{k: v for k, v in kwargs.items() if k in [
-                    'top_p', 'frequency_penalty', 'presence_penalty',
-                    'logit_bias', 'user', 'seed'
-                ]}
+                **{
+                    k: v
+                    for k, v in kwargs.items()
+                    if k
+                    in [
+                        "top_p",
+                        "frequency_penalty",
+                        "presence_penalty",
+                        "logit_bias",
+                        "user",
+                        "seed",
+                    ]
+                },
             )
 
             content = response.choices[0].message.content or ""
@@ -316,11 +319,11 @@ class OpenAIAdapter(BaseLLMAdapter):
                 model=response.model,
                 provider="openai",
                 usage={
-                    'prompt_tokens': usage.prompt_tokens if usage else 0,
-                    'completion_tokens': usage.completion_tokens if usage else 0,
-                    'total_tokens': usage.total_tokens if usage else 0
+                    "prompt_tokens": usage.prompt_tokens if usage else 0,
+                    "completion_tokens": usage.completion_tokens if usage else 0,
+                    "total_tokens": usage.total_tokens if usage else 0,
                 },
-                finish_reason=response.choices[0].finish_reason or "stop"
+                finish_reason=response.choices[0].finish_reason or "stop",
             )
 
         except Exception as e:
@@ -330,11 +333,11 @@ class OpenAIAdapter(BaseLLMAdapter):
     async def stream_generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream generate tokens.
 
@@ -366,7 +369,7 @@ class OpenAIAdapter(BaseLLMAdapter):
                 max_tokens=max_tokens,
                 temperature=temperature,
                 stop=stop_sequences,
-                stream=True
+                stream=True,
             )
 
             async for chunk in stream:
@@ -414,9 +417,7 @@ class OpenAIAdapter(BaseLLMAdapter):
 
             # Quick test with minimal tokens
             response = await client.chat.completions.create(
-                model=self._model,
-                messages=[{"role": "user", "content": "Hi"}],
-                max_tokens=5
+                model=self._model, messages=[{"role": "user", "content": "Hi"}], max_tokens=5
             )
 
             return bool(response.choices)

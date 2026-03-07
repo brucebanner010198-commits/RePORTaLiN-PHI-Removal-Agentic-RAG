@@ -10,6 +10,7 @@ Acceptance criteria (main.instructions.md §4):
   * Variables present in all three sources have all flags True.
   * Unknown/extra tokens do not pollute the registry beyond heuristic captures.
 """
+
 from __future__ import annotations
 
 import json
@@ -24,16 +25,65 @@ from scripts.variables.registry_builder import build_variable_registry
 # ============================================================================
 
 _DICT_RECORDS = [
-    {"Variable": "SUBJID", "Label": "Subject Identifier", "Type": "char", "Table": "Enrollment", "__sheet__": "Enrollment", "__table__": "Enrollment_table"},
-    {"Variable": "AGE", "Label": "Age at Enrollment", "Type": "num", "Table": "Enrollment", "__sheet__": "Enrollment", "__table__": "Enrollment_table"},
-    {"Variable": "SEX", "Label": "Sex", "Type": "char", "Table": "Enrollment", "__sheet__": "Enrollment", "__table__": "Enrollment_table"},
-    {"Variable": "ENROLLDT", "Label": "Enrollment Date", "Type": "date", "Table": "Enrollment", "__sheet__": "Enrollment", "__table__": "Enrollment_table"},
-    {"Variable": "SITE", "Label": "Study Site", "Type": "char", "Table": "Enrollment", "__sheet__": "Enrollment", "__table__": "Enrollment_table"},
+    {
+        "Variable": "SUBJID",
+        "Label": "Subject Identifier",
+        "Type": "char",
+        "Table": "Enrollment",
+        "__sheet__": "Enrollment",
+        "__table__": "Enrollment_table",
+    },
+    {
+        "Variable": "AGE",
+        "Label": "Age at Enrollment",
+        "Type": "num",
+        "Table": "Enrollment",
+        "__sheet__": "Enrollment",
+        "__table__": "Enrollment_table",
+    },
+    {
+        "Variable": "SEX",
+        "Label": "Sex",
+        "Type": "char",
+        "Table": "Enrollment",
+        "__sheet__": "Enrollment",
+        "__table__": "Enrollment_table",
+    },
+    {
+        "Variable": "ENROLLDT",
+        "Label": "Enrollment Date",
+        "Type": "date",
+        "Table": "Enrollment",
+        "__sheet__": "Enrollment",
+        "__table__": "Enrollment_table",
+    },
+    {
+        "Variable": "SITE",
+        "Label": "Study Site",
+        "Type": "char",
+        "Table": "Enrollment",
+        "__sheet__": "Enrollment",
+        "__table__": "Enrollment_table",
+    },
 ]
 
 _DATASET_RECORDS = [
-    {"SUBJID": "SUBJ-001", "AGE": 45, "SEX": "M", "ENROLLDT": "2024-01-15", "SITE": "Site_A", "source_file": "test_enrollment.xlsx"},
-    {"SUBJID": "SUBJ-002", "AGE": 62, "SEX": "F", "ENROLLDT": "2024-02-20", "SITE": "Site_B", "source_file": "test_enrollment.xlsx"},
+    {
+        "SUBJID": "SUBJ-001",
+        "AGE": 45,
+        "SEX": "M",
+        "ENROLLDT": "2024-01-15",
+        "SITE": "Site_A",
+        "source_file": "test_enrollment.xlsx",
+    },
+    {
+        "SUBJID": "SUBJ-002",
+        "AGE": 62,
+        "SEX": "F",
+        "ENROLLDT": "2024-02-20",
+        "SITE": "Site_B",
+        "source_file": "test_enrollment.xlsx",
+    },
 ]
 
 _PDF_TEXT = (
@@ -99,15 +149,19 @@ def registry(trio_dirs: tuple[Path, Path, Path, Path]) -> list[dict]:
 class TestRegistryBuilder:
     """Phase 4 acceptance tests for the variable registry."""
 
-    def test_output_file_exists(self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]) -> None:
+    def test_output_file_exists(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
         """variables.jsonl is created in output_dir."""
         _, _, _, output_dir = trio_dirs
         out = output_dir / "variables.jsonl"
         assert out.exists(), "variables.jsonl was not created"
-        lines = [l for l in out.read_text(encoding="utf-8").splitlines() if l.strip()]
+        lines = [line for line in out.read_text(encoding="utf-8").splitlines() if line.strip()]
         assert len(lines) == len(registry)
 
-    def test_output_is_valid_jsonl(self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]) -> None:
+    def test_output_is_valid_jsonl(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
         """Every line in variables.jsonl is valid JSON."""
         _, _, _, output_dir = trio_dirs
         for line in (output_dir / "variables.jsonl").read_text(encoding="utf-8").splitlines():
@@ -212,7 +266,8 @@ class TestRegistryEdgeCases:
         d.mkdir()
         (d / "vars.jsonl").write_text(
             "NOT VALID JSON\n"
-            + json.dumps({"Variable": "HR", "Label": "Heart Rate", "Type": "num"}) + "\n",
+            + json.dumps({"Variable": "HR", "Label": "Heart Rate", "Type": "num"})
+            + "\n",
             encoding="utf-8",
         )
         ds = tmp_path / "ds"
@@ -235,6 +290,7 @@ class TestRegistryEdgeCases:
             pytest.skip("Golden fixtures not available")
 
         import tempfile
+
         with tempfile.TemporaryDirectory() as td:
             out = Path(td)
             result = build_variable_registry(dict_dir, dataset_dir, pdf_dir, out)

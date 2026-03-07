@@ -37,21 +37,22 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['RouterNode', 'RouterConfig', 'RouteResult', 'Intent']
+__all__ = ["RouterNode", "RouterConfig", "RouteResult", "Intent"]
 
 
 class Intent(Enum):
     """Query intent categories."""
-    QA = "qa"                    # Question-answering with retrieval
-    DATA = "data"                # Data/statistics query (code interpreter)
-    TOOL = "tool"                # Specific tool request
+
+    QA = "qa"  # Question-answering with retrieval
+    DATA = "data"  # Data/statistics query (code interpreter)
+    TOOL = "tool"  # Specific tool request
     CLARIFICATION = "clarification"  # Need more information
     CONVERSATIONAL = "conversational"  # General chat
-    UNKNOWN = "unknown"          # Unable to classify
+    UNKNOWN = "unknown"  # Unable to classify
 
 
 class LLMProtocol(Protocol):
@@ -72,6 +73,7 @@ class RouterConfig:
         fallback_intent: Default intent when confidence low
         enable_multi_intent: Allow multiple intents
     """
+
     use_llm: bool = True
     confidence_threshold: float = 0.6
     fallback_intent: Intent = Intent.QA
@@ -89,20 +91,21 @@ class RouteResult:
         routing_hints: Hints for downstream processing
         reasoning: Explanation of classification
     """
+
     intent: Intent = Intent.UNKNOWN
     confidence: float = 0.0
-    secondary_intents: List[Intent] = field(default_factory=list)
-    routing_hints: Dict[str, Any] = field(default_factory=dict)
+    secondary_intents: list[Intent] = field(default_factory=list)
+    routing_hints: dict[str, Any] = field(default_factory=dict)
     reasoning: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "intent": self.intent.value,
             "confidence": self.confidence,
             "secondary_intents": [i.value for i in self.secondary_intents],
             "routing_hints": self.routing_hints,
-            "reasoning": self.reasoning
+            "reasoning": self.reasoning,
         }
 
 
@@ -127,27 +130,78 @@ REASONING: [brief explanation]"""
 # Keywords for rule-based classification
 INTENT_KEYWORDS = {
     Intent.QA: [
-        'what', 'how', 'why', 'when', 'where', 'which', 'who',
-        'explain', 'describe', 'tell me', 'show me',
-        'results', 'findings', 'outcome', 'diagnosis',
-        'patient', 'test', 'tb-lam', 'igra', 'hiv'
+        "what",
+        "how",
+        "why",
+        "when",
+        "where",
+        "which",
+        "who",
+        "explain",
+        "describe",
+        "tell me",
+        "show me",
+        "results",
+        "findings",
+        "outcome",
+        "diagnosis",
+        "patient",
+        "test",
+        "tb-lam",
+        "igra",
+        "hiv",
     ],
     Intent.DATA: [
-        'calculate', 'compute', 'average', 'mean', 'median',
-        'count', 'sum', 'total', 'percentage', 'percent',
-        'plot', 'chart', 'graph', 'visualize', 'visualization',
-        'statistics', 'statistical', 'analyze', 'analysis',
-        'python', 'code', 'script', 'run'
+        "calculate",
+        "compute",
+        "average",
+        "mean",
+        "median",
+        "count",
+        "sum",
+        "total",
+        "percentage",
+        "percent",
+        "plot",
+        "chart",
+        "graph",
+        "visualize",
+        "visualization",
+        "statistics",
+        "statistical",
+        "analyze",
+        "analysis",
+        "python",
+        "code",
+        "script",
+        "run",
     ],
     Intent.TOOL: [
-        'upload', 'download', 'export', 'import', 'save',
-        'generate report', 'create', 'delete', 'remove',
-        'configure', 'settings', 'setup'
+        "upload",
+        "download",
+        "export",
+        "import",
+        "save",
+        "generate report",
+        "create",
+        "delete",
+        "remove",
+        "configure",
+        "settings",
+        "setup",
     ],
     Intent.CONVERSATIONAL: [
-        'hello', 'hi', 'hey', 'thanks', 'thank you',
-        'goodbye', 'bye', 'help', 'assist', 'support'
-    ]
+        "hello",
+        "hi",
+        "hey",
+        "thanks",
+        "thank you",
+        "goodbye",
+        "bye",
+        "help",
+        "assist",
+        "support",
+    ],
 }
 
 
@@ -168,11 +222,7 @@ class RouterNode:
         ...     # Route to retrieval pipeline
     """
 
-    def __init__(
-        self,
-        llm_adapter: Optional[LLMProtocol] = None,
-        config: Optional[RouterConfig] = None
-    ):
+    def __init__(self, llm_adapter: LLMProtocol | None = None, config: RouterConfig | None = None):
         """Initialize router node.
 
         Args:
@@ -196,11 +246,7 @@ class RouterNode:
             RouteResult with intent and confidence
         """
         if not query or not query.strip():
-            return RouteResult(
-                intent=Intent.CLARIFICATION,
-                confidence=1.0,
-                reasoning="Empty query"
-            )
+            return RouteResult(intent=Intent.CLARIFICATION, confidence=1.0, reasoning="Empty query")
 
         # Try LLM classification first
         if self.config.use_llm and self.llm_adapter:
@@ -225,11 +271,7 @@ class RouterNode:
         """
         prompt = CLASSIFICATION_PROMPT.format(query=query)
 
-        response = self.llm_adapter.generate(
-            prompt,
-            temperature=0.0,
-            max_tokens=200
-        )
+        response = self.llm_adapter.generate(prompt, temperature=0.0, max_tokens=200)
 
         return self._parse_llm_response(response)
 
@@ -246,9 +288,7 @@ class RouterNode:
 
         # Extract intent
         intent_match = re.search(
-            r'INTENT:\s*(QA|DATA|TOOL|CLARIFICATION|CONVERSATIONAL)',
-            response,
-            re.IGNORECASE
+            r"INTENT:\s*(QA|DATA|TOOL|CLARIFICATION|CONVERSATIONAL)", response, re.IGNORECASE
         )
         if intent_match:
             intent_str = intent_match.group(1).upper()
@@ -257,14 +297,14 @@ class RouterNode:
             result.intent = self.config.fallback_intent
 
         # Extract confidence
-        conf_match = re.search(r'CONFIDENCE:\s*([\d.]+)', response)
+        conf_match = re.search(r"CONFIDENCE:\s*([\d.]+)", response)
         if conf_match:
             result.confidence = min(float(conf_match.group(1)), 1.0)
         else:
             result.confidence = 0.5
 
         # Extract reasoning
-        reason_match = re.search(r'REASONING:\s*(.+?)(?:$|\n)', response, re.DOTALL)
+        reason_match = re.search(r"REASONING:\s*(.+?)(?:$|\n)", response, re.DOTALL)
         if reason_match:
             result.reasoning = reason_match.group(1).strip()
 
@@ -282,7 +322,7 @@ class RouterNode:
         query_lower = query.lower()
 
         # Score each intent based on keyword matches
-        scores: Dict[Intent, float] = {}
+        scores: dict[Intent, float] = {}
 
         for intent, keywords in INTENT_KEYWORDS.items():
             matches = sum(1 for kw in keywords if kw in query_lower)
@@ -299,12 +339,14 @@ class RouterNode:
             confidence = 0.4
 
         # Check for clarification needed (very short queries)
-        if len(query.split()) <= 2 and best_intent != Intent.CONVERSATIONAL:
-            if not any(kw in query_lower for kw in ['?', 'what', 'how', 'show']):
-                # Might need clarification
-                if confidence < 0.6:
-                    best_intent = Intent.CLARIFICATION
-                    confidence = 0.7
+        if (
+            len(query.split()) <= 2
+            and best_intent != Intent.CONVERSATIONAL
+            and not any(kw in query_lower for kw in ["?", "what", "how", "show"])
+            and confidence < 0.6
+        ):
+            best_intent = Intent.CLARIFICATION
+            confidence = 0.7
 
         # Build routing hints
         hints = self._generate_routing_hints(query, best_intent)
@@ -313,14 +355,10 @@ class RouterNode:
             intent=best_intent,
             confidence=confidence,
             routing_hints=hints,
-            reasoning=f"Rule-based classification with {len(scores)} intent matches"
+            reasoning=f"Rule-based classification with {len(scores)} intent matches",
         )
 
-    def _generate_routing_hints(
-        self,
-        query: str,
-        intent: Intent
-    ) -> Dict[str, Any]:
+    def _generate_routing_hints(self, query: str, intent: Intent) -> dict[str, Any]:
         """Generate routing hints for downstream processing.
 
         Args:
@@ -348,9 +386,9 @@ class RouterNode:
             # Hints for data/code pipeline
             hints["use_code_interpreter"] = True
 
-            if any(w in query_lower for w in ['plot', 'chart', 'graph', 'visualize']):
+            if any(w in query_lower for w in ["plot", "chart", "graph", "visualize"]):
                 hints["output_type"] = "visualization"
-            elif any(w in query_lower for w in ['calculate', 'compute', 'average']):
+            elif any(w in query_lower for w in ["calculate", "compute", "average"]):
                 hints["output_type"] = "calculation"
             else:
                 hints["output_type"] = "analysis"
@@ -383,7 +421,7 @@ class RouterNode:
         suggestions = [
             "Could you specify what data or results you're interested in?",
             "Are you looking for specific patient records, test results, or form data?",
-            "What time period or study phase are you asking about?"
+            "What time period or study phase are you asking about?",
         ]
 
         # Pick suggestion based on query content
@@ -394,7 +432,7 @@ class RouterNode:
         else:
             return suggestions[0]
 
-    def route(self, query: str) -> tuple[Intent, Dict[str, Any]]:
+    def route(self, query: str) -> tuple[Intent, dict[str, Any]]:
         """Classify and return intent with hints.
 
         Convenience method that returns just intent and hints.
@@ -408,7 +446,7 @@ class RouterNode:
         result = self.classify(query)
         return result.intent, result.routing_hints
 
-    def __call__(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """LangGraph node interface.
 
         Args:
@@ -427,14 +465,11 @@ class RouterNode:
             "intent_confidence": result.confidence,
             "routing_hints": result.routing_hints,
             "route_reasoning": result.reasoning,
-            "needs_clarification": result.intent == Intent.CLARIFICATION
+            "needs_clarification": result.intent == Intent.CLARIFICATION,
         }
 
 
-def create_router_node(
-    llm_adapter: Optional[LLMProtocol] = None,
-    use_llm: bool = True
-) -> RouterNode:
+def create_router_node(llm_adapter: LLMProtocol | None = None, use_llm: bool = True) -> RouterNode:
     """Create a router node.
 
     Args:

@@ -5,6 +5,7 @@ Phase 7 (main.instructions.md §7):
   * User prompt injects EVIDENCE block + ALLOWED_VARIABLES.
   * Output must be parseable JSON with citations and variables_used.
 """
+
 from __future__ import annotations
 
 __all__ = ["system_prompt", "user_prompt"]
@@ -26,6 +27,7 @@ RULES (non-negotiable):
 }
 6. Do NOT hallucinate variables, data values, or citations.
 """
+
 
 def system_prompt() -> str:
     """Return the system prompt for the LLM."""

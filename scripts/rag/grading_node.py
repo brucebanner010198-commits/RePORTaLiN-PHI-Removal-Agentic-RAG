@@ -47,15 +47,16 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['GradingNode', 'GradingConfig', 'GradeResult', 'Grade']
+__all__ = ["GradingNode", "GradingConfig", "GradeResult", "Grade"]
 
 
 class Grade(Enum):
     """Grading result categories."""
+
     PASS = "pass"
     PARTIAL = "partial"
     FAIL = "fail"
@@ -83,6 +84,7 @@ class GradingConfig:
         require_citations: Require explicit citations for PASS
         max_retries: Maximum retries on FAIL
     """
+
     strictness: float = 0.7
     check_relevance: bool = True
     check_faithfulness: bool = True
@@ -107,17 +109,18 @@ class GradeResult:
         should_retry: Whether to retry generation
         retry_guidance: Guidance for retry
     """
+
     grade: Grade = Grade.UNKNOWN
     feedback: str = ""
     relevance_score: float = 0.0
     faithfulness_score: float = 0.0
     hallucination_detected: bool = False
-    supporting_docs: List[str] = field(default_factory=list)
-    unsupported_claims: List[str] = field(default_factory=list)
+    supporting_docs: list[str] = field(default_factory=list)
+    unsupported_claims: list[str] = field(default_factory=list)
     should_retry: bool = False
     retry_guidance: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "grade": self.grade.value,
@@ -128,7 +131,7 @@ class GradeResult:
             "supporting_docs": self.supporting_docs,
             "unsupported_claims": self.unsupported_claims,
             "should_retry": self.should_retry,
-            "retry_guidance": self.retry_guidance
+            "retry_guidance": self.retry_guidance,
         }
 
 
@@ -213,11 +216,7 @@ class GradingNode:
         ... )
     """
 
-    def __init__(
-        self,
-        llm_adapter: Optional[LLMProtocol] = None,
-        config: Optional[GradingConfig] = None
-    ):
+    def __init__(self, llm_adapter: LLMProtocol | None = None, config: GradingConfig | None = None):
         """Initialize grading node.
 
         Args:
@@ -228,12 +227,7 @@ class GradingNode:
         self.config = config or GradingConfig()
         self.retry_count = 0
 
-    def grade(
-        self,
-        query: str,
-        answer: str,
-        documents: List[Dict[str, Any]]
-    ) -> GradeResult:
+    def grade(self, query: str, answer: str, documents: list[dict[str, Any]]) -> GradeResult:
         """Grade an answer for hallucination and faithfulness.
 
         Args:
@@ -276,11 +270,7 @@ class GradingNode:
         return result
 
     def _grade_with_llm(
-        self,
-        query: str,
-        answer: str,
-        doc_text: str,
-        documents: List[Dict[str, Any]]
+        self, query: str, answer: str, doc_text: str, documents: list[dict[str, Any]]
     ) -> GradeResult:
         """Grade using LLM.
 
@@ -302,23 +292,17 @@ class GradingNode:
 
         # Check faithfulness
         if self.config.check_faithfulness:
-            faithfulness, unsupported = self._check_faithfulness_llm(
-                query, answer, doc_text
-            )
+            faithfulness, unsupported = self._check_faithfulness_llm(query, answer, doc_text)
             result.faithfulness_score = faithfulness
             result.unsupported_claims = unsupported
 
         # Check hallucination
         if self.config.check_hallucination:
-            hallucination, confidence = self._check_hallucination_llm(
-                query, answer, doc_text
-            )
+            hallucination, confidence = self._check_hallucination_llm(query, answer, doc_text)
             result.hallucination_detected = hallucination
 
         # Identify supporting documents
-        result.supporting_docs = self._identify_supporting_docs(
-            answer, documents
-        )
+        result.supporting_docs = self._identify_supporting_docs(answer, documents)
 
         # Determine overall grade
         result.grade = self._compute_grade(result)
@@ -342,7 +326,7 @@ class GradingNode:
             response = self.llm_adapter.generate(prompt, temperature=0.0)
 
             # Parse score from response
-            match = re.search(r'OVERALL_SCORE:\s*(\d+(?:\.\d+)?)', response)
+            match = re.search(r"OVERALL_SCORE:\s*(\d+(?:\.\d+)?)", response)
             if match:
                 score = float(match.group(1)) / 10.0
                 return min(max(score, 0.0), 1.0)
@@ -353,11 +337,8 @@ class GradingNode:
         return 0.5  # Default middle score
 
     def _check_faithfulness_llm(
-        self,
-        query: str,
-        answer: str,
-        doc_text: str
-    ) -> tuple[float, List[str]]:
+        self, query: str, answer: str, doc_text: str
+    ) -> tuple[float, list[str]]:
         """Check answer faithfulness using LLM.
 
         Args:
@@ -368,17 +349,13 @@ class GradingNode:
         Returns:
             Tuple of (faithfulness_score, unsupported_claims)
         """
-        prompt = FAITHFULNESS_PROMPT.format(
-            query=query,
-            answer=answer,
-            documents=doc_text
-        )
+        prompt = FAITHFULNESS_PROMPT.format(query=query, answer=answer, documents=doc_text)
 
         try:
             response = self.llm_adapter.generate(prompt, temperature=0.0)
 
             # Parse score
-            score_match = re.search(r'FAITHFULNESS_SCORE:\s*(\d+(?:\.\d+)?)', response)
+            score_match = re.search(r"FAITHFULNESS_SCORE:\s*(\d+(?:\.\d+)?)", response)
             score = 0.5
             if score_match:
                 score = float(score_match.group(1)) / 10.0
@@ -387,15 +364,13 @@ class GradingNode:
             # Parse unsupported claims
             claims = []
             claims_match = re.search(
-                r'UNSUPPORTED_CLAIMS:\s*(.+?)(?:EXPLANATION:|$)',
-                response,
-                re.DOTALL
+                r"UNSUPPORTED_CLAIMS:\s*(.+?)(?:EXPLANATION:|$)", response, re.DOTALL
             )
             if claims_match:
                 claims_text = claims_match.group(1).strip()
                 if claims_text.lower() != "none":
                     # Split by common delimiters
-                    claims = [c.strip() for c in re.split(r'[,\n]', claims_text) if c.strip()]
+                    claims = [c.strip() for c in re.split(r"[,\n]", claims_text) if c.strip()]
 
             return score, claims
 
@@ -403,12 +378,7 @@ class GradingNode:
             logger.warning(f"Faithfulness check failed: {e}")
             return 0.5, []
 
-    def _check_hallucination_llm(
-        self,
-        query: str,
-        answer: str,
-        doc_text: str
-    ) -> tuple[bool, str]:
+    def _check_hallucination_llm(self, query: str, answer: str, doc_text: str) -> tuple[bool, str]:
         """Check for hallucination using LLM.
 
         Args:
@@ -419,24 +389,20 @@ class GradingNode:
         Returns:
             Tuple of (hallucination_detected, confidence)
         """
-        prompt = HALLUCINATION_PROMPT.format(
-            query=query,
-            answer=answer,
-            documents=doc_text
-        )
+        prompt = HALLUCINATION_PROMPT.format(query=query, answer=answer, documents=doc_text)
 
         try:
             response = self.llm_adapter.generate(prompt, temperature=0.0)
 
             # Parse hallucination
             hallucination = False
-            hall_match = re.search(r'HALLUCINATION:\s*(YES|NO)', response, re.IGNORECASE)
+            hall_match = re.search(r"HALLUCINATION:\s*(YES|NO)", response, re.IGNORECASE)
             if hall_match:
                 hallucination = hall_match.group(1).upper() == "YES"
 
             # Parse confidence
             confidence = "MEDIUM"
-            conf_match = re.search(r'CONFIDENCE:\s*(HIGH|MEDIUM|LOW)', response, re.IGNORECASE)
+            conf_match = re.search(r"CONFIDENCE:\s*(HIGH|MEDIUM|LOW)", response, re.IGNORECASE)
             if conf_match:
                 confidence = conf_match.group(1).upper()
 
@@ -447,10 +413,7 @@ class GradingNode:
             return False, "LOW"
 
     def _grade_with_heuristics(
-        self,
-        query: str,
-        answer: str,
-        documents: List[Dict[str, Any]]
+        self, query: str, answer: str, documents: list[dict[str, Any]]
     ) -> GradeResult:
         """Grade using heuristic rules (no LLM).
 
@@ -482,7 +445,23 @@ class GradingNode:
 
         # Simple hallucination check: answer words not in documents
         unsupported = answer_words - doc_words
-        common_words = {'the', 'is', 'are', 'was', 'were', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for'}
+        common_words = {
+            "the",
+            "is",
+            "are",
+            "was",
+            "were",
+            "a",
+            "an",
+            "and",
+            "or",
+            "but",
+            "in",
+            "on",
+            "at",
+            "to",
+            "for",
+        }
         unsupported -= common_words
 
         result.hallucination_detected = len(unsupported) > len(answer_words) * 0.3
@@ -493,7 +472,7 @@ class GradingNode:
 
         return result
 
-    def _format_documents(self, documents: List[Dict[str, Any]]) -> str:
+    def _format_documents(self, documents: list[dict[str, Any]]) -> str:
         """Format documents for prompt.
 
         Args:
@@ -512,11 +491,7 @@ class GradingNode:
 
         return "\n\n".join(parts)
 
-    def _identify_supporting_docs(
-        self,
-        answer: str,
-        documents: List[Dict[str, Any]]
-    ) -> List[str]:
+    def _identify_supporting_docs(self, answer: str, documents: list[dict[str, Any]]) -> list[str]:
         """Identify which documents support the answer.
 
         Args:
@@ -592,7 +567,9 @@ class GradingNode:
         if result.unsupported_claims:
             parts.append(f"Unsupported claims: {', '.join(result.unsupported_claims[:3])}")
 
-        parts.append(f"Relevance: {result.relevance_score:.1%}, Faithfulness: {result.faithfulness_score:.1%}")
+        parts.append(
+            f"Relevance: {result.relevance_score:.1%}, Faithfulness: {result.faithfulness_score:.1%}"
+        )
 
         return " ".join(parts)
 
@@ -639,7 +616,7 @@ class GradingNode:
         self.retry_count += 1
         return self.retry_count
 
-    def __call__(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """LangGraph node interface.
 
         Args:
@@ -665,5 +642,5 @@ class GradingNode:
             "grading_passed": result.grade in (Grade.PASS, Grade.PARTIAL),
             "should_retry_generation": result.should_retry,
             "retry_guidance": result.retry_guidance,
-            "grading_retry_count": retry_count
+            "grading_retry_count": retry_count,
         }

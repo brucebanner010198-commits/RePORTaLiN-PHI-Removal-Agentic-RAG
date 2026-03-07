@@ -6,17 +6,17 @@ Phase 6.1 (main.instructions.md §6.1):
   * Return ranked evidence with chunk text + provenance metadata.
   * Hard-fail if index path is under data/raw/ or data/keyvault/.
 """
+
 from __future__ import annotations
 
 import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 
-from scripts.security.zone_guard import assert_not_raw, assert_not_keyvault
+from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw
 
 __all__ = ["EvidenceChunk", "EvidenceBlock", "retrieve_evidence"]
 
@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Data models
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True, slots=True)
 class EvidenceChunk:
@@ -66,6 +67,7 @@ class EvidenceBlock:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def retrieve_evidence(
     query: str,

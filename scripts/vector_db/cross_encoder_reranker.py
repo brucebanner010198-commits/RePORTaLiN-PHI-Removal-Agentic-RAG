@@ -51,10 +51,11 @@ See Also:
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 try:
     from sentence_transformers import CrossEncoder
+
     CROSSENCODER_AVAILABLE = True
 except ImportError:
     CROSSENCODER_AVAILABLE = False
@@ -62,7 +63,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['CrossEncoderReranker', 'RerankerConfig', 'RerankResult']
+__all__ = ["CrossEncoderReranker", "RerankerConfig", "RerankResult"]
 
 
 @dataclass
@@ -76,10 +77,11 @@ class RerankerConfig:
         device: Device for inference ("cpu", "cuda", "mps", or None for auto)
         show_progress: Whether to show progress bar during scoring
     """
+
     model_name: str = "BAAI/bge-reranker-v2-m3"
     max_length: int = 8192  # BGE reranker supports longer context
     batch_size: int = 32
-    device: Optional[str] = None
+    device: str | None = None
     show_progress: bool = False
 
 
@@ -94,20 +96,21 @@ class RerankResult:
         original_rank: Position before re-ranking
         new_rank: Position after re-ranking
     """
-    id: Optional[str]
+
+    id: str | None
     content: str
     score: float
     original_rank: int
     new_rank: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
-            'id': self.id,
-            'content': self.content,
-            'score': self.score,
-            'original_rank': self.original_rank,
-            'new_rank': self.new_rank
+            "id": self.id,
+            "content": self.content,
+            "score": self.score,
+            "original_rank": self.original_rank,
+            "new_rank": self.new_rank,
         }
 
 
@@ -151,17 +154,17 @@ class CrossEncoderReranker:
 
     # Recommended models with their characteristics
     RECOMMENDED_MODELS = {
-        'fast': 'cross-encoder/ms-marco-MiniLM-L-6-v2',
-        'balanced': 'BAAI/bge-reranker-v2-m3',
-        'accurate': 'BAAI/bge-reranker-large',
-        'medical': 'BAAI/bge-reranker-v2-m3',  # Best for clinical/medical data
+        "fast": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+        "balanced": "BAAI/bge-reranker-v2-m3",
+        "accurate": "BAAI/bge-reranker-large",
+        "medical": "BAAI/bge-reranker-v2-m3",  # Best for clinical/medical data
     }
 
     def __init__(
         self,
-        config: Optional[RerankerConfig] = None,
-        model_name: Optional[str] = None,
-        device: Optional[str] = None
+        config: RerankerConfig | None = None,
+        model_name: str | None = None,
+        device: str | None = None,
     ):
         """Initialize Cross-Encoder reranker.
 
@@ -175,8 +178,7 @@ class CrossEncoderReranker:
         """
         if not CROSSENCODER_AVAILABLE:
             raise ImportError(
-                "sentence-transformers is required for CrossEncoderReranker. "
-                "Run: uv sync"
+                "sentence-transformers is required for CrossEncoderReranker. Run: uv sync"
             )
 
         # Resolve model name shortcuts
@@ -186,12 +188,11 @@ class CrossEncoderReranker:
         # Build config
         if config is None:
             config = RerankerConfig(
-                model_name=model_name or "BAAI/bge-reranker-v2-m3",
-                device=device
+                model_name=model_name or "BAAI/bge-reranker-v2-m3", device=device
             )
 
         self.config = config
-        self._model: Optional[CrossEncoder] = None
+        self._model: CrossEncoder | None = None
 
     @property
     def model(self) -> CrossEncoder:
@@ -199,18 +200,13 @@ class CrossEncoderReranker:
         if self._model is None:
             logger.info(f"Loading Cross-Encoder: {self.config.model_name}")
             self._model = CrossEncoder(
-                self.config.model_name,
-                max_length=self.config.max_length,
-                device=self.config.device
+                self.config.model_name, max_length=self.config.max_length, device=self.config.device
             )
         return self._model
 
     def rerank(
-        self,
-        query: str,
-        documents: List[str],
-        return_sorted: bool = False
-    ) -> Union[List[float], List[Tuple[int, float]]]:
+        self, query: str, documents: list[str], return_sorted: bool = False
+    ) -> list[float] | list[tuple[int, float]]:
         """Score documents for relevance to query.
 
         Args:
@@ -230,9 +226,7 @@ class CrossEncoderReranker:
 
         # Score all pairs
         scores = self.model.predict(
-            pairs,
-            batch_size=self.config.batch_size,
-            show_progress_bar=self.config.show_progress
+            pairs, batch_size=self.config.batch_size, show_progress_bar=self.config.show_progress
         )
 
         # Convert to Python floats
@@ -249,11 +243,11 @@ class CrossEncoderReranker:
     def rerank_with_details(
         self,
         query: str,
-        documents: List[str],
-        ids: Optional[List[str]] = None,
-        top_k: Optional[int] = None,
-        score_threshold: Optional[float] = None
-    ) -> List[RerankResult]:
+        documents: list[str],
+        ids: list[str] | None = None,
+        top_k: int | None = None,
+        score_threshold: float | None = None,
+    ) -> list[RerankResult]:
         """Re-rank documents and return detailed results.
 
         Args:
@@ -279,12 +273,7 @@ class CrossEncoderReranker:
         # Build result objects
         results = []
         for i, (doc_id, content, score) in enumerate(zip(ids, documents, scores), start=1):
-            results.append(RerankResult(
-                id=doc_id,
-                content=content,
-                score=score,
-                original_rank=i
-            ))
+            results.append(RerankResult(id=doc_id, content=content, score=score, original_rank=i))
 
         # Sort by score
         results.sort(key=lambda r: r.score, reverse=True)
@@ -303,11 +292,8 @@ class CrossEncoderReranker:
         return results
 
     def get_best(
-        self,
-        query: str,
-        documents: List[str],
-        ids: Optional[List[str]] = None
-    ) -> Optional[RerankResult]:
+        self, query: str, documents: list[str], ids: list[str] | None = None
+    ) -> RerankResult | None:
         """Get the single most relevant document.
 
         Args:
@@ -318,19 +304,12 @@ class CrossEncoderReranker:
         Returns:
             RerankResult for most relevant document, or None if empty
         """
-        results = self.rerank_with_details(
-            query,
-            documents,
-            ids=ids,
-            top_k=1
-        )
+        results = self.rerank_with_details(query, documents, ids=ids, top_k=1)
         return results[0] if results else None
 
     def batch_rerank(
-        self,
-        queries: List[str],
-        documents_per_query: List[List[str]]
-    ) -> List[List[float]]:
+        self, queries: list[str], documents_per_query: list[list[str]]
+    ) -> list[list[float]]:
         """Batch re-rank multiple queries.
 
         More efficient than calling rerank() multiple times when
@@ -362,38 +341,35 @@ class CrossEncoderReranker:
         all_scores = self.model.predict(
             all_pairs,
             batch_size=self.config.batch_size,
-            show_progress_bar=self.config.show_progress
+            show_progress_bar=self.config.show_progress,
         )
 
         # Split back into per-query scores
         results = []
         offset = 0
         for count in pair_counts:
-            query_scores = [float(s) for s in all_scores[offset:offset + count]]
+            query_scores = [float(s) for s in all_scores[offset : offset + count]]
             results.append(query_scores)
             offset += count
 
         return results
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get reranker statistics.
 
         Returns:
             Dictionary with model info
         """
         return {
-            'model_name': self.config.model_name,
-            'max_length': self.config.max_length,
-            'batch_size': self.config.batch_size,
-            'device': str(self.model.device) if self._model else self.config.device,
-            'model_loaded': self._model is not None
+            "model_name": self.config.model_name,
+            "max_length": self.config.max_length,
+            "batch_size": self.config.batch_size,
+            "device": str(self.model.device) if self._model else self.config.device,
+            "model_loaded": self._model is not None,
         }
 
 
-def create_reranker(
-    quality: str = "balanced",
-    device: Optional[str] = None
-) -> CrossEncoderReranker:
+def create_reranker(quality: str = "balanced", device: str | None = None) -> CrossEncoderReranker:
     """Create a Cross-Encoder reranker with preset quality level.
 
     Args:
@@ -404,16 +380,16 @@ def create_reranker(
         Configured CrossEncoderReranker
     """
     models = {
-        'fast': 'cross-encoder/ms-marco-MiniLM-L-6-v2',
-        'balanced': 'BAAI/bge-reranker-v2-m3',
-        'accurate': 'BAAI/bge-reranker-large',
-        'medical': 'BAAI/bge-reranker-v2-m3',  # Best for clinical/medical data
+        "fast": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+        "balanced": "BAAI/bge-reranker-v2-m3",
+        "accurate": "BAAI/bge-reranker-large",
+        "medical": "BAAI/bge-reranker-v2-m3",  # Best for clinical/medical data
     }
 
-    model_name = models.get(quality, models['balanced'])
+    model_name = models.get(quality, models["balanced"])
 
     # Use longer max_length for BGE models
-    max_length = 8192 if 'bge-reranker' in model_name else 512
+    max_length = 8192 if "bge-reranker" in model_name else 512
 
     config = RerankerConfig(model_name=model_name, max_length=max_length, device=device)
 

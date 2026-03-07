@@ -11,12 +11,12 @@ from .keyvault import Keyvault
 from .nuclear_clean import NuclearClean, SecureFileHandler
 from .phi_gate import PHIGateResult, phi_gate_check
 from .phi_sanitizer import sanitize_raw_jsonl
-from .rbac import RBAC, Role, Permission, User
+from .rbac import RBAC, Permission, Role, User
 from .zone_guard import (
     ZoneViolationError,
-    assert_not_raw,
     assert_clean_zone,
     assert_not_keyvault,
+    assert_not_raw,
     validate_paths,
 )
 

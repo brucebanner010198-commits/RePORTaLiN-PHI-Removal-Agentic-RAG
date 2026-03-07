@@ -49,18 +49,13 @@ See Also:
 
 import logging
 import os
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
 
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMProvider,
-    LLMResponse
-)
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['OllamaAdapter']
+__all__ = ["OllamaAdapter"]
 
 
 class OllamaAdapter(BaseLLMAdapter):
@@ -85,12 +80,12 @@ class OllamaAdapter(BaseLLMAdapter):
 
     def __init__(
         self,
-        api_key: Optional[str] = None,  # Not used, for interface compatibility
-        model: Optional[str] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,  # Not used, for interface compatibility
+        model: str | None = None,
+        base_url: str | None = None,
         timeout: int = 120,
         max_retries: int = 3,
-        **kwargs
+        **kwargs,
     ):
         """Initialize Ollama adapter.
 
@@ -111,10 +106,10 @@ class OllamaAdapter(BaseLLMAdapter):
 
         # Store generation defaults
         self._default_options = {
-            'temperature': kwargs.get('temperature', 0.7),
-            'top_p': kwargs.get('top_p', 0.95),
-            'top_k': kwargs.get('top_k', 40),
-            'repeat_penalty': kwargs.get('repeat_penalty', 1.1),
+            "temperature": kwargs.get("temperature", 0.7),
+            "top_p": kwargs.get("top_p", 0.95),
+            "top_k": kwargs.get("top_k", 40),
+            "repeat_penalty": kwargs.get("repeat_penalty", 1.1),
         }
 
         # Initialize base class
@@ -123,7 +118,7 @@ class OllamaAdapter(BaseLLMAdapter):
             model=self._model,
             base_url=self._base_url,
             timeout=timeout,
-            max_retries=max_retries
+            max_retries=max_retries,
         )
 
     @property
@@ -149,25 +144,20 @@ class OllamaAdapter(BaseLLMAdapter):
             try:
                 import httpx
             except ImportError:
-                raise ImportError(
-                    "httpx package is required. Run: uv sync"
-                )
+                raise ImportError("httpx package is required. Run: uv sync") from None
 
-            self._client = httpx.AsyncClient(
-                base_url=self._base_url,
-                timeout=float(self.timeout)
-            )
+            self._client = httpx.AsyncClient(base_url=self._base_url, timeout=float(self.timeout))
 
         return self._client
 
     async def generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate text from prompt.
 
@@ -186,10 +176,12 @@ class OllamaAdapter(BaseLLMAdapter):
 
         # Build options
         options = {
-            "temperature": temperature if temperature is not None else self._default_options['temperature'],
-            "top_p": kwargs.get('top_p', self._default_options['top_p']),
-            "top_k": kwargs.get('top_k', self._default_options['top_k']),
-            "repeat_penalty": kwargs.get('repeat_penalty', self._default_options['repeat_penalty']),
+            "temperature": temperature
+            if temperature is not None
+            else self._default_options["temperature"],
+            "top_p": kwargs.get("top_p", self._default_options["top_p"]),
+            "top_k": kwargs.get("top_k", self._default_options["top_k"]),
+            "repeat_penalty": kwargs.get("repeat_penalty", self._default_options["repeat_penalty"]),
         }
 
         if max_tokens:
@@ -199,12 +191,7 @@ class OllamaAdapter(BaseLLMAdapter):
             options["stop"] = stop_sequences
 
         # Build request
-        request_data = {
-            "model": self._model,
-            "prompt": prompt,
-            "stream": False,
-            "options": options
-        }
+        request_data = {"model": self._model, "prompt": prompt, "stream": False, "options": options}
 
         if system_prompt:
             request_data["system"] = system_prompt
@@ -227,16 +214,16 @@ class OllamaAdapter(BaseLLMAdapter):
                 model=data.get("model", self._model),
                 provider="ollama",
                 usage={
-                    'prompt_tokens': prompt_tokens,
-                    'completion_tokens': completion_tokens,
-                    'total_tokens': prompt_tokens + completion_tokens
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
                 },
                 finish_reason=data.get("done_reason", "stop"),
                 metadata={
-                    'total_duration': data.get("total_duration"),
-                    'load_duration': data.get("load_duration"),
-                    'eval_duration': data.get("eval_duration")
-                }
+                    "total_duration": data.get("total_duration"),
+                    "load_duration": data.get("load_duration"),
+                    "eval_duration": data.get("eval_duration"),
+                },
             )
 
         except Exception as e:
@@ -245,11 +232,11 @@ class OllamaAdapter(BaseLLMAdapter):
 
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        messages: list[LLMMessage],
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate response from chat messages.
 
@@ -266,16 +253,15 @@ class OllamaAdapter(BaseLLMAdapter):
         client = await self._get_client()
 
         # Convert to Ollama format
-        ollama_messages = [
-            {"role": msg.role, "content": msg.content}
-            for msg in messages
-        ]
+        ollama_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
 
         # Build options
         options = {
-            "temperature": temperature if temperature is not None else self._default_options['temperature'],
-            "top_p": kwargs.get('top_p', self._default_options['top_p']),
-            "top_k": kwargs.get('top_k', self._default_options['top_k']),
+            "temperature": temperature
+            if temperature is not None
+            else self._default_options["temperature"],
+            "top_p": kwargs.get("top_p", self._default_options["top_p"]),
+            "top_k": kwargs.get("top_k", self._default_options["top_k"]),
         }
 
         if max_tokens:
@@ -288,7 +274,7 @@ class OllamaAdapter(BaseLLMAdapter):
             "model": self._model,
             "messages": ollama_messages,
             "stream": False,
-            "options": options
+            "options": options,
         }
 
         try:
@@ -308,11 +294,11 @@ class OllamaAdapter(BaseLLMAdapter):
                 model=data.get("model", self._model),
                 provider="ollama",
                 usage={
-                    'prompt_tokens': prompt_tokens,
-                    'completion_tokens': completion_tokens,
-                    'total_tokens': prompt_tokens + completion_tokens
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens,
                 },
-                finish_reason=data.get("done_reason", "stop")
+                finish_reason=data.get("done_reason", "stop"),
             )
 
         except Exception as e:
@@ -322,11 +308,11 @@ class OllamaAdapter(BaseLLMAdapter):
     async def stream_generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream generate tokens.
 
@@ -344,7 +330,9 @@ class OllamaAdapter(BaseLLMAdapter):
         client = await self._get_client()
 
         options = {
-            "temperature": temperature if temperature is not None else self._default_options['temperature'],
+            "temperature": temperature
+            if temperature is not None
+            else self._default_options["temperature"],
         }
 
         if max_tokens:
@@ -353,12 +341,7 @@ class OllamaAdapter(BaseLLMAdapter):
         if stop_sequences:
             options["stop"] = stop_sequences
 
-        request_data = {
-            "model": self._model,
-            "prompt": prompt,
-            "stream": True,
-            "options": options
-        }
+        request_data = {"model": self._model, "prompt": prompt, "stream": True, "options": options}
 
         if system_prompt:
             request_data["system"] = system_prompt
@@ -430,7 +413,7 @@ class OllamaAdapter(BaseLLMAdapter):
             logger.error(f"Ollama connection validation failed: {e}")
             return False
 
-    async def list_models(self) -> List[str]:
+    async def list_models(self) -> list[str]:
         """List available models on Ollama server.
 
         Returns:
@@ -463,7 +446,7 @@ class OllamaAdapter(BaseLLMAdapter):
             response = await client.post(
                 "/api/pull",
                 json={"name": model_name},
-                timeout=None  # Pulling can take a long time
+                timeout=None,  # Pulling can take a long time
             )
             response.raise_for_status()
 

@@ -6,6 +6,7 @@ Acceptance criteria (main.instructions.md §6.2, §6.3):
   * Otherwise ALWAYS show a warning listing exactly what is missing.
   * Tests cover all 8 presence-flag combinations.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,10 +21,10 @@ from scripts.variables.variable_matcher import (
     match_variables,
 )
 
-
 # =========================================================================
 # Fixtures — minimal registry covering all 8 flag combos
 # =========================================================================
+
 
 def _reg(var: str, d: bool, ds: bool, p: bool, label: str = "") -> dict:
     return {
@@ -38,14 +39,14 @@ def _reg(var: str, d: bool, ds: bool, p: bool, label: str = "") -> dict:
 
 
 ALL_COMBOS_REGISTRY: list[dict] = [
-    _reg("ALL3", True, True, True, "Best case"),      # 0 warnings
-    _reg("DICT_DS", True, True, False),                # missing PDF
-    _reg("DICT_PDF", True, False, True),               # missing dataset
-    _reg("DS_PDF", False, True, True),                  # missing dictionary
-    _reg("DICT_ONLY", True, False, False),              # missing dataset + PDF
-    _reg("DS_ONLY", False, True, False),                # missing dictionary + PDF
-    _reg("PDF_ONLY", False, False, True),               # missing dictionary + dataset
-    _reg("NONE_FLAGS", False, False, False),            # all missing
+    _reg("ALL3", True, True, True, "Best case"),  # 0 warnings
+    _reg("DICT_DS", True, True, False),  # missing PDF
+    _reg("DICT_PDF", True, False, True),  # missing dataset
+    _reg("DS_PDF", False, True, True),  # missing dictionary
+    _reg("DICT_ONLY", True, False, False),  # missing dataset + PDF
+    _reg("DS_ONLY", False, True, False),  # missing dictionary + PDF
+    _reg("PDF_ONLY", False, False, True),  # missing dictionary + dataset
+    _reg("NONE_FLAGS", False, False, False),  # all missing
 ]
 
 EVIDENCE_MENTIONING_ALL = [
@@ -227,7 +228,8 @@ class TestLoadRegistry:
 
     def test_load_from_dir(self, tmp_path: Path) -> None:
         (tmp_path / "variables.jsonl").write_text(
-            json.dumps(_reg("X", True, True, True)) + "\n", encoding="utf-8",
+            json.dumps(_reg("X", True, True, True)) + "\n",
+            encoding="utf-8",
         )
         loaded = load_registry(tmp_path)
         assert len(loaded) == 1

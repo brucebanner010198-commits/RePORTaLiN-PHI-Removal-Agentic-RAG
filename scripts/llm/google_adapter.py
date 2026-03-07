@@ -46,18 +46,13 @@ See Also:
 
 import logging
 import os
-from typing import Any, AsyncIterator, Dict, List, Optional
+from collections.abc import AsyncIterator
 
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMProvider,
-    LLMResponse
-)
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['GoogleAdapter']
+__all__ = ["GoogleAdapter"]
 
 
 class GoogleAdapter(BaseLLMAdapter):
@@ -83,13 +78,13 @@ class GoogleAdapter(BaseLLMAdapter):
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        model: Optional[str] = None,
-        base_url: Optional[str] = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
         timeout: int = 60,
         max_retries: int = 3,
-        safety_settings: Optional[Dict] = None,
-        **kwargs
+        safety_settings: dict | None = None,
+        **kwargs,
     ):
         """Initialize Google AI adapter.
 
@@ -117,7 +112,7 @@ class GoogleAdapter(BaseLLMAdapter):
             model=self._model_name,
             base_url=base_url,
             timeout=timeout,
-            max_retries=max_retries
+            max_retries=max_retries,
         )
 
     @property
@@ -143,9 +138,7 @@ class GoogleAdapter(BaseLLMAdapter):
             try:
                 import google.generativeai as genai
             except ImportError:
-                raise ImportError(
-                    "google-generativeai package is required. Run: uv sync"
-                )
+                raise ImportError("google-generativeai package is required. Run: uv sync") from None
 
             # Configure API key
             if not self._configured:
@@ -157,21 +150,18 @@ class GoogleAdapter(BaseLLMAdapter):
             if self._safety_settings:
                 model_kwargs["safety_settings"] = self._safety_settings
 
-            self._model = genai.GenerativeModel(
-                model_name=self._model_name,
-                **model_kwargs
-            )
+            self._model = genai.GenerativeModel(model_name=self._model_name, **model_kwargs)
 
         return self._model
 
     async def generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate text from prompt.
 
@@ -206,39 +196,36 @@ class GoogleAdapter(BaseLLMAdapter):
         if stop_sequences:
             generation_config["stop_sequences"] = stop_sequences
 
-        if kwargs.get('top_p'):
-            generation_config["top_p"] = kwargs['top_p']
-        if kwargs.get('top_k'):
-            generation_config["top_k"] = kwargs['top_k']
+        if kwargs.get("top_p"):
+            generation_config["top_p"] = kwargs["top_p"]
+        if kwargs.get("top_k"):
+            generation_config["top_k"] = kwargs["top_k"]
 
         try:
             response = await model.generate_content_async(
-                full_prompt,
-                generation_config=generation_config
+                full_prompt, generation_config=generation_config
             )
 
             # Extract response
             content = response.text if response.text else ""
 
             # Get usage metadata if available
-            usage = {
-                'prompt_tokens': 0,
-                'completion_tokens': 0,
-                'total_tokens': 0
-            }
+            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-            if hasattr(response, 'usage_metadata'):
+            if hasattr(response, "usage_metadata"):
                 usage = {
-                    'prompt_tokens': getattr(response.usage_metadata, 'prompt_token_count', 0),
-                    'completion_tokens': getattr(response.usage_metadata, 'candidates_token_count', 0),
-                    'total_tokens': getattr(response.usage_metadata, 'total_token_count', 0)
+                    "prompt_tokens": getattr(response.usage_metadata, "prompt_token_count", 0),
+                    "completion_tokens": getattr(
+                        response.usage_metadata, "candidates_token_count", 0
+                    ),
+                    "total_tokens": getattr(response.usage_metadata, "total_token_count", 0),
                 }
 
             # Determine finish reason
             finish_reason = "stop"
             if response.candidates:
                 candidate = response.candidates[0]
-                if hasattr(candidate, 'finish_reason'):
+                if hasattr(candidate, "finish_reason"):
                     finish_reason = str(candidate.finish_reason.name).lower()
 
             return LLMResponse(
@@ -246,7 +233,7 @@ class GoogleAdapter(BaseLLMAdapter):
                 model=self._model_name,
                 provider="google",
                 usage=usage,
-                finish_reason=finish_reason
+                finish_reason=finish_reason,
             )
 
         except Exception as e:
@@ -255,11 +242,11 @@ class GoogleAdapter(BaseLLMAdapter):
 
     async def generate_chat(
         self,
-        messages: List[LLMMessage],
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        messages: list[LLMMessage],
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> LLMResponse:
         """Generate response from chat messages.
 
@@ -310,23 +297,20 @@ class GoogleAdapter(BaseLLMAdapter):
                 last_message = f"{system_prompt}\n\n{last_message}"
 
             response = await chat.send_message_async(
-                last_message,
-                generation_config=generation_config
+                last_message, generation_config=generation_config
             )
 
             content = response.text if response.text else ""
 
-            usage = {
-                'prompt_tokens': 0,
-                'completion_tokens': 0,
-                'total_tokens': 0
-            }
+            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-            if hasattr(response, 'usage_metadata'):
+            if hasattr(response, "usage_metadata"):
                 usage = {
-                    'prompt_tokens': getattr(response.usage_metadata, 'prompt_token_count', 0),
-                    'completion_tokens': getattr(response.usage_metadata, 'candidates_token_count', 0),
-                    'total_tokens': getattr(response.usage_metadata, 'total_token_count', 0)
+                    "prompt_tokens": getattr(response.usage_metadata, "prompt_token_count", 0),
+                    "completion_tokens": getattr(
+                        response.usage_metadata, "candidates_token_count", 0
+                    ),
+                    "total_tokens": getattr(response.usage_metadata, "total_token_count", 0),
                 }
 
             return LLMResponse(
@@ -334,7 +318,7 @@ class GoogleAdapter(BaseLLMAdapter):
                 model=self._model_name,
                 provider="google",
                 usage=usage,
-                finish_reason="stop"
+                finish_reason="stop",
             )
 
         except Exception as e:
@@ -344,11 +328,11 @@ class GoogleAdapter(BaseLLMAdapter):
     async def stream_generate(
         self,
         prompt: str,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        system_prompt: Optional[str] = None,
-        stop_sequences: Optional[List[str]] = None,
-        **kwargs
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        **kwargs,
     ) -> AsyncIterator[str]:
         """Stream generate tokens.
 
@@ -382,9 +366,7 @@ class GoogleAdapter(BaseLLMAdapter):
 
         try:
             response = await model.generate_content_async(
-                full_prompt,
-                generation_config=generation_config,
-                stream=True
+                full_prompt, generation_config=generation_config, stream=True
             )
 
             async for chunk in response:
@@ -424,8 +406,7 @@ class GoogleAdapter(BaseLLMAdapter):
 
             # Quick test with minimal tokens
             response = await model.generate_content_async(
-                "Hi",
-                generation_config={"max_output_tokens": 5}
+                "Hi", generation_config={"max_output_tokens": 5}
             )
 
             return bool(response.text)

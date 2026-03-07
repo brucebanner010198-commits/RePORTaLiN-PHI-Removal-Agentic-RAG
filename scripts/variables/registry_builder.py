@@ -11,6 +11,7 @@ The registry is the single source of truth for what variables exist in
 a study.  Downstream consumers (RAG graph, analyst agent, guardrails)
 read ONLY from this file.
 """
+
 from __future__ import annotations
 
 import json
@@ -84,7 +85,8 @@ def _variables_from_datasets(jsonl_dir: Path) -> set[str]:
 
 
 def _variables_from_pdfs(
-    jsonl_dir: Path, known_variables: set[str],
+    jsonl_dir: Path,
+    known_variables: set[str],
 ) -> set[str]:
     """Check which *known_variables* appear in PDF JSONL text fields.
 
@@ -106,10 +108,7 @@ def _variables_from_pdfs(
         return set()
 
     # Pre-compile one pattern per known variable (word-boundary, case-insensitive)
-    patterns = {
-        var: re.compile(rf"\b{re.escape(var)}\b", re.IGNORECASE)
-        for var in known_variables
-    }
+    patterns = {var: re.compile(rf"\b{re.escape(var)}\b", re.IGNORECASE) for var in known_variables}
 
     found: set[str] = set()
     for jf in sorted(jsonl_dir.rglob("*.jsonl")):
@@ -190,15 +189,17 @@ def build_variable_registry(
     registry: list[dict[str, Any]] = []
     for name in sorted(all_names):
         meta = dict_vars.get(name, {})
-        registry.append({
-            "variable": name,
-            "label": meta.get("label", ""),
-            "type": meta.get("type", ""),
-            "table": meta.get("table", ""),
-            "in_dictionary": name in dict_vars,
-            "in_dataset": name in dataset_cols,
-            "in_pdf": name in pdf_mentions,
-        })
+        registry.append(
+            {
+                "variable": name,
+                "label": meta.get("label", ""),
+                "type": meta.get("type", ""),
+                "table": meta.get("table", ""),
+                "in_dictionary": name in dict_vars,
+                "in_dataset": name in dataset_cols,
+                "in_pdf": name in pdf_mentions,
+            }
+        )
 
     # Persist
     out_file = output_dir / "variables.jsonl"

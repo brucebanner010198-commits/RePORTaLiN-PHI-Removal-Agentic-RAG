@@ -38,11 +38,11 @@ See Also:
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Protocol
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['GenerationNode', 'GenerationConfig', 'GenerationResult']
+__all__ = ["GenerationNode", "GenerationConfig", "GenerationResult"]
 
 
 class LLMProtocol(Protocol):
@@ -66,13 +66,14 @@ class GenerationConfig:
         min_evidence_docs: Minimum docs needed to answer
         system_prompt: Optional system prompt
     """
+
     max_tokens: int = 1024
     temperature: float = 0.3
     include_citations: bool = True
     include_confidence: bool = True
     allow_uncertainty: bool = True
     min_evidence_docs: int = 1
-    system_prompt: Optional[str] = None
+    system_prompt: str | None = None
 
 
 @dataclass
@@ -86,20 +87,21 @@ class GenerationResult:
         is_uncertain: Whether answer expresses uncertainty
         metadata: Additional generation metadata
     """
+
     answer: str = ""
-    citations: List[Dict[str, str]] = field(default_factory=list)
+    citations: list[dict[str, str]] = field(default_factory=list)
     confidence: str = "medium"
     is_uncertain: bool = False
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary."""
         return {
             "answer": self.answer,
             "citations": self.citations,
             "confidence": self.confidence,
             "is_uncertain": self.is_uncertain,
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
 
@@ -161,9 +163,7 @@ class GenerationNode:
     """
 
     def __init__(
-        self,
-        llm_adapter: Optional[LLMProtocol] = None,
-        config: Optional[GenerationConfig] = None
+        self, llm_adapter: LLMProtocol | None = None, config: GenerationConfig | None = None
     ):
         """Initialize generation node.
 
@@ -175,10 +175,7 @@ class GenerationNode:
         self.config = config or GenerationConfig()
 
     def generate(
-        self,
-        query: str,
-        documents: List[Dict[str, Any]],
-        retry_guidance: str = ""
+        self, query: str, documents: list[dict[str, Any]], retry_guidance: str = ""
     ) -> GenerationResult:
         """Generate an answer from documents.
 
@@ -219,15 +216,13 @@ class GenerationNode:
             system_prompt=system_prompt,
             documents=doc_text,
             query=query,
-            retry_guidance=retry_section
+            retry_guidance=retry_section,
         )
 
         # Generate response
         try:
             response = self.llm_adapter.generate(
-                prompt,
-                max_tokens=self.config.max_tokens,
-                temperature=self.config.temperature
+                prompt, max_tokens=self.config.max_tokens, temperature=self.config.temperature
             )
 
             result.answer = response.strip()
@@ -238,9 +233,7 @@ class GenerationNode:
 
             # Estimate confidence
             if self.config.include_confidence:
-                result.confidence = self._estimate_confidence(
-                    response, documents
-                )
+                result.confidence = self._estimate_confidence(response, documents)
 
             # Check for uncertainty
             result.is_uncertain = self._check_uncertainty(response)
@@ -248,7 +241,7 @@ class GenerationNode:
             result.metadata = {
                 "num_documents": len(documents),
                 "prompt_length": len(prompt),
-                "retry_guidance": bool(retry_guidance)
+                "retry_guidance": bool(retry_guidance),
             }
 
         except Exception as e:
@@ -259,9 +252,7 @@ class GenerationNode:
         return result
 
     def _generate_without_llm(
-        self,
-        query: str,
-        documents: List[Dict[str, Any]]
+        self, query: str, documents: list[dict[str, Any]]
     ) -> GenerationResult:
         """Generate simple response without LLM.
 
@@ -282,26 +273,26 @@ class GenerationNode:
             excerpt = content[:200] + "..." if len(content) > 200 else content
             excerpts.append(f"[Doc {i}]: {excerpt}")
 
-            citations.append({
-                "doc_num": i,
-                "doc_id": doc.get("id", f"doc_{i}"),
-                "source": doc.get("source", "unknown")
-            })
+            citations.append(
+                {
+                    "doc_num": i,
+                    "doc_id": doc.get("id", f"doc_{i}"),
+                    "source": doc.get("source", "unknown"),
+                }
+            )
 
-        answer = f"Based on the retrieved documents:\n\n" + "\n\n".join(excerpts)
+        answer = "Based on the retrieved documents:\n\n" + "\n\n".join(excerpts)
 
         return GenerationResult(
             answer=answer,
             citations=citations,
             confidence="low",
             is_uncertain=True,
-            metadata={"method": "extractive", "num_documents": len(documents)}
+            metadata={"method": "extractive", "num_documents": len(documents)},
         )
 
     def _generate_uncertain_response(
-        self,
-        query: str,
-        documents: List[Dict[str, Any]]
+        self, query: str, documents: list[dict[str, Any]]
     ) -> GenerationResult:
         """Generate response for insufficient evidence.
 
@@ -336,10 +327,10 @@ class GenerationNode:
             citations=[],
             confidence="low",
             is_uncertain=True,
-            metadata={"reason": "insufficient_evidence"}
+            metadata={"reason": "insufficient_evidence"},
         )
 
-    def _format_documents(self, documents: List[Dict[str, Any]]) -> str:
+    def _format_documents(self, documents: list[dict[str, Any]]) -> str:
         """Format documents for prompt.
 
         Args:
@@ -363,10 +354,8 @@ class GenerationNode:
         return "\n\n".join(parts)
 
     def _extract_citations(
-        self,
-        response: str,
-        documents: List[Dict[str, Any]]
-    ) -> List[Dict[str, str]]:
+        self, response: str, documents: list[dict[str, Any]]
+    ) -> list[dict[str, str]]:
         """Extract citations from response.
 
         Args:
@@ -379,7 +368,7 @@ class GenerationNode:
         citations = []
 
         # Find all [Doc N] patterns
-        pattern = r'\[Doc(?:ument)?\s*(\d+)\]'
+        pattern = r"\[Doc(?:ument)?\s*(\d+)\]"
         matches = re.findall(pattern, response, re.IGNORECASE)
 
         seen_nums = set()
@@ -389,22 +378,20 @@ class GenerationNode:
                 if doc_num not in seen_nums and 1 <= doc_num <= len(documents):
                     seen_nums.add(doc_num)
                     doc = documents[doc_num - 1]
-                    citations.append({
-                        "doc_num": doc_num,
-                        "doc_id": doc.get("id", f"doc_{doc_num}"),
-                        "source": doc.get("source", "unknown"),
-                        "score": doc.get("score", 0.0)
-                    })
+                    citations.append(
+                        {
+                            "doc_num": doc_num,
+                            "doc_id": doc.get("id", f"doc_{doc_num}"),
+                            "source": doc.get("source", "unknown"),
+                            "score": doc.get("score", 0.0),
+                        }
+                    )
             except (ValueError, IndexError):
                 continue
 
         return citations
 
-    def _estimate_confidence(
-        self,
-        response: str,
-        documents: List[Dict[str, Any]]
-    ) -> str:
+    def _estimate_confidence(self, response: str, documents: list[dict[str, Any]]) -> str:
         """Estimate response confidence.
 
         Args:
@@ -417,13 +404,22 @@ class GenerationNode:
         # Heuristic confidence estimation
 
         # Count citations
-        citation_count = len(re.findall(r'\[Doc(?:ument)?\s*\d+\]', response, re.IGNORECASE))
+        citation_count = len(re.findall(r"\[Doc(?:ument)?\s*\d+\]", response, re.IGNORECASE))
 
         # Check for uncertainty language
         uncertainty_phrases = [
-            'may', 'might', 'could', 'possibly', 'perhaps',
-            'uncertain', 'unclear', 'not sure', 'limited',
-            'insufficient', 'cannot', "don't have"
+            "may",
+            "might",
+            "could",
+            "possibly",
+            "perhaps",
+            "uncertain",
+            "unclear",
+            "not sure",
+            "limited",
+            "insufficient",
+            "cannot",
+            "don't have",
         ]
         response_lower = response.lower()
         uncertainty_count = sum(1 for p in uncertainty_phrases if p in response_lower)
@@ -458,16 +454,13 @@ class GenerationNode:
             "not enough evidence",
             "unclear from the documents",
             "no relevant information",
-            "unable to determine"
+            "unable to determine",
         ]
 
         response_lower = response.lower()
         return any(ind in response_lower for ind in uncertainty_indicators)
 
-    def _summarize_document_topics(
-        self,
-        documents: List[Dict[str, Any]]
-    ) -> str:
+    def _summarize_document_topics(self, documents: list[dict[str, Any]]) -> str:
         """Summarize topics covered by documents.
 
         Args:
@@ -481,7 +474,7 @@ class GenerationNode:
         for doc in documents:
             content = doc.get("content", "")
             # Simple term extraction
-            words = re.findall(r'\b[A-Z][A-Za-z]{3,}\b', content)
+            words = re.findall(r"\b[A-Z][A-Za-z]{3,}\b", content)
             all_terms.extend(words[:5])
 
         # Get unique terms
@@ -492,7 +485,7 @@ class GenerationNode:
         else:
             return "general clinical research data"
 
-    def __call__(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
         """LangGraph node interface.
 
         Args:
@@ -513,14 +506,14 @@ class GenerationNode:
             "citations": result.citations,
             "answer_confidence": result.confidence,
             "answer_is_uncertain": result.is_uncertain,
-            "generation_metadata": result.metadata
+            "generation_metadata": result.metadata,
         }
 
 
 def create_generation_node(
-    llm_adapter: Optional[LLMProtocol] = None,
+    llm_adapter: LLMProtocol | None = None,
     include_citations: bool = True,
-    allow_uncertainty: bool = True
+    allow_uncertainty: bool = True,
 ) -> GenerationNode:
     """Create a generation node with common settings.
 
@@ -533,8 +526,7 @@ def create_generation_node(
         Configured GenerationNode
     """
     config = GenerationConfig(
-        include_citations=include_citations,
-        allow_uncertainty=allow_uncertainty
+        include_citations=include_citations, allow_uncertainty=allow_uncertainty
     )
 
     return GenerationNode(llm_adapter=llm_adapter, config=config)

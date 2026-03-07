@@ -5,18 +5,17 @@ Provides asymmetric encryption for sensitive log data.
 Only maintainers with the private key can decrypt logs.
 """
 
+import base64
+import gzip
+import json
+import logging
+import os
 import sys
-from pathlib import Path
-from typing import Optional, Dict, Any, Union
 from dataclasses import dataclass, field
 from datetime import datetime
-import json
-import base64
-import os
-import hashlib
-import logging
 from logging.handlers import RotatingFileHandler
-import gzip
+from pathlib import Path
+from typing import Any
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -24,10 +23,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 # Cryptography imports (optional but recommended)
 try:
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa, padding
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
     CRYPTO_AVAILABLE = True
 except ImportError:
     CRYPTO_AVAILABLE = False
@@ -38,8 +38,8 @@ class LogEncryptionConfig:
     """Configuration for encrypted logging."""
 
     # Key paths
-    public_key_path: Optional[Path] = None
-    private_key_path: Optional[Path] = None
+    public_key_path: Path | None = None
+    private_key_path: Path | None = None
 
     # Encryption settings
     enable_encryption: bool = True
@@ -51,11 +51,24 @@ class LogEncryptionConfig:
     backup_count: int = 5
 
     # Sensitive fields to always encrypt
-    sensitive_fields: set = field(default_factory=lambda: {
-        "patient_id", "subject_id", "ssn", "mrn", "dob",
-        "name", "email", "phone", "address", "ip_address",
-        "password", "token", "api_key", "secret"
-    })
+    sensitive_fields: set = field(
+        default_factory=lambda: {
+            "patient_id",
+            "subject_id",
+            "ssn",
+            "mrn",
+            "dob",
+            "name",
+            "email",
+            "phone",
+            "address",
+            "ip_address",
+            "password",
+            "token",
+            "api_key",
+            "secret",
+        }
+    )
 
 
 class LogEncryption:
@@ -66,7 +79,7 @@ class LogEncryption:
     Only the maintainer's private key can decrypt logs.
     """
 
-    def __init__(self, config: Optional[LogEncryptionConfig] = None):
+    def __init__(self, config: LogEncryptionConfig | None = None):
         """Initialize log encryption."""
         self.config = config or LogEncryptionConfig()
         self._public_key = None
@@ -90,9 +103,7 @@ class LogEncryption:
 
         # Generate private key
         private_key = rsa.generate_private_key(
-            public_exponent=65537,
-            key_size=key_size,
-            backend=default_backend()
+            public_exponent=65537, key_size=key_size, backend=default_backend()
         )
 
         # Get public key
@@ -102,22 +113,17 @@ class LogEncryption:
         private_pem = private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=serialization.NoEncryption()
+            encryption_algorithm=serialization.NoEncryption(),
         )
 
         public_pem = public_key.public_bytes(
             encoding=serialization.Encoding.PEM,
-            format=serialization.PublicFormat.SubjectPublicKeyInfo
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
 
         return public_pem, private_pem
 
-    def save_keypair(
-        self,
-        public_key_path: Path,
-        private_key_path: Path,
-        key_size: int = 4096
-    ):
+    def save_keypair(self, public_key_path: Path, private_key_path: Path, key_size: int = 4096):
         """Generate and save a new keypair to files."""
         public_pem, private_pem = self.generate_keypair(key_size)
 
@@ -132,7 +138,7 @@ class LogEncryption:
         self.config.public_key_path = public_key_path
         self.config.private_key_path = private_key_path
 
-    def load_public_key(self, key_path: Optional[Path] = None) -> bool:
+    def load_public_key(self, key_path: Path | None = None) -> bool:
         """Load public key for encryption."""
         if not CRYPTO_AVAILABLE:
             return False
@@ -144,14 +150,13 @@ class LogEncryption:
         try:
             key_data = key_path.read_bytes()
             self._public_key = serialization.load_pem_public_key(
-                key_data,
-                backend=default_backend()
+                key_data, backend=default_backend()
             )
             return True
         except Exception:
             return False
 
-    def load_private_key(self, key_path: Optional[Path] = None) -> bool:
+    def load_private_key(self, key_path: Path | None = None) -> bool:
         """Load private key for decryption."""
         if not CRYPTO_AVAILABLE:
             return False
@@ -163,15 +168,13 @@ class LogEncryption:
         try:
             key_data = key_path.read_bytes()
             self._private_key = serialization.load_pem_private_key(
-                key_data,
-                password=None,
-                backend=default_backend()
+                key_data, password=None, backend=default_backend()
             )
             return True
         except Exception:
             return False
 
-    def encrypt(self, data: Union[str, bytes, dict]) -> str:
+    def encrypt(self, data: str | bytes | dict) -> str:
         """
         Encrypt data using hybrid RSA+AES encryption.
 
@@ -189,9 +192,9 @@ class LogEncryption:
 
         # Convert to bytes
         if isinstance(data, dict):
-            data = json.dumps(data).encode('utf-8')
+            data = json.dumps(data).encode("utf-8")
         elif isinstance(data, str):
-            data = data.encode('utf-8')
+            data = data.encode("utf-8")
 
         # Compress if enabled
         if self.config.compress_logs:
@@ -202,11 +205,7 @@ class LogEncryption:
         iv = os.urandom(16)
 
         # Encrypt data with AES
-        cipher = Cipher(
-            algorithms.AES(aes_key),
-            modes.GCM(iv),
-            backend=default_backend()
-        )
+        cipher = Cipher(algorithms.AES(aes_key), modes.GCM(iv), backend=default_backend())
         encryptor = cipher.encryptor()
         ciphertext = encryptor.update(data) + encryptor.finalize()
 
@@ -214,10 +213,8 @@ class LogEncryption:
         encrypted_key = self._public_key.encrypt(
             aes_key,
             padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None
-            )
+                mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None
+            ),
         )
 
         # Combine: encrypted_key + iv + tag + ciphertext
@@ -227,12 +224,12 @@ class LogEncryption:
             "i": base64.b64encode(iv).decode(),  # IV
             "t": base64.b64encode(encryptor.tag).decode(),  # GCM auth tag
             "c": base64.b64encode(ciphertext).decode(),  # Ciphertext
-            "z": self.config.compress_logs  # Compressed flag
+            "z": self.config.compress_logs,  # Compressed flag
         }
 
         return f"ENC:{base64.b64encode(json.dumps(envelope).encode()).decode()}"
 
-    def decrypt(self, encrypted_data: str) -> Union[str, dict]:
+    def decrypt(self, encrypted_data: str) -> str | dict:
         """
         Decrypt data encrypted with encrypt().
 
@@ -267,18 +264,12 @@ class LogEncryption:
         aes_key = self._private_key.decrypt(
             encrypted_key,
             padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None
-            )
+                mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None
+            ),
         )
 
         # Decrypt data with AES
-        cipher = Cipher(
-            algorithms.AES(aes_key),
-            modes.GCM(iv, tag),
-            backend=default_backend()
-        )
+        cipher = Cipher(algorithms.AES(aes_key), modes.GCM(iv, tag), backend=default_backend())
         decryptor = cipher.decryptor()
         plaintext = decryptor.update(ciphertext) + decryptor.finalize()
 
@@ -287,7 +278,7 @@ class LogEncryption:
             plaintext = gzip.decompress(plaintext)
 
         # Decode and return
-        decoded = plaintext.decode('utf-8')
+        decoded = plaintext.decode("utf-8")
         try:
             return json.loads(decoded)
         except json.JSONDecodeError:
@@ -306,10 +297,7 @@ class LogEncryption:
         """
         # Check if field is sensitive
         field_lower = field_name.lower()
-        is_sensitive = any(
-            sensitive in field_lower
-            for sensitive in self.config.sensitive_fields
-        )
+        is_sensitive = any(sensitive in field_lower for sensitive in self.config.sensitive_fields)
 
         if is_sensitive and value is not None:
             return self.encrypt(str(value))
@@ -319,12 +307,7 @@ class LogEncryption:
 class EncryptedLogFormatter(logging.Formatter):
     """Log formatter that encrypts sensitive data."""
 
-    def __init__(
-        self,
-        encryption: Optional[LogEncryption] = None,
-        *args,
-        **kwargs
-    ):
+    def __init__(self, encryption: LogEncryption | None = None, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.encryption = encryption
 
@@ -343,7 +326,7 @@ class EncryptedLogFormatter(logging.Formatter):
                 "message": message,
                 "module": record.module,
                 "function": record.funcName,
-                "line": record.lineno
+                "line": record.lineno,
             }
 
             # Add extra fields
@@ -368,11 +351,7 @@ class EncryptedLogger:
     - Decryption utility for maintainers
     """
 
-    def __init__(
-        self,
-        name: str,
-        config: Optional[LogEncryptionConfig] = None
-    ):
+    def __init__(self, name: str, config: LogEncryptionConfig | None = None):
         """
         Initialize encrypted logger.
 
@@ -405,33 +384,25 @@ class EncryptedLogger:
         file_handler = RotatingFileHandler(
             encrypted_log_path,
             maxBytes=self.config.max_log_size,
-            backupCount=self.config.backup_count
+            backupCount=self.config.backup_count,
         )
         file_handler.setLevel(logging.DEBUG)
-        file_handler.setFormatter(EncryptedLogFormatter(
-            encryption=self.encryption,
-            fmt="%(message)s"
-        ))
+        file_handler.setFormatter(
+            EncryptedLogFormatter(encryption=self.encryption, fmt="%(message)s")
+        )
         self.logger.addHandler(file_handler)
 
         # Console handler (no encryption, minimal info)
         console_handler = logging.StreamHandler()
         console_handler.setLevel(logging.INFO)
-        console_handler.setFormatter(logging.Formatter(
-            "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-        ))
+        console_handler.setFormatter(
+            logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+        )
         self.logger.addHandler(console_handler)
 
-    def _log(
-        self,
-        level: int,
-        msg: str,
-        extra_data: Optional[Dict[str, Any]] = None
-    ):
+    def _log(self, level: int, msg: str, extra_data: dict[str, Any] | None = None):
         """Log a message with optional extra data."""
-        record = self.logger.makeRecord(
-            self.name, level, "", 0, msg, (), None
-        )
+        record = self.logger.makeRecord(self.name, level, "", 0, msg, (), None)
         if extra_data:
             record.extra_data = extra_data
         self.logger.handle(record)
@@ -471,15 +442,13 @@ class EncryptedLogger:
             "audit_user": user,
             "audit_resource": resource,
             "audit_timestamp": datetime.utcnow().isoformat(),
-            **kwargs
+            **kwargs,
         }
         self._log(logging.INFO, f"AUDIT: {action} by {user} on {resource}", audit_data)
 
 
 def decrypt_log_file(
-    log_path: Path,
-    private_key_path: Path,
-    output_path: Optional[Path] = None
+    log_path: Path, private_key_path: Path, output_path: Path | None = None
 ) -> Path:
     """
     Decrypt an encrypted log file.
@@ -498,7 +467,7 @@ def decrypt_log_file(
 
     output_path = output_path or log_path.with_suffix(".decrypted.log")
 
-    with open(log_path, 'r') as f_in, open(output_path, 'w') as f_out:
+    with open(log_path) as f_in, open(output_path, "w") as f_out:
         for line in f_in:
             line = line.strip()
             if line:
@@ -528,10 +497,7 @@ if __name__ == "__main__":
 
     if args.generate_keys:
         encryption = LogEncryption()
-        encryption.save_keypair(
-            Path("logs/log_public.pem"),
-            Path("logs/log_private.pem")
-        )
+        encryption.save_keypair(Path("logs/log_public.pem"), Path("logs/log_private.pem"))
         print("Keypair generated:")
         print("  Public key: logs/log_public.pem")
         print("  Private key: logs/log_private.pem")
@@ -543,9 +509,7 @@ if __name__ == "__main__":
             sys.exit(1)
 
         output = decrypt_log_file(
-            Path(args.decrypt),
-            Path(args.key),
-            Path(args.output) if args.output else None
+            Path(args.decrypt), Path(args.key), Path(args.output) if args.output else None
         )
         print(f"Decrypted log written to: {output}")
 
@@ -553,7 +517,7 @@ if __name__ == "__main__":
         # Demo logging
         config = LogEncryptionConfig(
             log_dir=Path("logs"),
-            enable_encryption=False  # Disable for demo
+            enable_encryption=False,  # Disable for demo
         )
         logger = EncryptedLogger("demo", config)
 

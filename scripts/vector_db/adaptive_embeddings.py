@@ -150,26 +150,26 @@ Note:
 
 import time
 import warnings
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Union, Tuple
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 
 # Sentence-transformers for embedding generation
 try:
     from sentence_transformers import SentenceTransformer
+
     SENTENCE_TRANSFORMERS_AVAILABLE = True
 except ImportError:
     SENTENCE_TRANSFORMERS_AVAILABLE = False
-    warnings.warn(
-        "sentence-transformers not installed. "
-        "Run: uv sync"
-    )
+    warnings.warn("sentence-transformers not installed. Run: uv sync", stacklevel=2)
 
 # Import model constants from embeddings module (avoid duplication)
-from .embeddings import EmbeddingModel
 from scripts.utils import logging_system as log
+
+from .embeddings import EmbeddingModel
 
 # Configure logging
 logger = log.get_logger(__name__)
@@ -201,6 +201,7 @@ MEDICAL_KEYWORD_THRESHOLD = 0.15  # 15% of tokens must be medical
 # ENUMS
 # ============================================================================
 
+
 class QueryType(Enum):
     """Query content classification types for adaptive model routing.
 
@@ -222,6 +223,7 @@ class QueryType(Enum):
         >>> QueryType.GENERAL
         <QueryType.GENERAL: 'general'>
     """
+
     MEDICAL = "medical"
     GENERAL = "general"
     MIXED = "mixed"
@@ -246,6 +248,7 @@ class ModelType(Enum):
         >>> ModelType.MINILM.value
         'sentence-transformers/all-MiniLM-L6-v2'
     """
+
     BIOLORD = MEDICAL_MODEL_ID
     MINILM = GENERAL_MODEL_ID
 
@@ -253,6 +256,7 @@ class ModelType(Enum):
 # ============================================================================
 # DATA CLASSES
 # ============================================================================
+
 
 @dataclass
 class EmbeddingResult:
@@ -294,13 +298,14 @@ class EmbeddingResult:
         Use to_dict() for JSON serialization (numpy arrays not JSON-serializable).
         Model selection visible via model_used and query_types attributes.
     """
+
     embeddings: np.ndarray
-    model_used: List[str] = field(default_factory=list)
-    query_types: List[QueryType] = field(default_factory=list)
-    token_counts: List[int] = field(default_factory=list)
+    model_used: list[str] = field(default_factory=list)
+    query_types: list[QueryType] = field(default_factory=list)
+    token_counts: list[int] = field(default_factory=list)
     processing_time: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert result to dictionary for JSON serialization.
 
         Converts EmbeddingResult to plain Python dict with JSON-serializable types.
@@ -328,13 +333,14 @@ class EmbeddingResult:
             "model_used": self.model_used,
             "query_types": [qt.value for qt in self.query_types],
             "token_counts": self.token_counts,
-            "processing_time": self.processing_time
+            "processing_time": self.processing_time,
         }
 
 
 # ============================================================================
 # MAIN CLASS
 # ============================================================================
+
 
 class AdaptiveEmbedder:
     """Adaptive embedding system with intelligent medical/general model routing.
@@ -410,11 +416,11 @@ class AdaptiveEmbedder:
         self,
         medical_model: str = MEDICAL_MODEL_ID,
         general_model: str = GENERAL_MODEL_ID,
-        medical_keywords: Optional[List[str]] = None,
-        cache_dir: Optional[Union[str, Path]] = None,
+        medical_keywords: list[str] | None = None,
+        cache_dir: str | Path | None = None,
         batch_size: int = DEFAULT_BATCH_SIZE,
-        device: Optional[str] = None,
-        show_progress: bool = False
+        device: str | None = None,
+        show_progress: bool = False,
     ):
         """Initialize adaptive embedder with medical and general models.
 
@@ -477,10 +483,7 @@ class AdaptiveEmbedder:
             uses simple token matching (fast, no ML inference required).
         """
         if not SENTENCE_TRANSFORMERS_AVAILABLE:
-            raise ImportError(
-                "sentence-transformers is required. "
-                "Run: uv sync"
-            )
+            raise ImportError("sentence-transformers is required. Run: uv sync")
 
         self.batch_size = batch_size
         self.target_dim = TARGET_DIM
@@ -508,7 +511,7 @@ class AdaptiveEmbedder:
                 device=device,
                 batch_size=batch_size,
                 cache_dir=self.cache_dir,
-                show_progress=False  # AdaptiveEmbedder controls progress display
+                show_progress=False,  # AdaptiveEmbedder controls progress display
             )
 
             # General model (all-MiniLM-L6-v2, 384 dims)
@@ -518,7 +521,7 @@ class AdaptiveEmbedder:
                 device=device,
                 batch_size=batch_size,
                 cache_dir=self.cache_dir,
-                show_progress=False  # AdaptiveEmbedder controls progress display
+                show_progress=False,  # AdaptiveEmbedder controls progress display
             )
 
             # Extract underlying SentenceTransformer models for backward compatibility
@@ -551,7 +554,6 @@ class AdaptiveEmbedder:
         except Exception as e:
             logger.error(f"Failed to initialize adaptive embedder: {e}")
             raise RuntimeError(f"Model loading failed: {e}") from e
-
 
     def _get_default_medical_keywords(self) -> set:
         """Get default medical keyword set for content classification.
@@ -590,39 +592,99 @@ class AdaptiveEmbedder:
         """
         return {
             # Diseases and conditions
-            "tuberculosis", "tb", "hiv", "aids", "pneumonia", "malaria",
-            "hepatitis", "diabetes", "hypertension", "anemia", "sepsis",
-            "infection", "disease", "syndrome", "disorder",
-
+            "tuberculosis",
+            "tb",
+            "hiv",
+            "aids",
+            "pneumonia",
+            "malaria",
+            "hepatitis",
+            "diabetes",
+            "hypertension",
+            "anemia",
+            "sepsis",
+            "infection",
+            "disease",
+            "syndrome",
+            "disorder",
             # Symptoms
-            "symptom", "cough", "fever", "fatigue", "pain", "dyspnea",
-            "hemoptysis", "weight loss", "night sweats", "lymphadenopathy",
-            "nausea", "vomiting", "diarrhea", "headache",
-
+            "symptom",
+            "cough",
+            "fever",
+            "fatigue",
+            "pain",
+            "dyspnea",
+            "hemoptysis",
+            "weight loss",
+            "night sweats",
+            "lymphadenopathy",
+            "nausea",
+            "vomiting",
+            "diarrhea",
+            "headache",
             # Clinical terms
-            "patient", "subject", "clinical", "medical", "diagnosis",
-            "treatment", "therapy", "medication", "drug", "prophylaxis",
-            "adverse event", "complication", "prognosis", "mortality",
-
+            "patient",
+            "subject",
+            "clinical",
+            "medical",
+            "diagnosis",
+            "treatment",
+            "therapy",
+            "medication",
+            "drug",
+            "prophylaxis",
+            "adverse event",
+            "complication",
+            "prognosis",
+            "mortality",
             # Procedures and tests
-            "chest x-ray", "ct scan", "mri", "biopsy", "culture",
-            "smear", "screening", "test", "assay", "specimen",
-            "tst", "igra", "cbc", "cd4", "viral load",
-
+            "chest x-ray",
+            "ct scan",
+            "mri",
+            "biopsy",
+            "culture",
+            "smear",
+            "screening",
+            "test",
+            "assay",
+            "specimen",
+            "tst",
+            "igra",
+            "cbc",
+            "cd4",
+            "viral load",
             # Anatomical terms
-            "lung", "pulmonary", "respiratory", "cardiac", "hepatic",
-            "renal", "lymph node", "tissue", "organ",
-
+            "lung",
+            "pulmonary",
+            "respiratory",
+            "cardiac",
+            "hepatic",
+            "renal",
+            "lymph node",
+            "tissue",
+            "organ",
             # Medical actions
-            "administer", "prescribe", "diagnose", "treat", "monitor",
-            "follow-up", "hospitalization", "discharge", "referral",
-
+            "administer",
+            "prescribe",
+            "diagnose",
+            "treat",
+            "monitor",
+            "follow-up",
+            "hospitalization",
+            "discharge",
+            "referral",
             # Study-specific
-            "hhc", "index case", "household contact", "transmission",
-            "baseline", "enrollment", "consent", "eligibility"
+            "hhc",
+            "index case",
+            "household contact",
+            "transmission",
+            "baseline",
+            "enrollment",
+            "consent",
+            "eligibility",
         }
 
-    def detect_query_type(self, text: str) -> Tuple[QueryType, float]:
+    def detect_query_type(self, text: str) -> tuple[QueryType, float]:
         """Detect content type (medical/general/mixed) via keyword ratio analysis.
 
         Classifies text based on medical keyword density using simple token-based
@@ -687,8 +749,7 @@ class AdaptiveEmbedder:
 
         # Count medical keywords
         medical_count = sum(
-            1 for token in tokens
-            if any(keyword in token for keyword in self.medical_keywords)
+            1 for token in tokens if any(keyword in token for keyword in self.medical_keywords)
         )
 
         # Calculate ratio
@@ -754,7 +815,7 @@ class AdaptiveEmbedder:
                 f"Embedding dimension ({current_dim}) exceeds target "
                 f"({self.target_dim}). Truncating."
             )
-            return embedding[:self.target_dim]
+            return embedding[: self.target_dim]
         else:
             # Pad with zeros
             padding_size = self.target_dim - current_dim
@@ -763,10 +824,10 @@ class AdaptiveEmbedder:
 
     def encode(
         self,
-        texts: Union[str, List[str]],
-        batch_size: Optional[int] = None,
-        show_progress: Optional[bool] = None,
-        normalize_embeddings: bool = True
+        texts: str | list[str],
+        batch_size: int | None = None,
+        show_progress: bool | None = None,
+        normalize_embeddings: bool = True,
     ) -> EmbeddingResult:
         """Generate embeddings with automatic adaptive model routing and tracking.
 
@@ -854,10 +915,7 @@ class AdaptiveEmbedder:
 
         if not texts:
             logger.warning("Empty input to encode()")
-            return EmbeddingResult(
-                embeddings=np.array([]),
-                processing_time=0.0
-            )
+            return EmbeddingResult(embeddings=np.array([]), processing_time=0.0)
 
         # Use provided parameters or defaults
         batch_size = batch_size or self.batch_size
@@ -903,7 +961,7 @@ class AdaptiveEmbedder:
                 batch_size=batch_size,
                 show_progress_bar=show_progress,
                 normalize_embeddings=normalize_embeddings,
-                convert_to_numpy=True
+                convert_to_numpy=True,
             )
 
             # Already 768 dims, no padding needed
@@ -919,7 +977,7 @@ class AdaptiveEmbedder:
                 batch_size=batch_size,
                 show_progress_bar=show_progress,
                 normalize_embeddings=normalize_embeddings,
-                convert_to_numpy=True
+                convert_to_numpy=True,
             )
 
             # Pad from 384 to 768 dims
@@ -945,7 +1003,7 @@ class AdaptiveEmbedder:
             model_used=model_used,
             query_types=query_types,
             token_counts=token_counts,
-            processing_time=processing_time
+            processing_time=processing_time,
         )
 
     def get_embedding_dimension(self) -> int:
@@ -978,7 +1036,7 @@ class AdaptiveEmbedder:
         """
         return self.target_dim
 
-    def add_medical_keywords(self, keywords: List[str]) -> None:
+    def add_medical_keywords(self, keywords: list[str]) -> None:
         """Add custom medical keywords to detection set dynamically.
 
         Extends internal medical keyword set with domain-specific or study-specific
@@ -1019,7 +1077,7 @@ class AdaptiveEmbedder:
         self.medical_keywords.update(kw.lower() for kw in keywords)
         logger.info(f"Added {len(keywords)} medical keywords")
 
-    def get_model_info(self) -> Dict[str, Any]:
+    def get_model_info(self) -> dict[str, Any]:
         """Get comprehensive information about loaded models and configuration.
 
         Returns detailed configuration and status of both models, including IDs,
@@ -1064,17 +1122,17 @@ class AdaptiveEmbedder:
             "medical_model": {
                 "id": MEDICAL_MODEL_ID,
                 "dimension": MEDICAL_MODEL_DIM,
-                "device": str(self.device)
+                "device": str(self.device),
             },
             "general_model": {
                 "id": GENERAL_MODEL_ID,
                 "dimension": GENERAL_MODEL_DIM,
-                "device": str(self.device)
+                "device": str(self.device),
             },
             "target_dimension": self.target_dim,
             "medical_keywords_count": len(self.medical_keywords),
             "batch_size": self.batch_size,
-            "cache_dir": str(self.cache_dir) if self.cache_dir else None
+            "cache_dir": str(self.cache_dir) if self.cache_dir else None,
         }
 
 
@@ -1082,10 +1140,8 @@ class AdaptiveEmbedder:
 # UTILITY FUNCTIONS
 # ============================================================================
 
-def create_adaptive_embedder(
-    cache_dir: Optional[str] = None,
-    **kwargs
-) -> AdaptiveEmbedder:
+
+def create_adaptive_embedder(cache_dir: str | None = None, **kwargs) -> AdaptiveEmbedder:
     """Factory function to create AdaptiveEmbedder with simplified interface.
 
     Convenience function for instantiating AdaptiveEmbedder with common configuration

@@ -4,11 +4,12 @@ Tests for Analyst Agent
 Tests for code generation, intent classification, and workflow execution.
 """
 
-import pytest
-import sys
-from pathlib import Path
-import tempfile
 import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -45,7 +46,7 @@ class TestAnalystAgent:
             "plot a histogram of age",
             "create a chart showing distribution",
             "visualize the data",
-            "make a scatter plot"
+            "make a scatter plot",
         ]
 
         for query in queries:
@@ -58,7 +59,7 @@ class TestAnalystAgent:
         queries = [
             "filter rows where age > 30",
             "select rows with status active",
-            "subset the data"
+            "subset the data",
         ]
 
         for query in queries:
@@ -71,7 +72,7 @@ class TestAnalystAgent:
         queries = [
             "group by category and sum values",
             "aggregate the data by region",
-            "count by status"
+            "count by status",
         ]
 
         for query in queries:
@@ -81,10 +82,7 @@ class TestAnalystAgent:
 
     def test_intent_classification_correlate(self, analyst):
         """Test intent classification for correlation queries."""
-        queries = [
-            "show correlation between variables",
-            "analyze relationships in the data"
-        ]
+        queries = ["show correlation between variables", "analyze relationships in the data"]
 
         for query in queries:
             state = {"query": query}
@@ -96,7 +94,7 @@ class TestAnalystAgent:
         state = {
             "query": "describe the data",
             "intent": "describe",
-            "available_datasets": ["data.csv"]
+            "available_datasets": ["data.csv"],
         }
 
         result = analyst._generate_code(state)
@@ -113,7 +111,7 @@ class TestAnalystAgent:
             "query": "create histogram of age distribution",
             "intent": "visualize",
             "available_datasets": ["data.csv"],
-            "data_schema": {"columns": ["age", "name", "status"]}
+            "data_schema": {"columns": ["age", "name", "status"]},
         }
 
         result = analyst._generate_code(state)
@@ -129,7 +127,7 @@ class TestAnalystAgent:
         state = {
             "query": "show correlations",
             "intent": "correlate",
-            "available_datasets": ["data.csv"]
+            "available_datasets": ["data.csv"],
         }
 
         result = analyst._generate_code(state)
@@ -152,7 +150,7 @@ class TestAnalystAgent:
     def test_extract_code_from_response(self, analyst):
         """Test code extraction from LLM response."""
         # With Python code block
-        response = '''
+        response = """
 Here is the code:
 
 ```python
@@ -162,30 +160,27 @@ print(df.head())
 ```
 
 This will read the data.
-'''
+"""
         code = analyst._extract_code_from_response(response)
         assert "import pandas" in code
         assert "read_csv" in code
 
         # With generic code block
-        response2 = '''
+        response2 = """
 ```
 print("hello")
 ```
-'''
+"""
         code2 = analyst._extract_code_from_response(response2)
         assert 'print("hello")' in code2
 
     def test_format_output_success(self, analyst):
         """Test output formatting for successful execution."""
         state = {
-            "execution_result": {
-                "success": True,
-                "stdout": "Mean: 42.5\nStd: 10.2"
-            },
+            "execution_result": {"success": True, "stdout": "Mean: 42.5\nStd: 10.2"},
             "execution_error": None,
             "generated_code": "print('test')",
-            "code_explanation": "Calculate statistics"
+            "code_explanation": "Calculate statistics",
         }
 
         result = analyst._format_output(state)
@@ -200,7 +195,7 @@ print("hello")
             "execution_result": None,
             "execution_error": "FileNotFoundError: data.csv not found",
             "generated_code": "print('test')",
-            "code_explanation": "Calculate statistics"
+            "code_explanation": "Calculate statistics",
         }
 
         result = analyst._format_output(state)
@@ -282,10 +277,7 @@ class TestAnalystAgentAsync:
     @pytest.mark.asyncio
     async def test_analyze_basic(self, analyst):
         """Test basic analyze method."""
-        result = await analyst.analyze(
-            query="describe the data",
-            datasets=["test.csv"]
-        )
+        result = await analyst.analyze(query="describe the data", datasets=["test.csv"])
 
         assert "query" in result
         assert "intent" in result
@@ -295,10 +287,7 @@ class TestAnalystAgentAsync:
 
     def test_analyze_sync(self, analyst):
         """Test synchronous analyze wrapper."""
-        result = analyst.analyze_sync(
-            query="show statistics",
-            datasets=["test.csv"]
-        )
+        result = analyst.analyze_sync(query="show statistics", datasets=["test.csv"])
 
         assert "query" in result
         assert "intent" in result

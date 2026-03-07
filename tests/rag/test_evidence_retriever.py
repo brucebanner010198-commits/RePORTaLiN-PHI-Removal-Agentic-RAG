@@ -6,6 +6,7 @@ Coverage:
   3. EvidenceBlock formatting.
   4. End-to-end: build index → retrieve → verify provenance.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,6 +26,7 @@ from scripts.security.zone_guard import ZoneViolationError
 _FAISS_AVAILABLE = False
 try:
     import faiss  # noqa: F401
+
     _FAISS_AVAILABLE = True
 except ImportError:
     pass
@@ -32,6 +34,7 @@ except ImportError:
 _ST_AVAILABLE = False
 try:
     from sentence_transformers import SentenceTransformer  # noqa: F401
+
     _ST_AVAILABLE = True
 except ImportError:
     pass
@@ -46,11 +49,13 @@ needs_deps = pytest.mark.skipif(
 # Fixtures
 # ===================================================================
 
+
 @pytest.fixture()
 def raw_zone(tmp_path: Path) -> Generator[Path, None, None]:
     raw = tmp_path / "data" / "raw" / "Study"
     raw.mkdir(parents=True)
     import scripts.security.zone_guard as zg
+
     orig = zg._RAW_MARKER
     zg._RAW_MARKER = os.path.realpath(str(tmp_path / "data" / "raw"))
     yield raw
@@ -62,6 +67,7 @@ def keyvault_zone(tmp_path: Path) -> Generator[Path, None, None]:
     kv = tmp_path / "data" / "keyvault" / "Study"
     kv.mkdir(parents=True)
     import scripts.security.zone_guard as zg
+
     orig = zg._KEYVAULT_MARKER
     zg._KEYVAULT_MARKER = os.path.realpath(str(tmp_path / "data" / "keyvault"))
     yield kv
@@ -78,6 +84,7 @@ def built_index(tmp_path: Path) -> Generator[Path, None, None]:
     clean = tmp_path / "data" / "clean" / "jsonl" / "Study"
     clean.mkdir(parents=True)
     import scripts.security.zone_guard as zg
+
     orig_clean = zg._CLEAN_MARKER
     zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "data" / "clean"))
 
@@ -85,10 +92,15 @@ def built_index(tmp_path: Path) -> Generator[Path, None, None]:
     records = [
         {"source_type": "dataset", "SUBJID": "P001", "AGE": 45, "TB_STATUS": "positive"},
         {"source_type": "dataset", "SUBJID": "P002", "AGE": 32, "TB_STATUS": "negative"},
-        {"source_type": "pdf", "doc_id": "CRF", "text": "Enrollment form with SUBJID and AGE fields."},
+        {
+            "source_type": "pdf",
+            "doc_id": "CRF",
+            "text": "Enrollment form with SUBJID and AGE fields.",
+        },
     ]
     (clean / "data.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8",
+        "\n".join(json.dumps(r) for r in records) + "\n",
+        encoding="utf-8",
     )
 
     from scripts.vector_db.clean_chunker import chunk_clean_jsonl
@@ -105,6 +117,7 @@ def built_index(tmp_path: Path) -> Generator[Path, None, None]:
 # ===================================================================
 # Zone guardrails
 # ===================================================================
+
 
 class TestRetrieverGuardrails:
     def test_rejects_raw_zone(self, raw_zone: Path) -> None:
@@ -126,6 +139,7 @@ class TestRetrieverGuardrails:
 # EvidenceBlock formatting
 # ===================================================================
 
+
 class TestEvidenceBlock:
     def test_texts_property(self) -> None:
         c1 = EvidenceChunk("id1", "text one", 0.9, "f.jsonl", "dataset", 0, 0, "")
@@ -145,6 +159,7 @@ class TestEvidenceBlock:
 # ===================================================================
 # End-to-end retrieval
 # ===================================================================
+
 
 @needs_deps
 class TestRetrievalRoundTrip:

@@ -6,21 +6,22 @@ Phase 5 (Indexing pipeline, §5.1):
   * Produce deterministic chunk_id via SHA-256(source_file:record_idx:chunk_seq).
   * Each chunk carries provenance: source_file, record_index, source_type, chunk_seq.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Sequence
 
-from scripts.security.zone_guard import assert_not_raw, assert_clean_zone
+from scripts.security.zone_guard import assert_clean_zone, assert_not_raw
 
 __all__ = ["Chunk", "chunk_clean_jsonl"]
 
 # ---------------------------------------------------------------------------
 # Data model
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True, slots=True)
 class Chunk:
@@ -42,6 +43,7 @@ class Chunk:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _stable_id(source_file: str, record_idx: int, chunk_seq: int) -> str:
     """Deterministic chunk_id = sha256(source:idx:seq)[:16]."""
@@ -117,6 +119,7 @@ def _split_text(text: str, max_tokens: int) -> list[str]:
 # Public API
 # ---------------------------------------------------------------------------
 
+
 def chunk_clean_jsonl(
     clean_jsonl_dir: str | Path,
     *,
@@ -155,9 +158,8 @@ def chunk_clean_jsonl(
                 record: dict = json.loads(line)
 
                 # Derive provenance fields
-                source_type = (
-                    record.get("source_type")
-                    or record.get("metadata", {}).get("source_type", "unknown")
+                source_type = record.get("source_type") or record.get("metadata", {}).get(
+                    "source_type", "unknown"
                 )
                 doc_id = record.get("doc_id", record.get("SUBJID", ""))
                 text = _record_to_text(record)

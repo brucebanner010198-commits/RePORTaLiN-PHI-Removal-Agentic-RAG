@@ -51,29 +51,31 @@ See Also:
 
 import json
 import logging
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Union
+from typing import Annotated, Any, Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
-from typing_extensions import Annotated, TypedDict
+from typing_extensions import TypedDict
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    'ReActAgent',
-    'ReActConfig',
-    'ReActState',
-    'ReActTool',
-    'create_react_agent',
-    'create_retriever_tool',
+    "ReActAgent",
+    "ReActConfig",
+    "ReActState",
+    "ReActTool",
+    "create_react_agent",
+    "create_retriever_tool",
 ]
 
 
 # ============================================================================
 # State Definition
 # ============================================================================
+
 
 class ReActState(TypedDict, total=False):
     """State schema for ReAct agent graph.
@@ -90,19 +92,21 @@ class ReActState(TypedDict, total=False):
         error: Error message if any
         completed: Whether agent has finished
     """
+
     messages: Annotated[Sequence[BaseMessage], add_messages]
     query: str
     final_answer: str
     iteration_count: int
     max_iterations: int
-    tools_used: List[str]
-    error: Optional[str]
+    tools_used: list[str]
+    error: str | None
     completed: bool
 
 
 # ============================================================================
 # Tool Definition
 # ============================================================================
+
 
 @dataclass
 class ReActTool:
@@ -115,13 +119,14 @@ class ReActTool:
         parameters: JSON schema for tool parameters
         return_direct: If True, tool output becomes final answer
     """
+
     name: str
     description: str
     func: Callable[..., str]
-    parameters: Dict[str, Any] = field(default_factory=dict)
+    parameters: dict[str, Any] = field(default_factory=dict)
     return_direct: bool = False
 
-    def to_openai_function(self) -> Dict[str, Any]:
+    def to_openai_function(self) -> dict[str, Any]:
         """Convert to OpenAI function calling format.
 
         Returns:
@@ -132,12 +137,10 @@ class ReActTool:
             "function": {
                 "name": self.name,
                 "description": self.description,
-                "parameters": self.parameters if self.parameters else {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                }
-            }
+                "parameters": self.parameters
+                if self.parameters
+                else {"type": "object", "properties": {}, "required": []},
+            },
         }
 
     def invoke(self, **kwargs) -> str:
@@ -161,6 +164,7 @@ class ReActTool:
 # Configuration
 # ============================================================================
 
+
 @dataclass
 class ReActConfig:
     """Configuration for ReAct agent.
@@ -173,10 +177,11 @@ class ReActConfig:
         include_tool_descriptions: Show tool descriptions in system prompt
         return_intermediate_steps: Include reasoning steps in output
     """
+
     max_iterations: int = 5
     temperature: float = 0.0  # Deterministic for reasoning
     verbose: bool = False
-    system_prompt: Optional[str] = None
+    system_prompt: str | None = None
     include_tool_descriptions: bool = True
     return_intermediate_steps: bool = True
 
@@ -205,6 +210,7 @@ When you have enough information to answer, respond WITHOUT using any tools."""
 # ReAct Agent Implementation
 # ============================================================================
 
+
 class ReActAgent:
     """ReAct agent for agentic RAG with dynamic tool selection.
 
@@ -226,12 +232,7 @@ class ReActAgent:
         >>> result = agent.invoke("What is the average age in the dataset?")
     """
 
-    def __init__(
-        self,
-        llm_adapter: Any,
-        tools: List[ReActTool],
-        config: Optional[ReActConfig] = None
-    ):
+    def __init__(self, llm_adapter: Any, tools: list[ReActTool], config: ReActConfig | None = None):
         """Initialize ReAct agent.
 
         Args:
@@ -269,7 +270,7 @@ class ReActAgent:
             {
                 "continue": "tools",
                 "end": END,
-            }
+            },
         )
 
         # Tool node always goes back to agent
@@ -304,14 +305,14 @@ class ReActAgent:
         tool_defs = []
         for name, tool in self.tools.items():
             params = tool.parameters or {"type": "object", "properties": {}}
-            tool_defs.append(json.dumps({
-                "name": name,
-                "description": tool.description,
-                "parameters": params
-            }, indent=2))
+            tool_defs.append(
+                json.dumps(
+                    {"name": name, "description": tool.description, "parameters": params}, indent=2
+                )
+            )
         return "\n\n".join(tool_defs)
 
-    def _agent_node(self, state: ReActState) -> Dict[str, Any]:
+    def _agent_node(self, state: ReActState) -> dict[str, Any]:
         """Agent node: Decides whether to use tools or respond.
 
         Args:
@@ -327,9 +328,13 @@ class ReActAgent:
         if iteration_count >= state.get("max_iterations", self.config.max_iterations):
             logger.warning("Max iterations reached, forcing completion")
             return {
-                "messages": [AIMessage(content="I've reached my maximum reasoning steps. Based on what I found: I couldn't gather enough information to fully answer your question.")],
+                "messages": [
+                    AIMessage(
+                        content="I've reached my maximum reasoning steps. Based on what I found: I couldn't gather enough information to fully answer your question."
+                    )
+                ],
                 "completed": True,
-                "iteration_count": iteration_count
+                "iteration_count": iteration_count,
             }
 
         # Build prompt with messages
@@ -346,9 +351,7 @@ class ReActAgent:
             full_prompt = self._messages_to_prompt(prompt_messages, tool_prompt)
 
             response = self.llm_adapter.generate(
-                full_prompt,
-                temperature=self.config.temperature,
-                max_tokens=1024
+                full_prompt, temperature=self.config.temperature, max_tokens=1024
             )
 
             # Parse response for tool calls
@@ -357,8 +360,7 @@ class ReActAgent:
             if tool_calls:
                 # Create AI message with tool calls
                 ai_message = AIMessage(
-                    content=response,
-                    additional_kwargs={"tool_calls": tool_calls}
+                    content=response, additional_kwargs={"tool_calls": tool_calls}
                 )
             else:
                 # Final response without tool use
@@ -368,7 +370,7 @@ class ReActAgent:
                 "messages": [ai_message],
                 "iteration_count": iteration_count + 1,
                 "final_answer": response if not tool_calls else None,
-                "completed": not bool(tool_calls)
+                "completed": not bool(tool_calls),
             }
 
         except Exception as e:
@@ -376,10 +378,10 @@ class ReActAgent:
             return {
                 "messages": [AIMessage(content=f"Error during reasoning: {str(e)}")],
                 "error": str(e),
-                "completed": True
+                "completed": True,
             }
 
-    def _build_tool_choice_prompt(self, messages: List[BaseMessage]) -> str:
+    def _build_tool_choice_prompt(self, messages: list[BaseMessage]) -> str:
         """Build prompt section for tool choice.
 
         Args:
@@ -400,20 +402,20 @@ Based on the tool results above, either:
 If using a tool, format as: TOOL: tool_name({"arg": "value"})
 Otherwise, just provide your answer."""
         else:
-            return """
+            return (
+                """
 To answer this question, you can use tools. Format tool use as:
 TOOL: tool_name({"arg": "value"})
 
 Available tools:
-""" + self._format_tool_calls_for_llm() + """
+"""
+                + self._format_tool_calls_for_llm()
+                + """
 
 Either use a tool or provide your answer directly."""
+            )
 
-    def _messages_to_prompt(
-        self,
-        messages: List[BaseMessage],
-        tool_prompt: str
-    ) -> str:
+    def _messages_to_prompt(self, messages: list[BaseMessage], tool_prompt: str) -> str:
         """Convert messages to a single prompt string.
 
         Args:
@@ -440,7 +442,7 @@ Either use a tool or provide your answer directly."""
 
         return "\n\n".join(parts)
 
-    def _parse_tool_calls(self, response: str) -> List[Dict[str, Any]]:
+    def _parse_tool_calls(self, response: str) -> list[dict[str, Any]]:
         """Parse tool calls from LLM response.
 
         Args:
@@ -455,8 +457,8 @@ Either use a tool or provide your answer directly."""
 
         # Pattern: TOOL: tool_name({"arg": "value"}) or TOOL: tool_name(arg="value")
         patterns = [
-            r'TOOL:\s*(\w+)\s*\(\s*(\{[^}]*\})\s*\)',  # JSON args
-            r'TOOL:\s*(\w+)\s*\(\s*([^)]*)\s*\)',       # Simple args
+            r"TOOL:\s*(\w+)\s*\(\s*(\{[^}]*\})\s*\)",  # JSON args
+            r"TOOL:\s*(\w+)\s*\(\s*([^)]*)\s*\)",  # Simple args
         ]
 
         for pattern in patterns:
@@ -471,30 +473,28 @@ Either use a tool or provide your answer directly."""
 
                 # Parse arguments
                 try:
-                    if args_str.startswith('{'):
+                    if args_str.startswith("{"):
                         args = json.loads(args_str)
                     else:
                         # Parse key=value format
                         args = {}
-                        for pair in args_str.split(','):
-                            if '=' in pair:
-                                key, value = pair.split('=', 1)
-                                args[key.strip()] = value.strip().strip('"\'')
+                        for pair in args_str.split(","):
+                            if "=" in pair:
+                                key, value = pair.split("=", 1)
+                                args[key.strip()] = value.strip().strip("\"'")
                             elif pair.strip():
                                 # Single positional arg
-                                args['query'] = pair.strip().strip('"\'')
+                                args["query"] = pair.strip().strip("\"'")
                 except json.JSONDecodeError:
-                    args = {'query': args_str.strip()}
+                    args = {"query": args_str.strip()}
 
-                tool_calls.append({
-                    "id": f"call_{len(tool_calls)}",
-                    "name": tool_name,
-                    "args": args
-                })
+                tool_calls.append(
+                    {"id": f"call_{len(tool_calls)}", "name": tool_name, "args": args}
+                )
 
         return tool_calls
 
-    def _tool_node(self, state: ReActState) -> Dict[str, Any]:
+    def _tool_node(self, state: ReActState) -> dict[str, Any]:
         """Tool node: Executes tool calls from agent.
 
         Args:
@@ -526,11 +526,13 @@ Either use a tool or provide your answer directly."""
             tool_id = tool_call.get("id", f"call_{tool_name}")
 
             if tool_name not in self.tools:
-                tool_messages.append(ToolMessage(
-                    content=f"Error: Unknown tool '{tool_name}'",
-                    name=tool_name,
-                    tool_call_id=tool_id
-                ))
+                tool_messages.append(
+                    ToolMessage(
+                        content=f"Error: Unknown tool '{tool_name}'",
+                        name=tool_name,
+                        tool_call_id=tool_id,
+                    )
+                )
                 continue
 
             # Execute tool
@@ -541,18 +543,11 @@ Either use a tool or provide your answer directly."""
 
             result = tool.invoke(**tool_args)
 
-            tool_messages.append(ToolMessage(
-                content=result,
-                name=tool_name,
-                tool_call_id=tool_id
-            ))
+            tool_messages.append(ToolMessage(content=result, name=tool_name, tool_call_id=tool_id))
 
             tools_used.append(tool_name)
 
-        return {
-            "messages": tool_messages,
-            "tools_used": tools_used
-        }
+        return {"messages": tool_messages, "tools_used": tools_used}
 
     def _should_continue(self, state: ReActState) -> Literal["continue", "end"]:
         """Determine if agent should continue or end.
@@ -586,11 +581,7 @@ Either use a tool or provide your answer directly."""
 
         return "end"
 
-    def invoke(
-        self,
-        query: str,
-        **kwargs
-    ) -> Dict[str, Any]:
+    def invoke(self, query: str, **kwargs) -> dict[str, Any]:
         """Execute ReAct agent on a query.
 
         Args:
@@ -608,7 +599,7 @@ Either use a tool or provide your answer directly."""
             "max_iterations": self.config.max_iterations,
             "tools_used": [],
             "completed": False,
-            **kwargs
+            **kwargs,
         }
 
         # Execute graph
@@ -641,14 +632,10 @@ Either use a tool or provide your answer directly."""
                 "error": str(e),
                 "messages": [],
                 "tools_used": [],
-                "completed": True
+                "completed": True,
             }
 
-    async def ainvoke(
-        self,
-        query: str,
-        **kwargs
-    ) -> Dict[str, Any]:
+    async def ainvoke(self, query: str, **kwargs) -> dict[str, Any]:
         """Async execution of ReAct agent.
 
         Args:
@@ -681,12 +668,11 @@ Either use a tool or provide your answer directly."""
             "max_iterations": self.config.max_iterations,
             "tools_used": [],
             "completed": False,
-            **kwargs
+            **kwargs,
         }
 
         try:
-            for state in self.graph.stream(initial_state):
-                yield state
+            yield from self.graph.stream(initial_state)
         except Exception as e:
             logger.error(f"Stream failed: {e}")
             yield {"error": str(e)}
@@ -696,10 +682,11 @@ Either use a tool or provide your answer directly."""
 # Tool Factories
 # ============================================================================
 
+
 def create_retriever_tool(
     retriever: Any,
     name: str = "retrieve",
-    description: str = "Search the document index for relevant information. Use this to find data about TB cases, patient information, study results, etc."
+    description: str = "Search the document index for relevant information. Use this to find data about TB cases, patient information, study results, etc.",
 ) -> ReActTool:
     """Create a retriever tool from a HybridRetriever.
 
@@ -711,6 +698,7 @@ def create_retriever_tool(
     Returns:
         ReActTool wrapping the retriever
     """
+
     def retrieve_func(query: str, top_k: int = 5) -> str:
         """Execute retrieval."""
         try:
@@ -722,7 +710,9 @@ def create_retriever_tool(
             # Format results
             formatted = []
             for i, result in enumerate(results, 1):
-                content = result.content[:500] + "..." if len(result.content) > 500 else result.content
+                content = (
+                    result.content[:500] + "..." if len(result.content) > 500 else result.content
+                )
                 source = result.metadata.get("source", "unknown")
                 score = result.score
                 formatted.append(f"[Doc {i}] (Source: {source}, Score: {score:.2f})\n{content}")
@@ -741,22 +731,22 @@ def create_retriever_tool(
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Search query for finding relevant documents"
+                    "description": "Search query for finding relevant documents",
                 },
                 "top_k": {
                     "type": "integer",
                     "description": "Number of documents to retrieve (default: 5)",
-                    "default": 5
-                }
+                    "default": 5,
+                },
             },
-            "required": ["query"]
-        }
+            "required": ["query"],
+        },
     )
 
 
 def create_calculator_tool(
     name: str = "calculate",
-    description: str = "Perform mathematical calculations. Use for computing statistics, percentages, counts, etc."
+    description: str = "Perform mathematical calculations. Use for computing statistics, percentages, counts, etc.",
 ) -> ReActTool:
     """Create a calculator tool for basic math operations.
 
@@ -767,6 +757,7 @@ def create_calculator_tool(
     Returns:
         ReActTool for calculations
     """
+
     def calculate_func(expression: str) -> str:
         """Safely evaluate a mathematical expression."""
         import ast
@@ -797,7 +788,7 @@ def create_calculator_tool(
                 raise ValueError(f"Unsupported expression: {ast.dump(node)}")
 
         try:
-            tree = ast.parse(expression, mode='eval')
+            tree = ast.parse(expression, mode="eval")
             result = eval_expr(tree.body)
             return f"Result: {result}"
         except Exception as e:
@@ -812,18 +803,18 @@ def create_calculator_tool(
             "properties": {
                 "expression": {
                     "type": "string",
-                    "description": "Mathematical expression to evaluate (e.g., '100 * 0.15')"
+                    "description": "Mathematical expression to evaluate (e.g., '100 * 0.15')",
                 }
             },
-            "required": ["expression"]
-        }
+            "required": ["expression"],
+        },
     )
 
 
 def create_lookup_tool(
-    data_source: Dict[str, Any],
+    data_source: dict[str, Any],
     name: str = "lookup",
-    description: str = "Look up specific values in the data dictionary or metadata."
+    description: str = "Look up specific values in the data dictionary or metadata.",
 ) -> ReActTool:
     """Create a lookup tool for structured data.
 
@@ -835,6 +826,7 @@ def create_lookup_tool(
     Returns:
         ReActTool for lookups
     """
+
     def lookup_func(key: str) -> str:
         """Look up a key in the data source."""
         if key in data_source:
@@ -842,10 +834,10 @@ def create_lookup_tool(
             return f"Found: {key} = {value}"
 
         # Fuzzy search
-        matches = [k for k in data_source.keys() if key.lower() in k.lower()]
+        matches = [k for k in data_source if key.lower() in k.lower()]
         if matches:
             results = [f"{k}: {data_source[k]}" for k in matches[:5]]
-            return f"Partial matches found:\n" + "\n".join(results)
+            return "Partial matches found:\n" + "\n".join(results)
 
         return f"No entry found for '{key}'"
 
@@ -855,14 +847,9 @@ def create_lookup_tool(
         func=lookup_func,
         parameters={
             "type": "object",
-            "properties": {
-                "key": {
-                    "type": "string",
-                    "description": "Key or term to look up"
-                }
-            },
-            "required": ["key"]
-        }
+            "properties": {"key": {"type": "string", "description": "Key or term to look up"}},
+            "required": ["key"],
+        },
     )
 
 
@@ -870,12 +857,13 @@ def create_lookup_tool(
 # Factory Function
 # ============================================================================
 
+
 def create_react_agent(
     llm_adapter: Any,
-    retriever: Optional[Any] = None,
-    tools: Optional[List[ReActTool]] = None,
+    retriever: Any | None = None,
+    tools: list[ReActTool] | None = None,
     include_calculator: bool = True,
-    config: Optional[ReActConfig] = None
+    config: ReActConfig | None = None,
 ) -> ReActAgent:
     """Create a ReAct agent with default tools.
 
@@ -910,8 +898,4 @@ def create_react_agent(
     if tools:
         agent_tools.extend(tools)
 
-    return ReActAgent(
-        llm_adapter=llm_adapter,
-        tools=agent_tools,
-        config=config
-    )
+    return ReActAgent(llm_adapter=llm_adapter, tools=agent_tools, config=config)

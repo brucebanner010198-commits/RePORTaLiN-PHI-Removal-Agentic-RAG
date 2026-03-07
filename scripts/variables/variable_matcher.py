@@ -7,13 +7,15 @@ Phase 6.2–6.3 (main.instructions.md §6.2, §6.3):
     - No warning only if in_dictionary AND in_dataset AND in_pdf.
     - Otherwise, list exactly what is missing.
 """
+
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 __all__ = ["MatchedVariable", "match_variables", "load_registry"]
 
@@ -21,6 +23,7 @@ __all__ = ["MatchedVariable", "match_variables", "load_registry"]
 # ---------------------------------------------------------------------------
 # Data model
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True, slots=True)
 class MatchedVariable:
@@ -43,6 +46,7 @@ class MatchedVariable:
 # Registry I/O
 # ---------------------------------------------------------------------------
 
+
 def load_registry(path: str | Path) -> list[dict[str, Any]]:
     """Load variables.jsonl and return list of registry records."""
     path = Path(path)
@@ -61,6 +65,7 @@ def load_registry(path: str | Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Warning computation (§6.3 — deterministic, code-only)
 # ---------------------------------------------------------------------------
+
 
 def _compute_warnings(rec: dict[str, Any]) -> tuple[str, ...]:
     """Return warning strings for a variable record per §6.3 policy.
@@ -81,6 +86,7 @@ def _compute_warnings(rec: dict[str, Any]) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 # Matching
 # ---------------------------------------------------------------------------
+
 
 def match_variables(
     evidence_texts: Sequence[str],

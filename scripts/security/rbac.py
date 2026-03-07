@@ -5,15 +5,16 @@ Implements fine-grained access control for RePORTaLiN users.
 Supports multiple roles with different permission levels.
 """
 
-import sys
-from pathlib import Path
-from typing import Optional, Dict, Any, List, Set, Callable
-from dataclasses import dataclass, field
-from enum import Enum, auto
-from datetime import datetime
+import functools
 import hashlib
 import json
-import functools
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum, auto
+from pathlib import Path
+from typing import Any
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -70,7 +71,7 @@ class Role(Enum):
 
 
 # Default permissions for each role
-DEFAULT_ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
+DEFAULT_ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
     Role.CLINICIAN: {
         Permission.READ_DATA,
         Permission.QUERY_BASIC,
@@ -80,7 +81,6 @@ DEFAULT_ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
         Permission.VIEW_OWN_SESSIONS,
         Permission.DELETE_OWN_SESSIONS,
     },
-
     Role.ANALYST: {
         Permission.READ_DATA,
         Permission.WRITE_DATA,
@@ -98,7 +98,6 @@ DEFAULT_ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
         Permission.VIEW_OWN_SESSIONS,
         Permission.DELETE_OWN_SESSIONS,
     },
-
     Role.ADMIN: {
         Permission.READ_DATA,
         Permission.WRITE_DATA,
@@ -124,11 +123,7 @@ DEFAULT_ROLE_PERMISSIONS: Dict[Role, Set[Permission]] = {
         Permission.VIEW_AUDIT_LOGS,
         Permission.CONFIGURE_SYSTEM,
     },
-
-    Role.MAINTAINER: {
-        # Maintainers have all permissions
-        perm for perm in Permission
-    },
+    Role.MAINTAINER: set(Permission),
 }
 
 
@@ -141,20 +136,20 @@ class User:
     role: Role
 
     # Additional permissions beyond role defaults
-    extra_permissions: Set[Permission] = field(default_factory=set)
+    extra_permissions: set[Permission] = field(default_factory=set)
 
     # Restricted permissions (removed from role defaults)
-    restricted_permissions: Set[Permission] = field(default_factory=set)
+    restricted_permissions: set[Permission] = field(default_factory=set)
 
     # Session info
     created_at: datetime = field(default_factory=datetime.utcnow)
-    last_login: Optional[datetime] = None
+    last_login: datetime | None = None
 
     # Metadata
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
-    def permissions(self) -> Set[Permission]:
+    def permissions(self) -> set[Permission]:
         """Get effective permissions for user."""
         base_permissions = DEFAULT_ROLE_PERMISSIONS.get(self.role, set()).copy()
         permissions = (base_permissions | self.extra_permissions) - self.restricted_permissions
@@ -164,15 +159,15 @@ class User:
         """Check if user has a specific permission."""
         return permission in self.permissions
 
-    def has_any_permission(self, permissions: Set[Permission]) -> bool:
+    def has_any_permission(self, permissions: set[Permission]) -> bool:
         """Check if user has any of the specified permissions."""
         return bool(self.permissions & permissions)
 
-    def has_all_permissions(self, permissions: Set[Permission]) -> bool:
+    def has_all_permissions(self, permissions: set[Permission]) -> bool:
         """Check if user has all of the specified permissions."""
         return permissions <= self.permissions
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Serialize user to dictionary."""
         return {
             "user_id": self.user_id,
@@ -182,11 +177,11 @@ class User:
             "restricted_permissions": [p.name for p in self.restricted_permissions],
             "created_at": self.created_at.isoformat(),
             "last_login": self.last_login.isoformat() if self.last_login else None,
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "User":
+    def from_dict(cls, data: dict[str, Any]) -> "User":
         """Deserialize user from dictionary."""
         return cls(
             user_id=data["user_id"],
@@ -195,8 +190,10 @@ class User:
             extra_permissions={Permission[p] for p in data.get("extra_permissions", [])},
             restricted_permissions={Permission[p] for p in data.get("restricted_permissions", [])},
             created_at=datetime.fromisoformat(data["created_at"]),
-            last_login=datetime.fromisoformat(data["last_login"]) if data.get("last_login") else None,
-            metadata=data.get("metadata", {})
+            last_login=datetime.fromisoformat(data["last_login"])
+            if data.get("last_login")
+            else None,
+            metadata=data.get("metadata", {}),
         )
 
 
@@ -211,13 +208,28 @@ class VariableGuardrail:
 
     # Variables that should be guarded
     SENSITIVE_PATTERNS = {
-        "patient_id", "subject_id", "ssn", "mrn", "dob",
-        "name", "first_name", "last_name", "email", "phone",
-        "address", "city", "state", "zip", "zipcode",
-        "_id", "_key", "_raw", "_internal"
+        "patient_id",
+        "subject_id",
+        "ssn",
+        "mrn",
+        "dob",
+        "name",
+        "first_name",
+        "last_name",
+        "email",
+        "phone",
+        "address",
+        "city",
+        "state",
+        "zip",
+        "zipcode",
+        "_id",
+        "_key",
+        "_raw",
+        "_internal",
     }
 
-    def __init__(self, schema_mapping: Optional[Dict[str, str]] = None):
+    def __init__(self, schema_mapping: dict[str, str] | None = None):
         """
         Initialize variable guardrail.
 
@@ -231,11 +243,7 @@ class VariableGuardrail:
         var_lower = variable_name.lower()
         return any(pattern in var_lower for pattern in self.SENSITIVE_PATTERNS)
 
-    def get_display_name(
-        self,
-        variable_name: str,
-        user: User
-    ) -> str:
+    def get_display_name(self, variable_name: str, user: User) -> str:
         """
         Get display name for a variable based on user permissions.
 
@@ -269,11 +277,7 @@ class VariableGuardrail:
         cleaned = cleaned.title()
         return cleaned
 
-    def filter_schema(
-        self,
-        schema: Dict[str, Any],
-        user: User
-    ) -> Dict[str, Any]:
+    def filter_schema(self, schema: dict[str, Any], user: User) -> dict[str, Any]:
         """
         Filter schema based on user permissions.
 
@@ -315,11 +319,7 @@ class RBAC:
     - Audit logging integration
     """
 
-    def __init__(
-        self,
-        users_file: Optional[Path] = None,
-        audit_callback: Optional[Callable] = None
-    ):
+    def __init__(self, users_file: Path | None = None, audit_callback: Callable | None = None):
         """
         Initialize RBAC system.
 
@@ -330,8 +330,8 @@ class RBAC:
         self.users_file = users_file
         self.audit_callback = audit_callback
 
-        self._users: Dict[str, User] = {}
-        self._current_user: Optional[User] = None
+        self._users: dict[str, User] = {}
+        self._current_user: User | None = None
 
         self.variable_guardrail = VariableGuardrail()
 
@@ -357,9 +357,7 @@ class RBAC:
         if not self.users_file:
             return
 
-        data = {
-            "users": [user.to_dict() for user in self._users.values()]
-        }
+        data = {"users": [user.to_dict() for user in self._users.values()]}
         self.users_file.write_text(json.dumps(data, indent=2))
 
     def _audit(self, action: str, resource: str, success: bool, details: str = ""):
@@ -370,11 +368,11 @@ class RBAC:
                 user=self._current_user.username if self._current_user else "anonymous",
                 resource=resource,
                 success=success,
-                details=details
+                details=details,
             )
 
     @property
-    def current_user(self) -> Optional[User]:
+    def current_user(self) -> User | None:
         """Get current authenticated user."""
         return self._current_user
 
@@ -383,13 +381,7 @@ class RBAC:
         self._current_user = user
         user.last_login = datetime.utcnow()
 
-    def create_user(
-        self,
-        user_id: str,
-        username: str,
-        role: Role,
-        **kwargs
-    ) -> User:
+    def create_user(self, user_id: str, username: str, role: Role, **kwargs) -> User:
         """
         Create a new user.
 
@@ -405,12 +397,7 @@ class RBAC:
         if user_id in self._users:
             raise ValueError(f"User {user_id} already exists")
 
-        user = User(
-            user_id=user_id,
-            username=username,
-            role=role,
-            **kwargs
-        )
+        user = User(user_id=user_id, username=username, role=role, **kwargs)
 
         self._users[user_id] = user
         self._save_users()
@@ -419,7 +406,7 @@ class RBAC:
 
         return user
 
-    def get_user(self, user_id: str) -> Optional[User]:
+    def get_user(self, user_id: str) -> User | None:
         """Get user by ID."""
         return self._users.get(user_id)
 
@@ -435,11 +422,7 @@ class RBAC:
 
         return True
 
-    def check_permission(
-        self,
-        permission: Permission,
-        user: Optional[User] = None
-    ) -> bool:
+    def check_permission(self, permission: Permission, user: User | None = None) -> bool:
         """
         Check if user has a permission.
 
@@ -458,12 +441,7 @@ class RBAC:
         has_perm = user.has_permission(permission)
 
         if not has_perm:
-            self._audit(
-                "permission_denied",
-                permission.name,
-                False,
-                f"user={user.username}"
-            )
+            self._audit("permission_denied", permission.name, False, f"user={user.username}")
 
         return has_perm
 
@@ -476,19 +454,21 @@ class RBAC:
             def execute_code(code):
                 ...
         """
+
         def decorator(func: Callable) -> Callable:
             @functools.wraps(func)
             def wrapper(*args, **kwargs):
                 if not self.check_permission(permission):
-                    raise PermissionError(
-                        f"Permission denied: {permission.name} required"
-                    )
+                    raise PermissionError(f"Permission denied: {permission.name} required")
                 return func(*args, **kwargs)
+
             return wrapper
+
         return decorator
 
-    def require_any_permission(self, permissions: Set[Permission]):
+    def require_any_permission(self, permissions: set[Permission]):
         """Decorator to require any of the specified permissions."""
+
         def decorator(func: Callable) -> Callable:
             @functools.wraps(func)
             def wrapper(*args, **kwargs):
@@ -498,11 +478,14 @@ class RBAC:
                         f"Permission denied: one of {[p.name for p in permissions]} required"
                     )
                 return func(*args, **kwargs)
+
             return wrapper
+
         return decorator
 
     def require_role(self, *roles: Role):
         """Decorator to require one of the specified roles."""
+
         def decorator(func: Callable) -> Callable:
             @functools.wraps(func)
             def wrapper(*args, **kwargs):
@@ -512,14 +495,14 @@ class RBAC:
                         f"Permission denied: role {[r.value for r in roles]} required"
                     )
                 return func(*args, **kwargs)
+
             return wrapper
+
         return decorator
 
     def filter_data_for_user(
-        self,
-        data: Dict[str, Any],
-        user: Optional[User] = None
-    ) -> Dict[str, Any]:
+        self, data: dict[str, Any], user: User | None = None
+    ) -> dict[str, Any]:
         """
         Filter data based on user permissions.
 
@@ -540,10 +523,7 @@ class RBAC:
         # Apply variable guardrail
         return self.variable_guardrail.filter_schema(data, user)
 
-    def get_allowed_operations(
-        self,
-        user: Optional[User] = None
-    ) -> List[str]:
+    def get_allowed_operations(self, user: User | None = None) -> list[str]:
         """
         Get list of allowed operations for a user.
 
@@ -589,23 +569,11 @@ if __name__ == "__main__":
     rbac = RBAC()
 
     # Create users
-    clinician = rbac.create_user(
-        "user_001",
-        "Dr. Smith",
-        Role.CLINICIAN
-    )
+    clinician = rbac.create_user("user_001", "Dr. Smith", Role.CLINICIAN)
 
-    analyst = rbac.create_user(
-        "user_002",
-        "Jane Analyst",
-        Role.ANALYST
-    )
+    analyst = rbac.create_user("user_002", "Jane Analyst", Role.ANALYST)
 
-    admin = rbac.create_user(
-        "user_003",
-        "Admin User",
-        Role.ADMIN
-    )
+    admin = rbac.create_user("user_003", "Admin User", Role.ADMIN)
 
     # Test permissions
     print("=== Permission Check ===")
@@ -620,12 +588,7 @@ if __name__ == "__main__":
 
     # Test variable guardrail
     print("=== Variable Guardrail ===")
-    schema = {
-        "patient_id": "int",
-        "age": "int",
-        "diagnosis_code": "str",
-        "ssn": "str"
-    }
+    schema = {"patient_id": "int", "age": "int", "diagnosis_code": "str", "ssn": "str"}
 
     print(f"Clinician sees: {rbac.variable_guardrail.filter_schema(schema, clinician)}")
     print(f"Analyst sees: {rbac.variable_guardrail.filter_schema(schema, analyst)}")

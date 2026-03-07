@@ -3,6 +3,7 @@
 Each model reflects the *current* JSONL record shape produced by the extractors.
 Do NOT redesign these schemas — they lock the existing output format.
 """
+
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,18 +11,21 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class ExcelOriginalRecord(BaseModel):
     """One row from extract_data original output (all columns + source_file)."""
+
     model_config = ConfigDict(extra="allow")
     source_file: str
 
 
 class ExcelCleanedRecord(BaseModel):
     """One row from extract_data cleaned output (duplicates removed + source_file)."""
+
     model_config = ConfigDict(extra="allow")
     source_file: str
 
 
 class DictionaryRecord(BaseModel):
     """One row from load_dictionary JSONL output."""
+
     model_config = ConfigDict(populate_by_name=True)
 
     Variable: str
@@ -34,6 +38,7 @@ class DictionaryRecord(BaseModel):
 
 class PDFChunkMetadata(BaseModel):
     """Nested metadata block inside a PDF original chunk record."""
+
     model_config = ConfigDict(extra="allow")
     source_type: str
     filename: str
@@ -41,6 +46,7 @@ class PDFChunkMetadata(BaseModel):
 
 class PDFOriginalRecord(BaseModel):
     """One chunk from extract_pdf_data original output."""
+
     source: str
     form_code: str | None
     form_title: str | None
@@ -56,6 +62,7 @@ class PDFOriginalRecord(BaseModel):
 
 class PDFSectionRecord(BaseModel):
     """One section from extract_pdf_data by_section output."""
+
     source: str
     form_code: str | None
     form_title: str | None

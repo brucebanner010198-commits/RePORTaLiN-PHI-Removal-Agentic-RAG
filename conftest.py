@@ -1,7 +1,5 @@
 """Root conftest.py — pytest collection configuration."""
 
-from pathlib import Path
-
 # Exclude non-test scripts from collection (pytest global variable, not an ini option).
 collect_ignore: list[str] = [
     "tests/fixtures/generate_fixtures.py",

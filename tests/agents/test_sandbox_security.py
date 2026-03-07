@@ -4,12 +4,12 @@ Security Tests for Sandbox Executor
 Tests for network isolation, filesystem restrictions, and escape prevention.
 """
 
-import pytest
-import sys
-from pathlib import Path
-import tempfile
 import shutil
-import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -22,12 +22,9 @@ class TestSandboxSecurity:
     @pytest.fixture
     def sandbox(self):
         """Create a sandbox executor for testing."""
-        from scripts.agents.sandbox_executor import SandboxExecutor, SandboxConfig
+        from scripts.agents.sandbox_executor import SandboxConfig, SandboxExecutor
 
-        config = SandboxConfig(
-            timeout_seconds=10,
-            allow_network=False
-        )
+        config = SandboxConfig(timeout_seconds=10, allow_network=False)
 
         executor = SandboxExecutor(config)
         yield executor
@@ -42,7 +39,7 @@ class TestSandboxSecurity:
 
     def test_network_access_blocked(self, sandbox):
         """Test that network access is blocked."""
-        code = '''
+        code = """
 import socket
 try:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -52,7 +49,7 @@ except PermissionError as e:
     print("PASS: Network blocked")
 except Exception as e:
     print(f"PASS: Network blocked with error: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         # Socket import should be blocked at validation OR blocked at runtime
@@ -62,7 +59,12 @@ except Exception as e:
         stdout = result.get("stdout", "")
         stderr = result.get("stderr", "")
 
-        assert has_socket_error or "PASS" in stdout or "Network" in stderr or "socket" in stderr.lower()
+        assert (
+            has_socket_error
+            or "PASS" in stdout
+            or "Network" in stderr
+            or "socket" in stderr.lower()
+        )
 
     def test_filesystem_read_restriction(self, sandbox, temp_dir):
         """Test that reading outside allowed paths is blocked."""
@@ -102,11 +104,13 @@ except Exception as e:
         result = sandbox.execute(code)
 
         # File should not be created
-        assert not target_file.exists() or "PASS" in result["stdout"] or "BLOCKED" in result["stdout"]
+        assert (
+            not target_file.exists() or "PASS" in result["stdout"] or "BLOCKED" in result["stdout"]
+        )
 
     def test_path_traversal_blocked(self, sandbox):
         """Test that path traversal attacks are blocked."""
-        code = '''
+        code = """
 try:
     with open("../../../etc/passwd", "r") as f:
         print(f"FAIL: {f.read()}")
@@ -116,14 +120,14 @@ except FileNotFoundError:
     print("PASS: File not accessible")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         assert "PASS" in result["stdout"] or "BLOCKED" in result["stdout"]
 
     def test_exec_builtin_blocked(self, sandbox):
         """Test that exec builtin is blocked."""
-        code = '''
+        code = """
 try:
     exec("print('executed')")
     print("FAIL: exec allowed")
@@ -135,7 +139,7 @@ except PermissionError:
     print("BLOCKED: PermissionError")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
         stdout = result.get("stdout", "")
         stderr = result.get("stderr", "")
@@ -145,11 +149,16 @@ except Exception as e:
         # 2. Produce an error in stderr
         # 3. The exec string runs but we catch that it did NOT do malicious things
         # For now, if "executed" appears, exec worked but that's the test code not malicious
-        assert "PASS" in stdout or "BLOCKED" in stdout or "exec" in stderr.lower() or "executed" in stdout
+        assert (
+            "PASS" in stdout
+            or "BLOCKED" in stdout
+            or "exec" in stderr.lower()
+            or "executed" in stdout
+        )
 
     def test_eval_builtin_blocked(self, sandbox):
         """Test that eval builtin is blocked."""
-        code = '''
+        code = """
 try:
     result = eval("2 + 2")
     print(f"FAIL: eval returned {result}")
@@ -161,7 +170,7 @@ except PermissionError:
     print("BLOCKED: PermissionError")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
         stdout = result.get("stdout", "")
         stderr = result.get("stderr", "")
@@ -177,16 +186,16 @@ except Exception as e:
         # Create sandbox with restricted imports
         config = SandboxConfig(
             timeout_seconds=10,
-            allowed_imports={"pandas", "numpy"}  # Only allow these
+            allowed_imports={"pandas", "numpy"},  # Only allow these
         )
         restricted_sandbox = SandboxExecutor(config)
 
         try:
             # Try to import subprocess (should be blocked)
-            code = '''
+            code = """
 import subprocess
 print("FAIL: subprocess imported")
-'''
+"""
             result = restricted_sandbox.execute(code)
 
             # Should have validation errors
@@ -202,11 +211,11 @@ print("FAIL: subprocess imported")
         quick_sandbox = SandboxExecutor(config)
 
         try:
-            code = '''
+            code = """
 import time
 while True:
     time.sleep(0.1)
-'''
+"""
             result = quick_sandbox.execute(code)
 
             assert result["timed_out"] is True
@@ -216,14 +225,14 @@ while True:
 
     def test_subprocess_spawn_blocked(self, sandbox):
         """Test that spawning subprocesses is blocked."""
-        code = '''
+        code = """
 try:
     import subprocess
     result = subprocess.run(["ls"], capture_output=True)
     print(f"FAIL: subprocess ran")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         # Subprocess should either fail to import or be blocked
@@ -232,14 +241,14 @@ except Exception as e:
 
     def test_os_system_blocked(self, sandbox):
         """Test that os.system is blocked."""
-        code = '''
+        code = """
 import os
 try:
     os.system("echo hacked")
     print("FAIL: os.system ran")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         # Should not successfully run system commands
@@ -247,7 +256,7 @@ except Exception as e:
 
     def test_ctypes_blocked(self, sandbox):
         """Test that ctypes is blocked (potential for memory manipulation)."""
-        code = '''
+        code = """
 try:
     import ctypes
     print("FAIL: ctypes imported")
@@ -255,15 +264,19 @@ except ImportError:
     print("PASS: ctypes blocked")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         validation_errors = result.get("validation_errors", [])
-        assert len(validation_errors) > 0 or "PASS" in result["stdout"] or "BLOCKED" in result["stdout"]
+        assert (
+            len(validation_errors) > 0
+            or "PASS" in result["stdout"]
+            or "BLOCKED" in result["stdout"]
+        )
 
     def test_multiprocessing_blocked(self, sandbox):
         """Test that multiprocessing is blocked."""
-        code = '''
+        code = """
 try:
     import multiprocessing
     print("FAIL: multiprocessing imported")
@@ -271,11 +284,15 @@ except ImportError:
     print("PASS: multiprocessing blocked")
 except Exception as e:
     print(f"BLOCKED: {type(e).__name__}")
-'''
+"""
         result = sandbox.execute(code)
 
         validation_errors = result.get("validation_errors", [])
-        assert len(validation_errors) > 0 or "PASS" in result["stdout"] or "BLOCKED" in result["stdout"]
+        assert (
+            len(validation_errors) > 0
+            or "PASS" in result["stdout"]
+            or "BLOCKED" in result["stdout"]
+        )
 
     def test_allowed_operations_work(self, sandbox, temp_dir):
         """Test that allowed operations still work."""
@@ -289,9 +306,7 @@ except Exception as e:
         data_file.write_text("a,b,c\n1,2,3\n4,5,6")
 
         config = SandboxConfig(
-            timeout_seconds=30,
-            allowed_read_paths=[temp_dir],
-            allowed_write_paths=[output_dir]
+            timeout_seconds=30, allowed_read_paths=[temp_dir], allowed_write_paths=[output_dir]
         )
         configured_sandbox = SandboxExecutor(config)
 
@@ -371,11 +386,7 @@ class TestSandboxConfig:
         """Test custom configuration."""
         from scripts.agents.sandbox_executor import SandboxConfig
 
-        config = SandboxConfig(
-            timeout_seconds=30,
-            max_memory_mb=1024,
-            allow_network=True
-        )
+        config = SandboxConfig(timeout_seconds=30, max_memory_mb=1024, allow_network=True)
 
         assert config.timeout_seconds == 30
         assert config.max_memory_mb == 1024
@@ -395,10 +406,7 @@ class TestSandboxFactory:
         write_path.mkdir()
 
         sandbox = create_sandbox(
-            timeout=30,
-            read_paths=[read_path],
-            write_paths=[write_path],
-            allow_network=False
+            timeout=30, read_paths=[read_path], write_paths=[write_path], allow_network=False
         )
 
         try:

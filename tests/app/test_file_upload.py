@@ -4,12 +4,12 @@ Tests for File Upload Component
 Tests for app/components/file_upload.py
 """
 
-import pytest
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-import tempfile
 import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -26,7 +26,7 @@ class TestFileUploadManager:
         temp_dir = Path(tempfile.mkdtemp())
 
         try:
-            manager = FileUploadManager(temp_dir)
+            FileUploadManager(temp_dir)
 
             assert (temp_dir / "pdfs").exists()
             assert (temp_dir / "data").exists()

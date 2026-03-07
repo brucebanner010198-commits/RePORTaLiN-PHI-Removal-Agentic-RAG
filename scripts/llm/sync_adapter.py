@@ -38,11 +38,11 @@ See Also:
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional, Protocol, Union
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
-__all__ = ['SyncLLMAdapter', 'MockLLMAdapter', 'create_sync_adapter']
+__all__ = ["SyncLLMAdapter", "MockLLMAdapter", "create_sync_adapter"]
 
 
 class AsyncLLMProtocol(Protocol):
@@ -52,7 +52,7 @@ class AsyncLLMProtocol(Protocol):
         """Generate text from prompt."""
         ...
 
-    async def generate_chat(self, messages: List[Any], **kwargs) -> Any:
+    async def generate_chat(self, messages: list[Any], **kwargs) -> Any:
         """Generate from chat messages."""
         ...
 
@@ -72,11 +72,7 @@ class SyncLLMAdapter:
         >>> response = sync.generate("Hello")
     """
 
-    def __init__(
-        self,
-        adapter: Optional[AsyncLLMProtocol] = None,
-        timeout: float = 120.0
-    ):
+    def __init__(self, adapter: AsyncLLMProtocol | None = None, timeout: float = 120.0):
         """Initialize sync adapter wrapper.
 
         Args:
@@ -101,7 +97,6 @@ class SyncLLMAdapter:
             loop = asyncio.get_event_loop()
             if loop.is_running():
                 # Loop is running, use thread pool
-                import concurrent.futures
                 future = self._executor.submit(asyncio.run, coro)
                 return future.result(timeout=self.timeout)
             else:
@@ -112,11 +107,7 @@ class SyncLLMAdapter:
             return asyncio.run(coro)
 
     def generate(
-        self,
-        prompt: str,
-        max_tokens: int = 1024,
-        temperature: float = 0.7,
-        **kwargs
+        self, prompt: str, max_tokens: int = 1024, temperature: float = 0.7, **kwargs
     ) -> str:
         """Generate text synchronously.
 
@@ -136,15 +127,12 @@ class SyncLLMAdapter:
         try:
             response = self._run_async(
                 self.adapter.generate(
-                    prompt,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    **kwargs
+                    prompt, max_tokens=max_tokens, temperature=temperature, **kwargs
                 )
             )
 
             # Extract content from response object
-            if hasattr(response, 'content'):
+            if hasattr(response, "content"):
                 return response.content
             elif isinstance(response, str):
                 return response
@@ -157,10 +145,10 @@ class SyncLLMAdapter:
 
     def generate_chat(
         self,
-        messages: List[Dict[str, str]],
+        messages: list[dict[str, str]],
         max_tokens: int = 1024,
         temperature: float = 0.7,
-        **kwargs
+        **kwargs,
     ) -> str:
         """Generate from chat messages synchronously.
 
@@ -183,23 +171,19 @@ class SyncLLMAdapter:
             llm_messages = []
             for msg in messages:
                 if isinstance(msg, dict):
-                    llm_messages.append(LLMMessage(
-                        role=msg.get('role', 'user'),
-                        content=msg.get('content', '')
-                    ))
+                    llm_messages.append(
+                        LLMMessage(role=msg.get("role", "user"), content=msg.get("content", ""))
+                    )
                 else:
                     llm_messages.append(msg)
 
             response = self._run_async(
                 self.adapter.generate_chat(
-                    llm_messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    **kwargs
+                    llm_messages, max_tokens=max_tokens, temperature=temperature, **kwargs
                 )
             )
 
-            if hasattr(response, 'content'):
+            if hasattr(response, "content"):
                 return response.content
             return str(response)
 
@@ -227,7 +211,7 @@ class SyncLLMAdapter:
 
     def __del__(self):
         """Cleanup executor on deletion."""
-        if hasattr(self, '_executor'):
+        if hasattr(self, "_executor"):
             self._executor.shutdown(wait=False)
 
 
@@ -250,8 +234,8 @@ class MockLLMAdapter:
 
     def __init__(
         self,
-        responses: Optional[Dict[str, str]] = None,
-        default_response: str = "This is a mock response for testing."
+        responses: dict[str, str] | None = None,
+        default_response: str = "This is a mock response for testing.",
     ):
         """Initialize mock adapter.
 
@@ -261,14 +245,10 @@ class MockLLMAdapter:
         """
         self.responses = responses or {}
         self.default_response = default_response
-        self.call_history: List[Dict[str, Any]] = []
+        self.call_history: list[dict[str, Any]] = []
 
     def generate(
-        self,
-        prompt: str,
-        max_tokens: int = 1024,
-        temperature: float = 0.7,
-        **kwargs
+        self, prompt: str, max_tokens: int = 1024, temperature: float = 0.7, **kwargs
     ) -> str:
         """Generate mock response.
 
@@ -280,12 +260,14 @@ class MockLLMAdapter:
             Mock response string
         """
         # Record call
-        self.call_history.append({
-            "prompt": prompt,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "kwargs": kwargs
-        })
+        self.call_history.append(
+            {
+                "prompt": prompt,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "kwargs": kwargs,
+            }
+        )
 
         # Find matching response
         for key, response in self.responses.items():
@@ -294,11 +276,7 @@ class MockLLMAdapter:
 
         return self.default_response
 
-    def generate_chat(
-        self,
-        messages: List[Dict[str, str]],
-        **kwargs
-    ) -> str:
+    def generate_chat(self, messages: list[dict[str, str]], **kwargs) -> str:
         """Generate mock chat response.
 
         Args:
@@ -328,7 +306,7 @@ class MockLLMAdapter:
         """
         return len(text) // 4
 
-    def get_call_history(self) -> List[Dict[str, Any]]:
+    def get_call_history(self) -> list[dict[str, Any]]:
         """Get history of calls made to this adapter.
 
         Returns:
@@ -341,10 +319,7 @@ class MockLLMAdapter:
         self.call_history = []
 
 
-async def create_sync_adapter(
-    provider: Optional[str] = None,
-    **kwargs
-) -> SyncLLMAdapter:
+async def create_sync_adapter(provider: str | None = None, **kwargs) -> SyncLLMAdapter:
     """Create a sync adapter for the specified provider.
 
     Args:
@@ -365,10 +340,7 @@ async def create_sync_adapter(
         return SyncLLMAdapter(None)
 
 
-def get_sync_adapter_blocking(
-    provider: Optional[str] = None,
-    **kwargs
-) -> SyncLLMAdapter:
+def get_sync_adapter_blocking(provider: str | None = None, **kwargs) -> SyncLLMAdapter:
     """Get sync adapter using blocking call.
 
     Convenience function for getting adapter without async context.

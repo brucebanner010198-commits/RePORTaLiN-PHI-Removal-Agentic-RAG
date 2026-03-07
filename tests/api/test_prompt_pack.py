@@ -1,4 +1,5 @@
 """Tests for LLM prompt pack (Phase 7)."""
+
 from __future__ import annotations
 
 from scripts.llm.prompt_pack import system_prompt, user_prompt

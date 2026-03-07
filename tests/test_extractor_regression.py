@@ -5,13 +5,12 @@ Golden files live in tests/fixtures/golden/ and are regenerated intentionally on
 
 Rule: No functional changes to extractors unless these tests still pass.
 """
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 from tests.schemas import (
     DictionaryRecord,
@@ -33,6 +32,7 @@ PDF_VOLATILE_KEYS = {"CreationDate", "ModDate"}
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read a JSONL file and return list of parsed dicts."""
     lines = path.read_text(encoding="utf-8").strip().splitlines()
@@ -52,6 +52,7 @@ def _strip_volatile(record: dict[str, Any], keys: set[str]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Excel extractor regression
 # ---------------------------------------------------------------------------
+
 
 class TestExcelExtractor:
     """Lock extract_data output against golden/excel/."""
@@ -104,6 +105,7 @@ class TestExcelExtractor:
 # Dictionary extractor regression
 # ---------------------------------------------------------------------------
 
+
 class TestDictionaryExtractor:
     """Lock load_dictionary output against golden/dictionary/."""
 
@@ -142,6 +144,7 @@ class TestDictionaryExtractor:
 # PDF extractor regression
 # ---------------------------------------------------------------------------
 
+
 class TestPDFExtractor:
     """Lock extract_pdf_data output against golden/pdf/."""
 
@@ -149,7 +152,9 @@ class TestPDFExtractor:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
-            pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True,
+            pdf_dir=TRIO_MIN / "annotated_pdfs",
+            output_dir=tmp_path,
+            force=True,
         )
         assert not result.get("errors"), f"Errors: {result['errors']}"
 
@@ -165,7 +170,9 @@ class TestPDFExtractor:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
-            pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True,
+            pdf_dir=TRIO_MIN / "annotated_pdfs",
+            output_dir=tmp_path,
+            force=True,
         )
 
         actual = _load_jsonl(tmp_path / "by_section" / "CRF-ENR_Enrollment.jsonl")
@@ -176,7 +183,9 @@ class TestPDFExtractor:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
-            pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True,
+            pdf_dir=TRIO_MIN / "annotated_pdfs",
+            output_dir=tmp_path,
+            force=True,
         )
 
         for rec in _load_jsonl(tmp_path / "original" / "CRF-ENR_Enrollment.jsonl"):
@@ -189,7 +198,9 @@ class TestPDFExtractor:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
-            pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True,
+            pdf_dir=TRIO_MIN / "annotated_pdfs",
+            output_dir=tmp_path,
+            force=True,
         )
 
         records = _load_jsonl(tmp_path / "original" / "CRF-ENR_Enrollment.jsonl")

@@ -5,19 +5,19 @@ Implements secure file deletion using shred -u for session cleanup.
 Ensures PHI and sensitive data is irrecoverably deleted.
 """
 
-import sys
-from pathlib import Path
-from typing import Optional, List, Set, Callable
-from dataclasses import dataclass, field
-import subprocess
+import atexit
+import contextlib
+import logging
 import os
 import shutil
-import tempfile
 import signal
-import atexit
-from datetime import datetime
+import subprocess
+import sys
+import tempfile
 import threading
-import logging
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -36,16 +36,28 @@ class NuclearCleanConfig:
     use_urandom: bool = True
 
     # File patterns to always clean
-    sensitive_patterns: Set[str] = field(default_factory=lambda: {
-        "*.json", "*.pkl", "*.pickle",
-        "*.csv", "*.xlsx", "*.xls",
-        "*.png", "*.pdf", "*.jpg", "*.jpeg",
-        "*.log", "*.tmp", "*.temp",
-        "*.session", "*.cache"
-    })
+    sensitive_patterns: set[str] = field(
+        default_factory=lambda: {
+            "*.json",
+            "*.pkl",
+            "*.pickle",
+            "*.csv",
+            "*.xlsx",
+            "*.xls",
+            "*.png",
+            "*.pdf",
+            "*.jpg",
+            "*.jpeg",
+            "*.log",
+            "*.tmp",
+            "*.temp",
+            "*.session",
+            "*.cache",
+        }
+    )
 
     # Directories to clean
-    session_dirs: List[Path] = field(default_factory=list)
+    session_dirs: list[Path] = field(default_factory=list)
 
     # Emergency cleanup on signals
     trap_signals: bool = True
@@ -63,7 +75,7 @@ class SecureFileHandler:
     unlinking to prevent data recovery.
     """
 
-    def __init__(self, config: Optional[NuclearCleanConfig] = None):
+    def __init__(self, config: NuclearCleanConfig | None = None):
         """Initialize secure file handler."""
         self.config = config or NuclearCleanConfig()
         self._shred_available = self._check_shred()
@@ -71,11 +83,7 @@ class SecureFileHandler:
     def _check_shred(self) -> bool:
         """Check if shred command is available."""
         try:
-            result = subprocess.run(
-                ["shred", "--version"],
-                capture_output=True,
-                timeout=5
-            )
+            result = subprocess.run(["shred", "--version"], capture_output=True, timeout=5)
             return result.returncode == 0
         except (subprocess.SubprocessError, FileNotFoundError):
             return False
@@ -133,11 +141,7 @@ class SecureFileHandler:
         cmd.append(str(file_path))
 
         try:
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=60
-            )
+            result = subprocess.run(cmd, capture_output=True, timeout=60)
 
             if result.returncode == 0:
                 # Verify file is gone
@@ -173,10 +177,10 @@ class SecureFileHandler:
                         f.write(os.urandom(file_size))
                     elif pass_num % 3 == 1:
                         # All zeros
-                        f.write(b'\x00' * file_size)
+                        f.write(b"\x00" * file_size)
                     else:
                         # All ones
-                        f.write(b'\xff' * file_size)
+                        f.write(b"\xff" * file_size)
 
                     f.flush()
                     os.fsync(f.fileno())
@@ -184,7 +188,7 @@ class SecureFileHandler:
                 # Final zero fill
                 if self.config.zero_fill:
                     f.seek(0)
-                    f.write(b'\x00' * file_size)
+                    f.write(b"\x00" * file_size)
                     f.flush()
                     os.fsync(f.fileno())
 
@@ -202,11 +206,7 @@ class SecureFileHandler:
             logger.error(f"Manual secure delete failed for {file_path}: {e}")
             return False
 
-    def secure_delete_directory(
-        self,
-        dir_path: Path,
-        patterns: Optional[Set[str]] = None
-    ) -> int:
+    def secure_delete_directory(self, dir_path: Path, patterns: set[str] | None = None) -> int:
         """
         Securely delete all matching files in a directory.
 
@@ -229,10 +229,9 @@ class SecureFileHandler:
 
         for pattern in patterns:
             for file_path in dir_path.rglob(pattern):
-                if file_path.is_file():
-                    if self.secure_delete_file(file_path):
-                        deleted_count += 1
-                        logger.debug(f"Securely deleted: {file_path}")
+                if file_path.is_file() and self.secure_delete_file(file_path):
+                    deleted_count += 1
+                    logger.debug(f"Securely deleted: {file_path}")
 
         # Remove empty directories
         self._remove_empty_dirs(dir_path)
@@ -261,14 +260,14 @@ class NuclearClean:
     - Verification of deletion
     """
 
-    def __init__(self, config: Optional[NuclearCleanConfig] = None):
+    def __init__(self, config: NuclearCleanConfig | None = None):
         """Initialize Nuclear Clean."""
         self.config = config or NuclearCleanConfig()
         self.file_handler = SecureFileHandler(self.config)
 
         self._cleanup_lock = threading.Lock()
         self._cleanup_done = False
-        self._registered_paths: Set[Path] = set()
+        self._registered_paths: set[Path] = set()
 
         # Setup signal handlers
         if self.config.trap_signals:
@@ -402,10 +401,8 @@ class NuclearClean:
                         total_deleted += deleted
 
                         # Remove directory
-                        try:
+                        with contextlib.suppress(Exception):
                             shutil.rmtree(path)
-                        except Exception:
-                            pass
                 except Exception as e:
                     logger.error(f"Cleanup error for {path}: {e}")
 
@@ -417,8 +414,7 @@ class NuclearClean:
 
             elapsed = (datetime.now() - start_time).total_seconds()
             logger.warning(
-                f"NUCLEAR CLEAN: Complete - {total_deleted} files deleted "
-                f"in {elapsed:.2f}s"
+                f"NUCLEAR CLEAN: Complete - {total_deleted} files deleted in {elapsed:.2f}s"
             )
 
     def _clean_temp_files(self) -> int:
@@ -435,10 +431,8 @@ class NuclearClean:
         for dir_path in temp_dir.glob("reportalin_*"):
             if dir_path.is_dir():
                 deleted += self.file_handler.secure_delete_directory(dir_path)
-                try:
+                with contextlib.suppress(Exception):
                     shutil.rmtree(dir_path)
-                except Exception:
-                    pass
 
         return deleted
 
@@ -460,10 +454,7 @@ class NuclearClean:
 
         if path.is_dir():
             # Check for any files
-            for _ in path.rglob("*"):
-                if _.is_file():
-                    return False
-            return True
+            return all(not _.is_file() for _ in path.rglob("*"))
 
         return True
 
@@ -476,14 +467,10 @@ class SecureTemporaryDirectory:
     Contents are securely deleted when the context exits.
     """
 
-    def __init__(
-        self,
-        prefix: str = "secure_",
-        nuclear_clean: Optional[NuclearClean] = None
-    ):
+    def __init__(self, prefix: str = "secure_", nuclear_clean: NuclearClean | None = None):
         self.prefix = prefix
         self.nuclear_clean = nuclear_clean or NuclearClean()
-        self.path: Optional[Path] = None
+        self.path: Path | None = None
 
     def __enter__(self) -> Path:
         self.path = Path(tempfile.mkdtemp(prefix=self.prefix))
@@ -493,10 +480,8 @@ class SecureTemporaryDirectory:
     def __exit__(self, exc_type, exc_val, exc_tb):
         if self.path and self.path.exists():
             self.nuclear_clean.file_handler.secure_delete_directory(self.path)
-            try:
+            with contextlib.suppress(Exception):
                 shutil.rmtree(self.path)
-            except Exception:
-                pass
         return False
 
 
@@ -535,7 +520,7 @@ if __name__ == "__main__":
             # Create some test files
             (temp_dir / "test.csv").write_text("sensitive,data\n1,2\n")
             (temp_dir / "config.json").write_text('{"secret": "value"}')
-            (temp_dir / "image.png").write_bytes(b'\x89PNG\r\n\x1a\n' + os.urandom(100))
+            (temp_dir / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n" + os.urandom(100))
 
             print(f"Created temp directory: {temp_dir}")
             print(f"Files: {list(temp_dir.iterdir())}")

@@ -7,9 +7,10 @@ Usage:
     streamlit run app/main.py
 """
 
-import streamlit as st
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -25,8 +26,8 @@ st.set_page_config(
     menu_items={
         "Get Help": "https://github.com/your-org/RePORTaLiN",
         "Report a bug": "https://github.com/your-org/RePORTaLiN/issues",
-        "About": "RePORTaLiN v2.0 - Secure Agentic RAG for Clinical Research"
-    }
+        "About": "RePORTaLiN v2.0 - Secure Agentic RAG for Clinical Research",
+    },
 )
 
 
@@ -45,7 +46,6 @@ def init_session_state():
         "authenticated": False,
         "user_role": None,  # "data_scientist" | "clinician"
         "username": None,
-
         # Configuration
         "setup_complete": False,
         "llm_provider": None,
@@ -54,15 +54,12 @@ def init_session_state():
         "session_index_path": None,
         "user_data_path": None,
         "output_path": None,
-
         # Chat state
         "messages": [],
         "current_query": "",
-
         # Artifacts
         "artifacts": [],
         "exports": [],
-
         # RAG components (lazy loaded)
         "rag_graph": None,
         "retriever": None,
@@ -89,18 +86,9 @@ def render_sidebar():
         elif not st.session_state.setup_complete:
             pages = ["⚙️ Setup Wizard", "🔐 Logout"]
         else:
-            pages = [
-                "💬 Chat",
-                "📊 Analyst Dashboard",
-                "⚙️ Settings",
-                "🔐 Logout"
-            ]
+            pages = ["💬 Chat", "📋 Variables", "📊 Analyst Dashboard", "⚙️ Settings", "🔐 Logout"]
 
-        selected_page = st.radio(
-            "Go to",
-            pages,
-            label_visibility="collapsed"
-        )
+        selected_page = st.radio("Go to", pages, label_visibility="collapsed")
 
         st.markdown("---")
 
@@ -138,6 +126,7 @@ def main():
     # Route to appropriate page
     if selected_page == "🔐 Login":
         from app.pages.login import render_login_page
+
         render_login_page()
 
     elif selected_page == "🔐 Logout":
@@ -148,18 +137,27 @@ def main():
 
     elif selected_page == "⚙️ Setup Wizard":
         from app.pages.setup_wizard import render_setup_wizard
+
         render_setup_wizard()
 
     elif selected_page == "💬 Chat":
-        from app.pages.chat_interface import render_chat_interface
-        render_chat_interface()
+        from app.pages.chat_page import render_chat_page
+
+        render_chat_page()
+
+    elif selected_page == "📋 Variables":
+        from app.pages.variables_page import render_variables_page
+
+        render_variables_page()
 
     elif selected_page == "📊 Analyst Dashboard":
         from app.pages.analyst_dashboard import render_analyst_dashboard
+
         render_analyst_dashboard()
 
     elif selected_page == "⚙️ Settings":
         from app.pages.settings import render_settings
+
         render_settings()
 
     else:

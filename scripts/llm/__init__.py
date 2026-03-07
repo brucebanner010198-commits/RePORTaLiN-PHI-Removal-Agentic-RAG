@@ -106,17 +106,9 @@ See Also:
     config.py: Default configuration values
 """
 
-from typing import Optional
 import logging
 import os
-
-# Base classes and types
-from .base_adapter import (
-    BaseLLMAdapter,
-    LLMMessage,
-    LLMResponse,
-    LLMProvider
-)
+from typing import Optional
 
 # Adapter factory (main API)
 from .adapter_factory import (
@@ -124,19 +116,18 @@ from .adapter_factory import (
     create_adapter,
     get_adapter,
     get_adapter_sync,
-    list_providers,
     get_provider_requirements,
+    list_providers,
 )
 
-# Sync adapter wrapper
-from .sync_adapter import (
-    SyncLLMAdapter,
-    MockLLMAdapter,
-    get_sync_adapter_blocking
-)
+# Base classes and types
+from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 # Unified thin client (Phase 9)
 from .llm_client import get_llm_callable, load_llm_config
+
+# Sync adapter wrapper
+from .sync_adapter import MockLLMAdapter, SyncLLMAdapter, get_sync_adapter_blocking
 
 # Provider adapters (lazy-loaded in factory, but available for direct import)
 # These will raise ImportError if their dependencies aren't installed
@@ -161,11 +152,7 @@ except ImportError:
     OllamaAdapter = None  # type: ignore
 
 try:
-    from .llamacpp_adapter import (
-        LlamaCppAdapter,
-        LlamaCppConfig,
-        create_llamacpp_adapter
-    )
+    from .llamacpp_adapter import LlamaCppAdapter, LlamaCppConfig, create_llamacpp_adapter
 except ImportError:
     LlamaCppAdapter = None  # type: ignore
     LlamaCppConfig = None  # type: ignore
@@ -186,22 +173,18 @@ __all__ = [
     "list_providers",
     "get_provider_requirements",
     "AdapterConfig",
-
     # Base classes and types
     "BaseLLMAdapter",
     "LLMMessage",
     "LLMResponse",
     "LLMProvider",
-
     # Sync adapter wrapper
     "SyncLLMAdapter",
     "MockLLMAdapter",
     "get_sync_adapter_blocking",
-
     # Unified thin client (Phase 9)
     "get_llm_callable",
     "load_llm_config",
-
     # Provider adapters (may be None if dependencies not installed)
     "OpenAIAdapter",
     "AnthropicAdapter",
@@ -210,7 +193,6 @@ __all__ = [
     "LlamaCppAdapter",
     "LlamaCppConfig",
     "create_llamacpp_adapter",
-
     # Utility functions
     "get_default_provider",
     "is_provider_available",
@@ -221,6 +203,7 @@ __all__ = [
 # ============================================================================
 # Convenience Functions
 # ============================================================================
+
 
 def get_default_provider() -> str:
     """Get the default LLM provider from environment or config.
@@ -237,7 +220,8 @@ def get_default_provider() -> str:
     # Try config module
     try:
         import config as app_config
-        return getattr(app_config, 'LLM_PROVIDER', 'llamacpp').lower()
+
+        return getattr(app_config, "LLM_PROVIDER", "llamacpp").lower()
     except ImportError:
         pass
 
@@ -259,21 +243,27 @@ def is_provider_available(provider: str) -> bool:
     try:
         if provider == "openai":
             import openai
+
             return True
         elif provider == "anthropic":
             import anthropic
+
             return True
         elif provider == "google":
             import google.generativeai
+
             return True
         elif provider == "ollama":
             import httpx
+
             return True
         elif provider == "llamacpp":
             import llama_cpp
+
             return True
         elif provider == "custom":
             import openai
+
             return True
         else:
             return False

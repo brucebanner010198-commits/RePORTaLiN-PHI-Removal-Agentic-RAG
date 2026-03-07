@@ -190,31 +190,33 @@ Note:
 """
 
 import re
-from typing import List, Dict, Any, Optional, Tuple
-from pathlib import Path
-from dataclasses import dataclass, field
 import warnings
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 # PDF processing libraries
 try:
     import pypdf
+
     PYPDF_AVAILABLE = True
 except ImportError:
     PYPDF_AVAILABLE = False
-    warnings.warn("pypdf not installed. PDF extraction will be limited.")
+    warnings.warn("pypdf not installed. PDF extraction will be limited.", stacklevel=2)
 
 try:
     import pdfplumber
+
     PDFPLUMBER_AVAILABLE = True
 except ImportError:
     PDFPLUMBER_AVAILABLE = False
-    warnings.warn("pdfplumber not installed. Advanced PDF extraction unavailable.")
+    warnings.warn("pdfplumber not installed. Advanced PDF extraction unavailable.", stacklevel=2)
 
 # Import existing chunking infrastructure
-from .jsonl_chunking_nl import TextChunk, TextChunker
-
 # Import centralized logging
 from scripts.utils import logging_system as log
+
+from .jsonl_chunking_nl import TextChunk, TextChunker
 
 logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()
@@ -279,12 +281,13 @@ class PDFChunk(TextChunk):
         page_number always 1-indexed (not 0-indexed). folder_path relative to
         base_path argument in chunk_pdf().
     """
+
     page_number: int = 1
     folder_path: str = ""
     form_code: str = ""
     form_title: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert PDF chunk to dictionary for vector database serialization.
 
         Serializes all PDFChunk attributes (including inherited TextChunk fields)
@@ -329,12 +332,14 @@ class PDFChunk(TextChunk):
             adds PDF-specific fields. Result is JSON-serializable.
         """
         base_dict = super().to_dict()
-        base_dict.update({
-            "page_number": self.page_number,
-            "folder_path": self.folder_path,
-            "form_code": self.form_code,
-            "form_title": self.form_title
-        })
+        base_dict.update(
+            {
+                "page_number": self.page_number,
+                "folder_path": self.folder_path,
+                "form_code": self.form_code,
+                "form_title": self.form_title,
+            }
+        )
         return base_dict
 
 
@@ -416,13 +421,13 @@ class PDFChunker:
     """
 
     # Pre-compiled regex patterns for performance
-    _PATTERN_WHITESPACE = re.compile(r' +')
-    _PATTERN_NEWLINES = re.compile(r'\n\s*\n\s*\n+')
+    _PATTERN_WHITESPACE = re.compile(r" +")
+    _PATTERN_NEWLINES = re.compile(r"\n\s*\n\s*\n+")
     _PATTERN_ROMAN = re.compile(r"^([IVX]+)\.\s+(.+?)$")
     _PATTERN_ALPHA = re.compile(r"^([A-Z])\.\s+(.+?)$")
     _PATTERN_NUMERIC = re.compile(r"^([0-9]+)\.\s+(.+?)$")
     _PATTERN_FORM_CODE = re.compile(r"^([0-9]{1,2}[A-Z]?)\s+(.+?)$")
-    _PATTERN_FORM_CODE_VALIDATE = re.compile(r'^[0-9]{1,2}[A-Z]?$')
+    _PATTERN_FORM_CODE_VALIDATE = re.compile(r"^[0-9]{1,2}[A-Z]?$")
 
     def __init__(
         self,
@@ -431,7 +436,7 @@ class PDFChunker:
         extraction_method: str = "auto",
         preserve_page_boundaries: bool = True,
         encoding_name: str = "cl100k_base",
-        verbose: bool = False
+        verbose: bool = False,
     ):
         """Initialize PDF chunker with extraction and chunking configuration.
 
@@ -504,8 +509,7 @@ class PDFChunker:
         # Check library availability
         if not PYPDF_AVAILABLE and not PDFPLUMBER_AVAILABLE:
             raise RuntimeError(
-                "No PDF extraction libraries available. "
-                "Install pypdf and/or pdfplumber."
+                "No PDF extraction libraries available. Install pypdf and/or pdfplumber."
             )
 
         # Determine extraction method
@@ -535,7 +539,7 @@ class PDFChunker:
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
             strategy="fixed",  # Use fixed for PDFs (no semantic structure like JSONL)
-            encoding_name=encoding_name
+            encoding_name=encoding_name,
         )
 
         logger.info(
@@ -544,7 +548,7 @@ class PDFChunker:
             f"preserve_pages={preserve_page_boundaries}, verbose={verbose}"
         )
 
-    def extract_text_pypdf(self, pdf_path: Path) -> List[Tuple[int, str]]:
+    def extract_text_pypdf(self, pdf_path: Path) -> list[tuple[int, str]]:
         """Extract text from PDF using pypdf library (fast, basic extraction).
 
         Uses pypdf.PdfReader for page-by-page text extraction. Faster than pdfplumber
@@ -594,7 +598,7 @@ class PDFChunker:
         pages = []
 
         try:
-            with open(pdf_path, 'rb') as file:
+            with open(pdf_path, "rb") as file:
                 reader = pypdf.PdfReader(file)
 
                 for page_num, page in enumerate(reader.pages, start=1):
@@ -619,7 +623,7 @@ class PDFChunker:
             logger.error(f"Failed to extract text from {pdf_path} using pypdf: {e}")
             raise
 
-    def extract_text_pdfplumber(self, pdf_path: Path) -> List[Tuple[int, str]]:
+    def extract_text_pdfplumber(self, pdf_path: Path) -> list[tuple[int, str]]:
         """Extract text from PDF using pdfplumber library (accurate, advanced extraction).
 
         Uses pdfplumber.open() for page-by-page text extraction with layout analysis.
@@ -689,7 +693,7 @@ class PDFChunker:
             logger.error(f"Failed to extract text from {pdf_path} using pdfplumber: {e}")
             raise
 
-    def extract_text(self, pdf_path: Path) -> List[Tuple[int, str]]:
+    def extract_text(self, pdf_path: Path) -> list[tuple[int, str]]:
         """Extract text from PDF using configured extraction method.
 
         Dispatcher method that calls extract_text_pypdf() or extract_text_pdfplumber()
@@ -736,10 +740,8 @@ class PDFChunker:
             )
 
     def extract_tables(
-        self,
-        pdf_path: Path,
-        table_settings: Optional[Dict[str, Any]] = None
-    ) -> List[Dict[str, Any]]:
+        self, pdf_path: Path, table_settings: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Extract structured tables from PDF using pdfplumber (pdfplumber only).
 
         Detects and extracts tabular data from all pages in PDF. Returns table data
@@ -818,19 +820,23 @@ class PDFChunker:
 
                     for table_index, table_data in enumerate(page_tables):
                         if table_data:  # Only add non-empty tables
-                            tables_with_metadata.append({
-                                "page_number": page_num,
-                                "table_index": table_index,
-                                "data": table_data,
-                                "rows": len(table_data),
-                                "columns": len(table_data[0]) if table_data else 0,
-                                "source_file": pdf_path.name
-                            })
+                            tables_with_metadata.append(
+                                {
+                                    "page_number": page_num,
+                                    "table_index": table_index,
+                                    "data": table_data,
+                                    "rows": len(table_data),
+                                    "columns": len(table_data[0]) if table_data else 0,
+                                    "source_file": pdf_path.name,
+                                }
+                            )
 
             if self.verbose:
                 vlog(f"Extracted {len(tables_with_metadata)} tables")
                 for i, table in enumerate(tables_with_metadata):
-                    vlog(f"  Table {i+1}: {table['rows']}x{table['columns']} on page {table['page_number']}")
+                    vlog(
+                        f"  Table {i + 1}: {table['rows']}x{table['columns']} on page {table['page_number']}"
+                    )
 
             logger.info(f"Extracted {len(tables_with_metadata)} tables from {pdf_path.name}")
             return tables_with_metadata
@@ -842,7 +848,7 @@ class PDFChunker:
             logger.error(f"Failed to extract tables from {pdf_path}: {e}")
             return []
 
-    def extract_form_fields(self, pdf_path: Path) -> Dict[str, Any]:
+    def extract_form_fields(self, pdf_path: Path) -> dict[str, Any]:
         """Extract PDF AcroForm field values from annotated documents (pdfplumber only).
 
         Extracts interactive form field data (text boxes, checkboxes, radio buttons)
@@ -905,7 +911,7 @@ class PDFChunker:
             if self.verbose:
                 vlog(f"Extracting form fields from: {pdf_path.name}")
 
-            from pdfplumber.utils.pdfinternals import resolve_and_decode, resolve
+            from pdfplumber.utils.pdfinternals import resolve, resolve_and_decode
 
             form_data = {}
 
@@ -928,20 +934,34 @@ class PDFChunker:
                     resolved_field = field.resolve()
 
                     # Get field name (T = field name, TU = alternate/user-friendly name)
-                    field_name = resolve_and_decode(resolved_field.get("T")) if "T" in resolved_field else None
-                    alternate_name = resolve_and_decode(resolved_field.get("TU")) if "TU" in resolved_field else None
+                    field_name = (
+                        resolve_and_decode(resolved_field.get("T"))
+                        if "T" in resolved_field
+                        else None
+                    )
+                    alternate_name = (
+                        resolve_and_decode(resolved_field.get("TU"))
+                        if "TU" in resolved_field
+                        else None
+                    )
 
                     # Get field value
-                    field_value = resolve_and_decode(resolved_field.get("V")) if "V" in resolved_field else None
+                    field_value = (
+                        resolve_and_decode(resolved_field.get("V"))
+                        if "V" in resolved_field
+                        else None
+                    )
 
                     # Get field type (e.g., /Tx for text, /Btn for button/checkbox)
-                    field_type = str(resolved_field.get("FT", "")) if "FT" in resolved_field else "Unknown"
+                    field_type = (
+                        str(resolved_field.get("FT", "")) if "FT" in resolved_field else "Unknown"
+                    )
 
                     if field_name:
                         form_data[field_name] = {
                             "value": field_value,
                             "alternate_name": alternate_name,
-                            "type": field_type
+                            "type": field_type,
                         }
 
                         if self.verbose:
@@ -962,7 +982,7 @@ class PDFChunker:
                 logger.exception("Detailed traceback:")
             return {}
 
-    def enrich_metadata(self, pdf_path: Path, base_metadata: Dict[str, Any]) -> Dict[str, Any]:
+    def enrich_metadata(self, pdf_path: Path, base_metadata: dict[str, Any]) -> dict[str, Any]:
         """Enrich chunk metadata with PDF document properties (pdfplumber only).
 
         Extracts and adds PDF metadata (author, creation date, title, subject, etc.)
@@ -1025,7 +1045,7 @@ class PDFChunker:
             logger.warning(f"Failed to enrich metadata from {pdf_path}: {e}")
             return base_metadata
 
-    def validate_chunks(self, chunks: List[PDFChunk]) -> Dict[str, Any]:
+    def validate_chunks(self, chunks: list[PDFChunk]) -> dict[str, Any]:
         """Validate chunk quality and return comprehensive metrics.
 
         Analyzes chunk list for quality issues: empty chunks, token count statistics,
@@ -1099,7 +1119,7 @@ class PDFChunker:
                 "chunks_without_text": 0,
                 "chunks_with_sections": 0,
                 "form_code_detected": False,
-                "validation_passed": False
+                "validation_passed": False,
             }
 
         token_counts = [c.token_count for c in chunks]
@@ -1112,8 +1132,8 @@ class PDFChunker:
             "chunks_without_text": sum(1 for c in chunks if not c.text.strip()),
             "chunks_with_sections": sum(1 for c in chunks if c.metadata.get("section_title")),
             "form_code_detected": bool(chunks[0].form_code) if chunks else False,
-            "pages_covered": len(set(c.page_number for c in chunks)),
-            "validation_passed": True
+            "pages_covered": len({c.page_number for c in chunks}),
+            "validation_passed": True,
         }
 
         # Warn about potential issues
@@ -1131,7 +1151,7 @@ class PDFChunker:
 
         return metrics
 
-    def _log_chunking_stats(self, chunks: List[PDFChunk]) -> None:
+    def _log_chunking_stats(self, chunks: list[PDFChunk]) -> None:
         """Log detailed chunking statistics in verbose mode (internal helper).
 
         Formats and logs comprehensive chunking metrics using validate_chunks().
@@ -1181,8 +1201,10 @@ class PDFChunker:
         vlog("CHUNKING STATISTICS")
         vlog("=" * 60)
         vlog(f"Total chunks: {metrics['total_chunks']}")
-        vlog(f"Token stats: avg={metrics['avg_token_count']:.1f}, "
-                    f"min={metrics['min_token_count']}, max={metrics['max_token_count']}")
+        vlog(
+            f"Token stats: avg={metrics['avg_token_count']:.1f}, "
+            f"min={metrics['min_token_count']}, max={metrics['max_token_count']}"
+        )
         vlog(f"Chunks with sections: {metrics['chunks_with_sections']}")
         vlog(f"Pages covered: {metrics['pages_covered']}")
         vlog(f"Form code detected: {metrics['form_code_detected']}")
@@ -1239,26 +1261,22 @@ class PDFChunker:
             return ""
 
         # Replace multiple spaces with single space
-        text = self._PATTERN_WHITESPACE.sub(' ', text)
+        text = self._PATTERN_WHITESPACE.sub(" ", text)
 
         # Replace multiple newlines with double newline (paragraph break)
-        text = self._PATTERN_NEWLINES.sub('\n\n', text)
+        text = self._PATTERN_NEWLINES.sub("\n\n", text)
 
         # Remove trailing/leading whitespace from each line
-        lines = [line.strip() for line in text.split('\n')]
-        text = '\n'.join(lines)
+        lines = [line.strip() for line in text.split("\n")]
+        text = "\n".join(lines)
 
         # Remove common PDF artifacts
-        text = text.replace('\x00', '')  # Null characters
-        text = text.replace('\ufeff', '')  # BOM
+        text = text.replace("\x00", "")  # Null characters
+        text = text.replace("\ufeff", "")  # BOM
 
         return text.strip()
 
-    def _detect_document_structure(
-        self,
-        text: str,
-        filename: Optional[str] = None
-    ) -> Dict[str, Any]:
+    def _detect_document_structure(self, text: str, filename: str | None = None) -> dict[str, Any]:
         """Detect document structure from text and filename (no hardcoded profiles).
 
         Automatically identifies:
@@ -1334,10 +1352,10 @@ class PDFChunker:
             "form_title": None,
             "sections": [],
             "has_numbered_sections": False,
-            "has_lettered_sections": False
+            "has_lettered_sections": False,
         }
 
-        lines = text.split('\n')
+        lines = text.split("\n")
 
         # Extract form code and title from first few lines
         for i in range(min(5, len(lines))):
@@ -1368,8 +1386,8 @@ class PDFChunker:
 
                 # Remove version suffix (e.g., " v1.0" or " V1.0")
                 # Also remove .pdf extension if present
-                potential_title = re.sub(r'\s+v\d+\.\d+', '', potential_title, flags=re.IGNORECASE)
-                potential_title = re.sub(r'\.pdf$', '', potential_title, flags=re.IGNORECASE)
+                potential_title = re.sub(r"\s+v\d+\.\d+", "", potential_title, flags=re.IGNORECASE)
+                potential_title = re.sub(r"\.pdf$", "", potential_title, flags=re.IGNORECASE)
                 potential_title = potential_title.strip()
 
                 # Validate it looks like a form code
@@ -1385,24 +1403,28 @@ class PDFChunker:
             # Try roman numeral headers (I., II., III.) - using pre-compiled pattern
             match = self._PATTERN_ROMAN.match(line)
             if match:
-                structure["sections"].append({
-                    "type": "roman",
-                    "number": match.group(1),
-                    "title": match.group(2).strip(),
-                    "line_number": i
-                })
+                structure["sections"].append(
+                    {
+                        "type": "roman",
+                        "number": match.group(1),
+                        "title": match.group(2).strip(),
+                        "line_number": i,
+                    }
+                )
                 structure["has_numbered_sections"] = True
                 continue
 
             # Try lettered headers (A., B., C.)
             match = self._PATTERN_ALPHA.match(line)
             if match and len(match.group(1)) == 1:  # Only single letters
-                structure["sections"].append({
-                    "type": "alpha",
-                    "number": match.group(1),
-                    "title": match.group(2).strip(),
-                    "line_number": i
-                })
+                structure["sections"].append(
+                    {
+                        "type": "alpha",
+                        "number": match.group(1),
+                        "title": match.group(2).strip(),
+                        "line_number": i,
+                    }
+                )
                 structure["has_lettered_sections"] = True
                 continue
 
@@ -1414,12 +1436,9 @@ class PDFChunker:
 
                 # Avoid false positives (dates, measurements, etc.)
                 if int(num) <= 50 and len(title) > 3 and not any(c.isdigit() for c in title[:10]):
-                    structure["sections"].append({
-                        "type": "numeric",
-                        "number": num,
-                        "title": title,
-                        "line_number": i
-                    })
+                    structure["sections"].append(
+                        {"type": "numeric", "number": num, "title": title, "line_number": i}
+                    )
 
         vlog(
             f"Structure detected: {len(structure['sections'])} sections, "
@@ -1432,12 +1451,12 @@ class PDFChunker:
     def _chunk_by_structure(
         self,
         text: str,
-        structure: Dict[str, Any],
+        structure: dict[str, Any],
         page_number: int,
-        base_metadata: Dict[str, Any],
+        base_metadata: dict[str, Any],
         folder_path: str,
-        source_file: str
-    ) -> List[PDFChunk]:
+        source_file: str,
+    ) -> list[PDFChunk]:
         """Chunk text using detected document structure (section-aware or fixed-size).
 
         Applies adaptive chunking strategy based on detected sections:
@@ -1501,8 +1520,7 @@ class PDFChunker:
 
         if structure["sections"]:
             # Chunk at section boundaries
-            lines = text.split('\n')
-            current_section = None
+            lines = text.split("\n")
             current_section_title = None
             current_text = []
             chunk_index = 0
@@ -1510,14 +1528,13 @@ class PDFChunker:
             for i, line in enumerate(lines):
                 # Check if this line is a section header
                 section_at_line = next(
-                    (s for s in structure["sections"] if s["line_number"] == i),
-                    None
+                    (s for s in structure["sections"] if s["line_number"] == i), None
                 )
 
                 if section_at_line:
                     # Save previous section
                     if current_text:
-                        chunk_text = '\n'.join(current_text).strip()
+                        chunk_text = "\n".join(current_text).strip()
                         if chunk_text:
                             chunk = self._create_pdf_chunk(
                                 text=chunk_text,
@@ -1528,21 +1545,22 @@ class PDFChunker:
                                 folder_path=folder_path,
                                 source_file=source_file,
                                 chunk_index=chunk_index,
-                                base_metadata=base_metadata
+                                base_metadata=base_metadata,
                             )
                             chunks.append(chunk)
                             chunk_index += 1
 
                     # Start new section
-                    current_section = section_at_line
-                    current_section_title = f"{section_at_line['number']}. {section_at_line['title']}"
+                    current_section_title = (
+                        f"{section_at_line['number']}. {section_at_line['title']}"
+                    )
                     current_text = [line]
                 else:
                     current_text.append(line)
 
             # Save last section
             if current_text:
-                chunk_text = '\n'.join(current_text).strip()
+                chunk_text = "\n".join(current_text).strip()
                 if chunk_text:
                     chunk = self._create_pdf_chunk(
                         text=chunk_text,
@@ -1553,7 +1571,7 @@ class PDFChunker:
                         folder_path=folder_path,
                         source_file=source_file,
                         chunk_index=chunk_index,
-                        base_metadata=base_metadata
+                        base_metadata=base_metadata,
                     )
                     chunks.append(chunk)
 
@@ -1574,7 +1592,7 @@ class PDFChunker:
                     folder_path=folder_path,
                     source_file=source_file,
                     chunk_index=i,
-                    base_metadata=base_metadata
+                    base_metadata=base_metadata,
                 )
                 chunks.append(chunk)
 
@@ -1583,14 +1601,14 @@ class PDFChunker:
     def _create_pdf_chunk(
         self,
         text: str,
-        section_title: Optional[str],
+        section_title: str | None,
         form_code: str,
         form_title: str,
         page_number: int,
         folder_path: str,
         source_file: str,
         chunk_index: int,
-        base_metadata: Dict[str, Any]
+        base_metadata: dict[str, Any],
     ) -> PDFChunk:
         """Create a PDFChunk with all metadata (internal helper).
 
@@ -1660,17 +1678,14 @@ class PDFChunker:
             page_number=page_number,
             folder_path=folder_path,
             form_code=form_code,
-            form_title=form_title
+            form_title=form_title,
         )
 
         return chunk
 
     def chunk_pdf(
-        self,
-        pdf_path: Path,
-        base_path: Optional[Path] = None,
-        metadata: Optional[Dict[str, Any]] = None
-    ) -> List[PDFChunk]:
+        self, pdf_path: Path, base_path: Path | None = None, metadata: dict[str, Any] | None = None
+    ) -> list[PDFChunk]:
         """Extract and chunk a PDF file with automatic structure detection and metadata enrichment.
 
         Main entry point for single-PDF processing. Orchestrates complete workflow:
@@ -1782,13 +1797,15 @@ class PDFChunker:
 
         # Initialize base metadata
         base_metadata = metadata or {}
-        base_metadata.update({
-            "source_type": "pdf",
-            "filename": pdf_path.name,
-            "folder_path": folder_path,
-            "form_code": "",  # Will be set by structure detection
-            "form_title": ""  # Will be set by structure detection
-        })
+        base_metadata.update(
+            {
+                "source_type": "pdf",
+                "filename": pdf_path.name,
+                "folder_path": folder_path,
+                "form_code": "",  # Will be set by structure detection
+                "form_title": "",  # Will be set by structure detection
+            }
+        )
 
         logger.info(f"Chunking PDF: {pdf_path.name}")
 
@@ -1803,16 +1820,16 @@ class PDFChunker:
         # Extract tables (if available with pdfplumber)
         tables = self.extract_tables(pdf_path)
         if tables:
-            base_metadata['has_tables'] = True
-            base_metadata['table_count'] = len(tables)
+            base_metadata["has_tables"] = True
+            base_metadata["table_count"] = len(tables)
             if self.verbose:
                 vlog(f"Found {len(tables)} tables in PDF")
 
         # Extract form fields (if available)
         form_fields = self.extract_form_fields(pdf_path)
         if form_fields:
-            base_metadata['has_form_fields'] = True
-            base_metadata['form_field_count'] = len(form_fields)
+            base_metadata["has_form_fields"] = True
+            base_metadata["form_field_count"] = len(form_fields)
             if self.verbose:
                 vlog(f"Found {len(form_fields)} form fields in PDF")
 
@@ -1840,11 +1857,11 @@ class PDFChunker:
         )
 
         # Update form metadata if detected from content
-        if structure['form_code']:
-            base_metadata['form_code'] = structure['form_code']
+        if structure["form_code"]:
+            base_metadata["form_code"] = structure["form_code"]
             logger.info(f"  Detected form code: {structure['form_code']}")
-        if structure['form_title']:
-            base_metadata['form_title'] = structure['form_title']
+        if structure["form_title"]:
+            base_metadata["form_title"] = structure["form_title"]
             logger.info(f"  Detected form title: {structure['form_title']}")
 
         # Chunk based on detected structure
@@ -1857,8 +1874,8 @@ class PDFChunker:
                 # Detect structure for this page
                 page_structure = self._detect_document_structure(page_text)
                 # Preserve global form code/title
-                page_structure['form_code'] = structure.get('form_code', '')
-                page_structure['form_title'] = structure.get('form_title', '')
+                page_structure["form_code"] = structure.get("form_code", "")
+                page_structure["form_title"] = structure.get("form_title", "")
 
                 page_chunks = self._chunk_by_structure(
                     text=page_text,
@@ -1866,7 +1883,7 @@ class PDFChunker:
                     page_number=page_num,
                     base_metadata=base_metadata,
                     folder_path=folder_path,
-                    source_file=pdf_path.name
+                    source_file=pdf_path.name,
                 )
 
                 # Update chunk indices
@@ -1884,13 +1901,10 @@ class PDFChunker:
                 page_number=1,  # Multi-page chunk
                 base_metadata=base_metadata,
                 folder_path=folder_path,
-                source_file=pdf_path.name
+                source_file=pdf_path.name,
             )
 
-        logger.info(
-            f"Created {len(all_chunks)} chunks from {len(pages)} pages "
-            f"in {pdf_path.name}"
-        )
+        logger.info(f"Created {len(all_chunks)} chunks from {len(pages)} pages in {pdf_path.name}")
 
         # Validate chunks and log statistics in verbose mode
         if self.verbose:
@@ -1898,7 +1912,7 @@ class PDFChunker:
 
         # Validate chunk quality
         validation_metrics = self.validate_chunks(all_chunks)
-        if not validation_metrics['validation_passed']:
+        if not validation_metrics["validation_passed"]:
             logger.warning(f"Chunk validation warnings for {pdf_path.name}")
 
         return all_chunks
@@ -1906,10 +1920,10 @@ class PDFChunker:
     def chunk_pdf_directory(
         self,
         directory: Path,
-        base_path: Optional[Path] = None,
+        base_path: Path | None = None,
         recursive: bool = True,
-        pattern: str = "*.pdf"
-    ) -> Dict[str, List[PDFChunk]]:
+        pattern: str = "*.pdf",
+    ) -> dict[str, list[PDFChunk]]:
         """Chunk all PDFs in a directory with batch processing and error handling.
 
         Batch processes multiple PDFs in a directory (recursive or non-recursive).
@@ -2013,10 +2027,7 @@ class PDFChunker:
             raise ValueError(f"Not a directory: {directory}")
 
         # Find all matching PDFs
-        if recursive:
-            pdf_files = list(directory.rglob(pattern))
-        else:
-            pdf_files = list(directory.glob(pattern))
+        pdf_files = list(directory.rglob(pattern)) if recursive else list(directory.glob(pattern))
 
         logger.info(f"Found {len(pdf_files)} PDFs in {directory}")
 
@@ -2033,8 +2044,6 @@ class PDFChunker:
                 chunks_by_file[pdf_path.name] = []
 
         total_chunks = sum(len(chunks) for chunks in chunks_by_file.values())
-        logger.info(
-            f"Processed {len(pdf_files)} PDFs, created {total_chunks} total chunks"
-        )
+        logger.info(f"Processed {len(pdf_files)} PDFs, created {total_chunks} total chunks")
 
         return chunks_by_file

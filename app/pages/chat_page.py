@@ -5,10 +5,11 @@ Phase 8.1 (main.instructions.md §8.1):
   * Display answer (markdown), citations, variables_used with warnings, suggestions.
   * NEVER reads files directly — API only.
 """
+
 from __future__ import annotations
 
-import streamlit as st
 import httpx
+import streamlit as st
 
 API_BASE = st.session_state.get("api_base_url", "http://localhost:8000")
 
@@ -26,7 +27,10 @@ def _post_query(study_id: str, question: str) -> dict:
     except httpx.HTTPStatusError as e:
         return {"answer_markdown": f"⚠️ API error: {e.response.status_code}", "warnings": [str(e)]}
     except httpx.ConnectError:
-        return {"answer_markdown": "⚠️ Cannot connect to API. Is the server running?", "warnings": ["Connection refused"]}
+        return {
+            "answer_markdown": "⚠️ Cannot connect to API. Is the server running?",
+            "warnings": ["Connection refused"],
+        }
 
 
 def _render_citations(citations: list[dict]) -> None:
@@ -51,7 +55,9 @@ def _render_suggestions(suggestions: list[dict]) -> None:
     with st.expander(f"💡 Plot/Table Suggestions ({len(suggestions)})", expanded=False):
         for s in suggestions:
             icon = "📈" if s.get("type") == "plot" else "📊"
-            st.markdown(f"- {icon} **{s.get('description', '')}** — variables: {', '.join(s.get('variables', []))}")
+            st.markdown(
+                f"- {icon} **{s.get('description', '')}** — variables: {', '.join(s.get('variables', []))}"
+            )
 
 
 def render_chat_page() -> None:
@@ -98,11 +104,13 @@ def render_chat_page() -> None:
             for w in resp.get("warnings", []):
                 st.warning(w)
 
-        st.session_state.chat_history.append({
-            "role": "assistant",
-            "content": answer,
-            "meta": resp,
-        })
+        st.session_state.chat_history.append(
+            {
+                "role": "assistant",
+                "content": answer,
+                "meta": resp,
+            }
+        )
 
     # Sidebar controls
     with st.sidebar:

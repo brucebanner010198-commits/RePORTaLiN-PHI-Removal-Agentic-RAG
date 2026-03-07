@@ -11,6 +11,7 @@ Verifies the exact 9-step execution order from §7.2:
   8. Compute variable warnings
   9. Return response
 """
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,6 @@ import pytest
 
 from scripts.api.models import QueryResponse
 from scripts.api.query_pipeline import _parse_llm_json, _validate_variables, execute_query
-
 
 # =========================================================================
 # Unit: JSON parsing
@@ -78,42 +78,66 @@ class TestExecuteQuery:
         reg_dir = tmp_path / "registry"
         reg_dir.mkdir()
         registry = [
-            {"variable": "AGE", "label": "Age", "type": "num", "table": "Enrollment",
-             "in_dictionary": True, "in_dataset": True, "in_pdf": True},
-            {"variable": "SEX", "label": "Sex", "type": "char", "table": "Enrollment",
-             "in_dictionary": True, "in_dataset": True, "in_pdf": False},
+            {
+                "variable": "AGE",
+                "label": "Age",
+                "type": "num",
+                "table": "Enrollment",
+                "in_dictionary": True,
+                "in_dataset": True,
+                "in_pdf": True,
+            },
+            {
+                "variable": "SEX",
+                "label": "Sex",
+                "type": "char",
+                "table": "Enrollment",
+                "in_dictionary": True,
+                "in_dataset": True,
+                "in_pdf": False,
+            },
         ]
         (reg_dir / "variables.jsonl").write_text(
-            "\n".join(json.dumps(r) for r in registry) + "\n", encoding="utf-8",
+            "\n".join(json.dumps(r) for r in registry) + "\n",
+            encoding="utf-8",
         )
         return reg_dir
 
     def _fake_evidence(self):
         from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk
+
         return EvidenceBlock(
             chunks=(
                 EvidenceChunk("c1", "AGE: 45, SEX: M", 0.95, "f.jsonl", "dataset", 0, 0, "P001"),
-                EvidenceChunk("c2", "Enrollment AGE and SEX fields", 0.85, "p.jsonl", "pdf", 0, 0, ""),
+                EvidenceChunk(
+                    "c2", "Enrollment AGE and SEX fields", 0.85, "p.jsonl", "pdf", 0, 0, ""
+                ),
             ),
             query="test",
         )
 
     def _fake_llm_response(self):
-        return json.dumps({
-            "answer": "The AGE variable shows...[c1]",
-            "citations": [{"chunk_id": "c1", "reason": "contains AGE data"}],
-            "variables_used": ["AGE", "SEX", "FAKE_VAR"],
-            "plot_table_suggestions": [
-                {"type": "plot", "variables": ["AGE", "FAKE_VAR"], "description": "Age dist"},
-            ],
-        })
+        return json.dumps(
+            {
+                "answer": "The AGE variable shows...[c1]",
+                "citations": [{"chunk_id": "c1", "reason": "contains AGE data"}],
+                "variables_used": ["AGE", "SEX", "FAKE_VAR"],
+                "plot_table_suggestions": [
+                    {"type": "plot", "variables": ["AGE", "FAKE_VAR"], "description": "Age dist"},
+                ],
+            }
+        )
 
     @patch("scripts.api.query_pipeline.retrieve_evidence")
     @patch("scripts.api.query_pipeline.phi_gate_check")
     def test_full_pipeline_happy_path(
-        self, mock_phi, mock_retrieve, mock_env: Path,
+        self,
+        mock_phi,
+        mock_retrieve,
+        mock_env: Path,
     ) -> None:
         from scripts.security.phi_gate import PHIGateResult
+
         mock_phi.return_value = PHIGateResult(blocked=False, findings=())
         mock_retrieve.return_value = self._fake_evidence()
 
@@ -151,6 +175,7 @@ class TestExecuteQuery:
     @patch("scripts.api.query_pipeline.phi_gate_check")
     def test_phi_blocks_question(self, mock_phi, mock_env: Path) -> None:
         from scripts.security.phi_gate import PHIGateResult
+
         mock_phi.return_value = PHIGateResult(blocked=True, findings=("SSN",))
 
         result = execute_query(
@@ -167,6 +192,7 @@ class TestExecuteQuery:
     def test_empty_evidence(self, mock_phi, mock_retrieve, mock_env: Path) -> None:
         from scripts.rag.evidence_retriever import EvidenceBlock
         from scripts.security.phi_gate import PHIGateResult
+
         mock_phi.return_value = PHIGateResult(blocked=False, findings=())
         mock_retrieve.return_value = EvidenceBlock(chunks=(), query="test")
 
@@ -176,14 +202,21 @@ class TestExecuteQuery:
     @patch("scripts.api.query_pipeline.retrieve_evidence")
     @patch("scripts.api.query_pipeline.phi_gate_check")
     def test_unparseable_llm_response(
-        self, mock_phi, mock_retrieve, mock_env: Path,
+        self,
+        mock_phi,
+        mock_retrieve,
+        mock_env: Path,
     ) -> None:
         from scripts.security.phi_gate import PHIGateResult
+
         mock_phi.return_value = PHIGateResult(blocked=False, findings=())
         mock_retrieve.return_value = self._fake_evidence()
 
         result = execute_query(
-            "test", mock_env, mock_env, lambda s, u: "NOT JSON",
+            "test",
+            mock_env,
+            mock_env,
+            lambda s, u: "NOT JSON",
         )
         assert "NOT JSON" in result.answer_markdown
         assert any("not valid JSON" in w for w in result.warnings)
@@ -191,9 +224,13 @@ class TestExecuteQuery:
     @patch("scripts.api.query_pipeline.retrieve_evidence")
     @patch("scripts.api.query_pipeline.phi_gate_check")
     def test_phi_blocks_evidence(
-        self, mock_phi, mock_retrieve, mock_env: Path,
+        self,
+        mock_phi,
+        mock_retrieve,
+        mock_env: Path,
     ) -> None:
         from scripts.security.phi_gate import PHIGateResult
+
         # First call (question) passes, second call (evidence) blocks
         mock_phi.side_effect = [
             PHIGateResult(blocked=False, findings=()),

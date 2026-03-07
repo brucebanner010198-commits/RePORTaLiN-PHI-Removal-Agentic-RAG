@@ -87,15 +87,14 @@ releasing new versions, then create a corresponding Git tag.
 
 # Validate semantic versioning format (MAJOR.MINOR.PATCH) at import time
 # This regex ensures exactly three numeric components separated by periods
-if not re.match(r'^\d+\.\d+\.\d+$', __version__):
+if not re.match(r"^\d+\.\d+\.\d+$", __version__):
     raise ValueError(
-        f"Invalid version format: {__version__}. "
-        f"Must follow semantic versioning: MAJOR.MINOR.PATCH"
+        f"Invalid version format: {__version__}. Must follow semantic versioning: MAJOR.MINOR.PATCH"
     )
 
 # Auto-derive version tuple from version string to ensure consistency
 # This prevents manual tuple updates and guarantees single source of truth
-__version_info__: tuple[int, int, int] = tuple(map(int, __version__.split('.')))
+__version_info__: tuple[int, int, int] = tuple(map(int, __version__.split(".")))
 """Auto-derived version tuple for programmatic comparisons.
 
 Automatically parsed from `__version__` string to prevent inconsistencies.
@@ -106,4 +105,4 @@ Example:
     True
 """
 
-__all__ = ['__version__', '__version_info__']
+__all__ = ["__version__", "__version_info__"]

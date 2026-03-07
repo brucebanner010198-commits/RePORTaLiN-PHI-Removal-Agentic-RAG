@@ -5,14 +5,11 @@ Renders various output formats (images, PDFs, Excel files) for display
 in the Streamlit UI. Handles format conversion and preview generation.
 """
 
-import sys
-from pathlib import Path
-from typing import Optional, Dict, Any, List, Union, Tuple
-from dataclasses import dataclass
 import base64
 import io
-import mimetypes
-from datetime import datetime
+import sys
+from dataclasses import dataclass
+from pathlib import Path
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -21,12 +18,14 @@ sys.path.insert(0, str(PROJECT_ROOT))
 # Optional imports
 try:
     from PIL import Image
+
     PIL_AVAILABLE = True
 except ImportError:
     PIL_AVAILABLE = False
 
 try:
     import pandas as pd
+
     PANDAS_AVAILABLE = True
 except ImportError:
     PANDAS_AVAILABLE = False
@@ -40,20 +39,20 @@ class RenderResult:
     content_type: str
 
     # For display
-    html: Optional[str] = None
-    base64_data: Optional[str] = None
-    text: Optional[str] = None
+    html: str | None = None
+    base64_data: str | None = None
+    text: str | None = None
 
     # For download
-    download_data: Optional[bytes] = None
-    download_filename: Optional[str] = None
+    download_data: bytes | None = None
+    download_filename: str | None = None
 
     # Metadata
-    width: Optional[int] = None
-    height: Optional[int] = None
-    file_size: Optional[int] = None
+    width: int | None = None
+    height: int | None = None
+    file_size: int | None = None
 
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class OutputRenderer:
@@ -76,17 +75,14 @@ class OutputRenderer:
         ".gif": "image/gif",
         ".svg": "image/svg+xml",
         ".webp": "image/webp",
-
         # Documents
         ".pdf": "application/pdf",
-
         # Data
         ".csv": "text/csv",
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".xls": "application/vnd.ms-excel",
         ".json": "application/json",
         ".jsonl": "application/jsonlines",
-
         # Text
         ".txt": "text/plain",
         ".md": "text/markdown",
@@ -96,7 +92,7 @@ class OutputRenderer:
     # Thumbnail settings
     THUMBNAIL_MAX_SIZE = (400, 400)
 
-    def __init__(self, output_dir: Optional[Path] = None):
+    def __init__(self, output_dir: Path | None = None):
         """
         Initialize output renderer.
 
@@ -106,19 +102,19 @@ class OutputRenderer:
         self.output_dir = output_dir or Path("./output")
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
-    def get_mime_type(self, path: Union[str, Path]) -> str:
+    def get_mime_type(self, path: str | Path) -> str:
         """Get MIME type for a file path."""
         path = Path(path)
         ext = path.suffix.lower()
 
         return self.SUPPORTED_TYPES.get(ext, "application/octet-stream")
 
-    def is_supported(self, path: Union[str, Path]) -> bool:
+    def is_supported(self, path: str | Path) -> bool:
         """Check if file type is supported."""
         path = Path(path)
         return path.suffix.lower() in self.SUPPORTED_TYPES
 
-    def render(self, path: Union[str, Path]) -> RenderResult:
+    def render(self, path: str | Path) -> RenderResult:
         """
         Render a file for display.
 
@@ -132,9 +128,7 @@ class OutputRenderer:
 
         if not path.exists():
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"File not found: {path}"
+                success=False, content_type="error", error=f"File not found: {path}"
             )
 
         ext = path.suffix.lower()
@@ -188,14 +182,12 @@ class OutputRenderer:
                 download_filename=path.name,
                 width=width,
                 height=height,
-                file_size=len(image_data)
+                file_size=len(image_data),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render image: {e}"
+                success=False, content_type="error", error=f"Failed to render image: {e}"
             )
 
     def _render_svg(self, path: Path) -> RenderResult:
@@ -208,7 +200,7 @@ class OutputRenderer:
                 return RenderResult(
                     success=False,
                     content_type="error",
-                    error="SVG contains potentially unsafe content"
+                    error="SVG contains potentially unsafe content",
                 )
 
             return RenderResult(
@@ -218,14 +210,12 @@ class OutputRenderer:
                 text=svg_content,
                 download_data=svg_content.encode("utf-8"),
                 download_filename=path.name,
-                file_size=len(svg_content)
+                file_size=len(svg_content),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render SVG: {e}"
+                success=False, content_type="error", error=f"Failed to render SVG: {e}"
             )
 
     def _render_pdf(self, path: Path) -> RenderResult:
@@ -257,14 +247,12 @@ class OutputRenderer:
                 base64_data=b64_data,
                 download_data=pdf_data,
                 download_filename=path.name,
-                file_size=len(pdf_data)
+                file_size=len(pdf_data),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render PDF: {e}"
+                success=False, content_type="error", error=f"Failed to render PDF: {e}"
             )
 
     def _render_tabular(self, path: Path, ext: str) -> RenderResult:
@@ -274,17 +262,14 @@ class OutputRenderer:
 
         try:
             # Read data
-            if ext == ".csv":
-                df = pd.read_csv(path, nrows=100)  # Limit rows for preview
-            else:
-                df = pd.read_excel(path, nrows=100)
+            df = pd.read_csv(path, nrows=100) if ext == ".csv" else pd.read_excel(path, nrows=100)
 
             # Create HTML table
             html = df.to_html(
                 classes=["dataframe", "table", "table-striped"],
                 max_rows=50,
                 max_cols=20,
-                escape=True
+                escape=True,
             )
 
             # Read full file for download
@@ -294,23 +279,21 @@ class OutputRenderer:
             return RenderResult(
                 success=True,
                 content_type=self.get_mime_type(path),
-                html=f'''
+                html=f"""
                 <div style="overflow-x:auto;">
                     <p><strong>Preview</strong> ({len(df)} rows shown, max 100)</p>
                     {html}
                 </div>
-                ''',
+                """,
                 text=df.to_string(),
                 download_data=file_data,
                 download_filename=path.name,
-                file_size=len(file_data)
+                file_size=len(file_data),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render tabular data: {e}"
+                success=False, content_type="error", error=f"Failed to render tabular data: {e}"
             )
 
     def _render_json(self, path: Path) -> RenderResult:
@@ -325,15 +308,15 @@ class OutputRenderer:
             pretty_json = json.dumps(data, indent=2)
 
             # Create HTML with syntax highlighting (basic)
-            html = f'''
+            html = f"""
             <pre style="background:#f5f5f5; padding:10px; overflow-x:auto;
                         border-radius:4px; max-height:400px;">
 {self._escape_html(pretty_json[:10000])}
             </pre>
-            '''
+            """
 
             if len(pretty_json) > 10000:
-                html += f'<p><em>Truncated. Full size: {len(pretty_json)} characters</em></p>'
+                html += f"<p><em>Truncated. Full size: {len(pretty_json)} characters</em></p>"
 
             return RenderResult(
                 success=True,
@@ -342,14 +325,12 @@ class OutputRenderer:
                 text=pretty_json,
                 download_data=content.encode("utf-8"),
                 download_filename=path.name,
-                file_size=len(content)
+                file_size=len(content),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render JSON: {e}"
+                success=False, content_type="error", error=f"Failed to render JSON: {e}"
             )
 
     def _render_text(self, path: Path) -> RenderResult:
@@ -362,18 +343,18 @@ class OutputRenderer:
 
             if is_markdown:
                 # Basic markdown rendering
-                html = f'''
+                html = f"""
                 <div class="markdown-content" style="padding:10px;">
                     <pre>{self._escape_html(content)}</pre>
                 </div>
-                '''
+                """
             else:
-                html = f'''
+                html = f"""
                 <pre style="background:#f5f5f5; padding:10px; overflow-x:auto;
                             border-radius:4px; max-height:400px;">
 {self._escape_html(content[:10000])}
                 </pre>
-                '''
+                """
 
             return RenderResult(
                 success=True,
@@ -382,14 +363,12 @@ class OutputRenderer:
                 text=content,
                 download_data=content.encode("utf-8"),
                 download_filename=path.name,
-                file_size=len(content)
+                file_size=len(content),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render text: {e}"
+                success=False, content_type="error", error=f"Failed to render text: {e}"
             )
 
     def _render_html(self, path: Path) -> RenderResult:
@@ -400,11 +379,11 @@ class OutputRenderer:
             # Wrap in iframe for safety
             b64_content = base64.b64encode(content.encode("utf-8")).decode("utf-8")
 
-            html = f'''
+            html = f"""
             <iframe src="data:text/html;base64,{b64_content}"
                     style="width:100%; height:400px; border:1px solid #ccc;">
             </iframe>
-            '''
+            """
 
             return RenderResult(
                 success=True,
@@ -413,14 +392,12 @@ class OutputRenderer:
                 text=content,
                 download_data=content.encode("utf-8"),
                 download_filename=path.name,
-                file_size=len(content)
+                file_size=len(content),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to render HTML: {e}"
+                success=False, content_type="error", error=f"Failed to render HTML: {e}"
             )
 
     def _render_generic(self, path: Path, mime_type: str) -> RenderResult:
@@ -429,13 +406,13 @@ class OutputRenderer:
             with open(path, "rb") as f:
                 file_data = f.read()
 
-            html = f'''
+            html = f"""
             <div style="border:1px solid #ccc; padding:10px; text-align:center;">
                 <p>📁 File: {path.name}</p>
                 <p>Type: {mime_type}</p>
                 <p>Size: {len(file_data) / 1024:.1f} KB</p>
             </div>
-            '''
+            """
 
             return RenderResult(
                 success=True,
@@ -443,21 +420,18 @@ class OutputRenderer:
                 html=html,
                 download_data=file_data,
                 download_filename=path.name,
-                file_size=len(file_data)
+                file_size=len(file_data),
             )
 
         except Exception as e:
             return RenderResult(
-                success=False,
-                content_type="error",
-                error=f"Failed to read file: {e}"
+                success=False, content_type="error", error=f"Failed to read file: {e}"
             )
 
     def _escape_html(self, text: str) -> str:
         """Escape HTML special characters."""
         return (
-            text
-            .replace("&", "&amp;")
+            text.replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace('"', "&quot;")
@@ -465,10 +439,8 @@ class OutputRenderer:
         )
 
     def create_thumbnail(
-        self,
-        path: Union[str, Path],
-        max_size: Tuple[int, int] = None
-    ) -> Optional[RenderResult]:
+        self, path: str | Path, max_size: tuple[int, int] = None
+    ) -> RenderResult | None:
         """
         Create a thumbnail for an image.
 
@@ -506,16 +478,13 @@ class OutputRenderer:
                 html=f'<img src="data:image/png;base64,{b64_data}" />',
                 base64_data=b64_data,
                 width=img.width,
-                height=img.height
+                height=img.height,
             )
 
         except Exception:
             return None
 
-    def render_multiple(
-        self,
-        paths: List[Union[str, Path]]
-    ) -> List[RenderResult]:
+    def render_multiple(self, paths: list[str | Path]) -> list[RenderResult]:
         """
         Render multiple files.
 

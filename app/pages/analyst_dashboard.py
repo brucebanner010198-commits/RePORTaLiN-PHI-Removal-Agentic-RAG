@@ -4,11 +4,11 @@ Analyst Dashboard
 Data visualization and analysis interface.
 """
 
-import streamlit as st
-from pathlib import Path
 import sys
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from pathlib import Path
+
+import streamlit as st
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
@@ -25,12 +25,9 @@ def render_analyst_dashboard():
         st.warning("⚠️ Limited access: Some features are restricted for clinicians.")
 
     # Tabs for different analysis types
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📁 Data Explorer",
-        "📈 Visualizations",
-        "🔍 Query Builder",
-        "📤 Exports"
-    ])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["📁 Data Explorer", "📈 Visualizations", "🔍 Query Builder", "📤 Exports"]
+    )
 
     with tab1:
         render_data_explorer()
@@ -74,9 +71,7 @@ def render_data_explorer():
 
             # Dataset selection
             selected_file = st.selectbox(
-                "Select Dataset",
-                options=xlsx_files,
-                format_func=lambda x: x.stem
+                "Select Dataset", options=xlsx_files, format_func=lambda x: x.stem
             )
 
             if selected_file:
@@ -100,12 +95,14 @@ def render_data_explorer():
                     # Column info
                     if st.session_state.user_role == "data_scientist":
                         with st.expander("📋 Column Information"):
-                            col_info = pd.DataFrame({
-                                "Column": df.columns,
-                                "Type": df.dtypes.astype(str),
-                                "Non-Null": df.notna().sum(),
-                                "Unique": df.nunique()
-                            })
+                            col_info = pd.DataFrame(
+                                {
+                                    "Column": df.columns,
+                                    "Type": df.dtypes.astype(str),
+                                    "Non-Null": df.notna().sum(),
+                                    "Unique": df.nunique(),
+                                }
+                            )
                             st.dataframe(col_info, use_container_width=True)
                     else:
                         st.caption("🔒 Column details restricted for clinicians")
@@ -136,15 +133,15 @@ def render_visualizations():
             "Line Chart",
             "Scatter Plot",
             "Heatmap",
-            "Custom (describe below)"
-        ]
+            "Custom (describe below)",
+        ],
     )
 
     # Natural language prompt
     viz_prompt = st.text_area(
         "Describe the visualization you want",
         placeholder="e.g., 'Show the distribution of age by gender' or 'Plot enrollment over time'",
-        height=100
+        height=100,
     )
 
     col1, col2 = st.columns([1, 3])
@@ -183,16 +180,17 @@ def render_demo_visualization(viz_type: str, prompt: str):
     import numpy as np
 
     try:
-        import matplotlib.pyplot as plt
         import matplotlib
-        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+
+        matplotlib.use("Agg")
 
         # Create demo figure
         fig, ax = plt.subplots(figsize=(10, 6))
 
         if viz_type == "Distribution Plot":
             data = np.random.normal(45, 15, 500)
-            ax.hist(data, bins=30, edgecolor='black', alpha=0.7)
+            ax.hist(data, bins=30, edgecolor="black", alpha=0.7)
             ax.set_xlabel("Age")
             ax.set_ylabel("Count")
             ax.set_title(f"Distribution Plot\n{prompt[:50]}...")
@@ -200,14 +198,14 @@ def render_demo_visualization(viz_type: str, prompt: str):
         elif viz_type == "Bar Chart":
             categories = ["Index Case", "HHC", "Control"]
             values = [150, 450, 200]
-            ax.bar(categories, values, color=['#1f77b4', '#ff7f0e', '#2ca02c'])
+            ax.bar(categories, values, color=["#1f77b4", "#ff7f0e", "#2ca02c"])
             ax.set_ylabel("Count")
             ax.set_title(f"Bar Chart\n{prompt[:50]}...")
 
         elif viz_type == "Line Chart":
             x = np.arange(12)
             y = np.cumsum(np.random.randint(10, 50, 12))
-            ax.plot(x, y, marker='o', linewidth=2)
+            ax.plot(x, y, marker="o", linewidth=2)
             ax.set_xlabel("Month")
             ax.set_ylabel("Cumulative Enrollment")
             ax.set_title(f"Line Chart\n{prompt[:50]}...")
@@ -222,7 +220,7 @@ def render_demo_visualization(viz_type: str, prompt: str):
 
         elif viz_type == "Heatmap":
             data = np.random.rand(5, 5)
-            im = ax.imshow(data, cmap='YlOrRd')
+            im = ax.imshow(data, cmap="YlOrRd")
             ax.set_xticks(range(5))
             ax.set_yticks(range(5))
             ax.set_xticklabels(["Mon", "Tue", "Wed", "Thu", "Fri"])
@@ -232,11 +230,18 @@ def render_demo_visualization(viz_type: str, prompt: str):
 
         else:
             # Custom - just show a placeholder
-            ax.text(0.5, 0.5, f"Custom Visualization\n\n{prompt}",
-                   ha='center', va='center', fontsize=12, wrap=True)
+            ax.text(
+                0.5,
+                0.5,
+                f"Custom Visualization\n\n{prompt}",
+                ha="center",
+                va="center",
+                fontsize=12,
+                wrap=True,
+            )
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
-            ax.axis('off')
+            ax.axis("off")
 
         plt.tight_layout()
 
@@ -245,15 +250,16 @@ def render_demo_visualization(viz_type: str, prompt: str):
 
         # Add to artifacts
         import io
+
         buf = io.BytesIO()
-        fig.savefig(buf, format='png', dpi=150)
+        fig.savefig(buf, format="png", dpi=150)
         buf.seek(0)
 
         artifact = {
             "type": "visualization",
             "name": f"{viz_type}: {prompt[:30]}...",
             "data": buf.getvalue(),
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now().isoformat(),
         }
 
         if "artifacts" not in st.session_state:
@@ -289,7 +295,7 @@ def render_query_builder():
     query = st.text_area(
         "Describe your query",
         placeholder="e.g., 'Show me all participants older than 50 with positive IGRA results'",
-        height=100
+        height=100,
     )
 
     col1, col2 = st.columns([1, 3])
@@ -302,7 +308,7 @@ def render_query_builder():
             # Demo query generation
             st.markdown("### Generated Code")
 
-            demo_code = f'''# Generated query for: {query[:50]}...
+            demo_code = f"""# Generated query for: {query[:50]}...
 import pandas as pd
 
 # Load the dataset
@@ -315,10 +321,12 @@ result = df.head(10)
 # Display results
 print(f"Found {{len(result)}} records")
 result
-'''
+"""
             st.code(demo_code, language="python")
 
-            st.info("⚠️ This is a demo. The actual Analyst Agent will generate executable code based on your query.")
+            st.info(
+                "⚠️ This is a demo. The actual Analyst Agent will generate executable code based on your query."
+            )
 
 
 def render_exports():
@@ -367,7 +375,7 @@ def render_exports():
         "Model": st.session_state.llm_model,
         "Messages": len(st.session_state.messages),
         "Artifacts": len(st.session_state.get("artifacts", [])),
-        "Session Start": st.session_state.get("session_start", "Unknown")
+        "Session Start": st.session_state.get("session_start", "Unknown"),
     }
 
     for key, value in summary_data.items():
@@ -383,7 +391,7 @@ def export_chat_markdown():
         f"User: {st.session_state.username}",
         "",
         "---",
-        ""
+        "",
     ]
 
     for msg in st.session_state.messages:
@@ -399,7 +407,7 @@ def export_chat_markdown():
         label="📥 Download Markdown",
         data=export_text,
         file_name=f"session_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
-        mime="text/markdown"
+        mime="text/markdown",
     )
 
 
@@ -412,18 +420,20 @@ def export_all_zip():
     # Create ZIP in memory
     zip_buffer = io.BytesIO()
 
-    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         # Add chat history
-        chat_content = "\n".join([
-            f"{msg.get('role', 'unknown').upper()}: {msg.get('content', '')}"
-            for msg in st.session_state.messages
-        ])
+        chat_content = "\n".join(
+            [
+                f"{msg.get('role', 'unknown').upper()}: {msg.get('content', '')}"
+                for msg in st.session_state.messages
+            ]
+        )
         zf.writestr("chat_history.txt", chat_content)
 
         # Add visualizations
         for i, artifact in enumerate(st.session_state.get("artifacts", [])):
             if artifact.get("type") == "visualization":
-                zf.writestr(f"visualizations/viz_{i+1}.png", artifact.get("data", b""))
+                zf.writestr(f"visualizations/viz_{i + 1}.png", artifact.get("data", b""))
 
         # Add session info
         session_info = f"""Session Export
@@ -441,5 +451,5 @@ Exported: {datetime.now().isoformat()}
         label="📥 Download ZIP",
         data=zip_buffer.getvalue(),
         file_name=f"session_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip",
-        mime="application/zip"
+        mime="application/zip",
     )
