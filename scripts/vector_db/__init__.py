@@ -13,9 +13,10 @@ Package Architecture:
     **Document Chunking**:
         - pdf_chunking.py: PDF document chunking with structure awareness
         - jsonl_chunking_nl.py: JSONL record chunking with field-level control
+        - clean_chunker.py: Clean JSONL chunking for FAISS indexing
 
     **Vector Storage**:
-        - vector_store.py: Unified interface for ChromaDB/Qdrant backends
+        - faiss_backend.py: FAISS-based vector storage and retrieval
 
     **Ingestion Pipelines**:
         - ingest_pdfs.py: PDF form ingestion to vector database
@@ -43,7 +44,7 @@ Public API:
         - PDFChunker: PDF chunking preserving document structure
 
     **Storage**:
-        - VectorStore: Unified vector DB interface (ChromaDB + Qdrant)
+        - FAISSBackend: FAISS-based vector storage and retrieval
 
     **Future APIs** (not yet implemented):
         - IngestionPipeline: Unified ingestion interface
@@ -74,7 +75,7 @@ Notes:
 
 See Also:
     config.py: Vector database configuration (models, paths, collection names)
-    scripts.vector_db.vector_store: Core vector storage implementation
+    scripts.vector_db.faiss_backend: Core FAISS vector storage
     main.py: Uses --ingest-pdfs and --ingest-records flags
 """
 
@@ -102,10 +103,6 @@ def __getattr__(name):
         from .pdf_chunking import PDFChunker
 
         return PDFChunker
-    elif name == "VectorStore":
-        from .vector_store import VectorStore
-
-        return VectorStore
     # Phase 1: Hybrid Search Infrastructure (v2.0)
     elif name == "FAISSBackend":
         from .faiss_backend import FAISSBackend
@@ -171,13 +168,12 @@ def __getattr__(name):
 
 # Expose main components for easy import
 __all__ = [
-    # Legacy embedding/chunking
+    # Embedding/chunking
     "EmbeddingModel",
     "AdaptiveEmbedder",
     "ModelType",
     "TextChunker",
     "PDFChunker",
-    "VectorStore",
     # Phase 1: Hybrid Search Infrastructure (v2.0)
     "FAISSBackend",
     "FAISSConfig",

@@ -18,10 +18,6 @@ Subpackage Architecture:
         Automated documentation maintenance, docstring generation helpers,
         and Sphinx integration utilities.
 
-    **Data Migration** (migrate_data_structure.py):
-        Version-specific data structure migration logic for upgrading
-        between RePORTaLiN versions without data loss.
-
 Public API:
     The utils package exposes the centralized logging system at the top level
     for easy access from any module:
