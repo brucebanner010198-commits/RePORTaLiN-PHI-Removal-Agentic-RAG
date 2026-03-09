@@ -275,7 +275,26 @@ All removals verified: zero runtime references, 503/503 tests passing after remo
 
 ---
 
-## 7. Next Steps
+## 7. Garbage Collection & Retention (Post-Implementation Step 4)
+
+Added in stabilization phase. Makefile targets for data-zone-aware GC:
+
+| Target | Behavior | Safety |
+|---|---|---|
+| `make gc` | Wipe sessions + rotate logs (safe default) | Non-destructive to pipeline artifacts |
+| `make gc-sessions` | Wipe `data/session_tmp/` | Always safe — ephemeral by design |
+| `make gc-indexes` | Remove FAISS indexes in `data/index/` | Confirmation required; needs `make build-index` to rebuild |
+| `make gc-clean` | Remove clean JSONL, variable registry, audit artifacts | Confirmation required; needs `make sanitize && make build-registry` |
+| `make gc-logs` | Remove log files older than 7 days | Safe — retains recent logs |
+
+**Retention rules:**
+- `tests/fixtures/` is **never** touched by any GC target
+- Active baseline artifacts require explicit confirmation before removal
+- `data/session_tmp/` cleanup is automatic and deterministic
+
+---
+
+## 8. Next Steps
 
 1. **Phase 1:** Create `tests/fixtures/trio_min/` with minimal test data, generate golden outputs, write regression tests.
 2. **Phase 2:** Enforce data zones (`data/raw/`, `data/clean/`, `data/index/`, `data/keyvault/`).

@@ -63,7 +63,7 @@ STREAMLIT_PORT ?= 8501
 # PHONY TARGETS DECLARATION
 # =============================================================================
 
-.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain sanitize build-registry build-index extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke
+.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain sanitize build-registry build-index extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke gc gc-sessions gc-indexes gc-clean gc-logs
 
 # =============================================================================
 # DEFAULT GOAL
@@ -143,6 +143,13 @@ help:
 	@echo "$(GREEN)Cleaning:$(NC)"
 	@echo "  make clean                    - Remove Python cache files"
 	@echo "  make clean-all                - Remove ALL generated files"
+	@echo ""
+	@echo "$(GREEN)Garbage Collection:$(NC)"
+	@echo "  make gc                       - Safe GC: wipe sessions + rotate logs"
+	@echo "  make gc-sessions              - Wipe data/session_tmp/"
+	@echo "  make gc-indexes               - Remove FAISS indexes (needs rebuild)"
+	@echo "  make gc-clean                 - Remove clean JSONL/registry/audit artifacts"
+	@echo "  make gc-logs                  - Rotate logs (remove >7 days)"
 	@echo ""
 	@echo "$(GREEN)Using:$(NC) uv ($(UV))"
 	@echo ""
@@ -594,6 +601,66 @@ clean-all-execute:
 	@echo "$(BLUE)Cleaning output...$(NC)"
 	@rm -rf output/
 	@echo "$(GREEN)✓ All generated files cleaned$(NC)"
+
+# =============================================================================
+# GARBAGE COLLECTION (data-zone-aware, safe for production)
+# =============================================================================
+# Policy: never touch tests/fixtures/, never delete without confirmation.
+
+# Wipe ephemeral session artifacts (always safe)
+gc-sessions:
+	@echo "$(BLUE)Cleaning session_tmp...$(NC)"
+	@rm -rf data/session_tmp/* data/session_tmp/.* 2>/dev/null || true
+	@echo "$(GREEN)✓ data/session_tmp/ wiped$(NC)"
+
+# Remove stale FAISS indexes (requires rebuild via make build-index)
+gc-indexes:
+	@echo "$(RED)WARNING: This removes all FAISS indexes in data/index/.$(NC)"
+	@echo "$(RED)You must run 'make build-index' to rebuild.$(NC)"
+	@printf "Continue? [y/N]: "; \
+	read -r response; \
+	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
+	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
+		rm -rf data/index/*; \
+		echo "$(GREEN)✓ data/index/ cleaned$(NC)"; \
+	else \
+		echo "$(YELLOW)Cancelled.$(NC)"; \
+	fi
+
+# Remove generated clean JSONL, variable registry, and audit artifacts
+gc-clean:
+	@echo "$(RED)WARNING: This removes all clean JSONL, variable registry, and audit artifacts.$(NC)"
+	@echo "$(RED)You must re-run 'make sanitize && make build-registry' to regenerate.$(NC)"
+	@printf "Continue? [y/N]: "; \
+	read -r response; \
+	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
+	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
+		rm -rf data/clean/jsonl/* data/clean/variables/* data/clean/audit/* 2>/dev/null || true; \
+		echo "$(GREEN)✓ data/clean/ artifacts removed$(NC)"; \
+	else \
+		echo "$(YELLOW)Cancelled.$(NC)"; \
+	fi
+
+# Rotate logs: keep last 7 days, remove older
+gc-logs:
+	@echo "$(BLUE)Rotating logs (removing files older than 7 days)...$(NC)"
+	@if [ -d ".logs" ]; then \
+		find .logs/ -type f -mtime +7 -delete 2>/dev/null || true; \
+		echo "$(GREEN)✓ Stale logs removed (>7 days)$(NC)"; \
+	else \
+		echo "$(YELLOW)No .logs/ directory found.$(NC)"; \
+	fi
+
+# Full garbage collection: sessions + logs rotation (non-destructive safe default)
+gc:
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo "$(BLUE)   🗑️  Garbage Collection (safe defaults)      $(NC)"
+	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@$(MAKE) gc-sessions
+	@$(MAKE) gc-logs
+	@echo ""
+	@echo "$(GREEN)✓ GC complete. Sessions wiped, stale logs pruned.$(NC)"
+	@echo "$(YELLOW)For destructive cleanup use: make gc-indexes, make gc-clean$(NC)"
 
 # =============================================================================
 # TESTING & DEVELOPMENT
