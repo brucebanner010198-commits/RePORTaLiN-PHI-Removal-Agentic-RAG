@@ -61,7 +61,7 @@
 |---|---|---|
 | Main app entry | Present | `app/main.py` |
 | Login page | Present | `app/pages/login.py` |
-| Chat interface | Present | `app/pages/chat_interface.py` |
+| Chat page | Present | `app/pages/chat_page.py` |
 | Analyst dashboard | Present | `app/pages/analyst_dashboard.py` |
 | Setup wizard | Present | `app/pages/setup_wizard.py` |
 | Auth component | Present | `app/components/auth.py` |
@@ -234,6 +234,7 @@ All removals verified: zero runtime references, 503/503 tests passing after remo
 | `scripts/session/__init__.py` | Empty placeholder package (`__all__=[]`, no implementation) |
 | `scripts/cache/__init__.py` | Empty placeholder package (`__all__=[]`, no implementation) |
 | `scripts/vector_db/vector_store.py` | Legacy Chroma/Qdrant wrapper, no runtime imports (FAISS is primary) |
+| `app/pages/chat_interface.py` | Deprecated UI page, superseded by `chat_page.py`; zero imports/tests |
 
 ### ⚠ Kept (has runtime dependency despite initial suspicion)
 
