@@ -215,27 +215,39 @@ data/                           data/                      ✅ (zones not enforc
 
 ---
 
-## 4. Suspected Unused Code (DO NOT REMOVE — document only)
+## 4. Suspected Unused Code — Cleanup Status
 
-| File | Reason |
+### ✅ Removed (v0.11.0 cleanup, commit ba07c20)
+
+All removals verified: zero runtime references, 503/503 tests passing after removal.
+
+| File | Reason for removal |
 |---|---|
-| `scripts/vector_db/vector_store.py` | Legacy Chroma/Qdrant wrapper. FAISS backend now primary. |
-| `scripts/vector_db/jsonl_chunking_nl.py` | Natural language chunking — may overlap with `ingest_records.py` |
-| `scripts/llm/benchmarks.py` | LLM benchmark utility — unclear if actively used |
-| `scripts/session/__init__.py` | Empty session package — may be placeholder |
-| `scripts/cache/__init__.py` | Empty cache package — may be placeholder |
-| `scripts/utils/migrate_data_structure.py` | One-time migration script (old → new dir structure) |
-| `scripts/utils/migrate_to_faiss.py` | One-time migration from Chroma/Qdrant to FAISS |
-| `scripts/utils/test_llamacpp.py` | Test utility, not a pytest test |
-| `scripts/utils/verify_deps.py` | Dependency verification utility |
-| `migrate.py` | CLI wrapper for `migrate_data_structure.py` |
-| `test_imports.py` | Quick import smoke test, not integrated into pytest |
-| `requirements.txt` | Deprecated (uv + pyproject.toml is canonical) |
+| `test_imports.py` | Ad-hoc import smoke test, not in pytest suite |
+| `migrate.py` | One-time migration CLI wrapper, migration complete |
+| `requirements.txt` | Deprecated — `uv` + `pyproject.toml` is canonical |
+| `scripts/utils/migrate_data_structure.py` | One-time migration logic, no longer needed |
+| `scripts/utils/migrate_to_faiss.py` | One-time Chroma→FAISS migration, complete |
+| `scripts/utils/test_llamacpp.py` | Manual test utility, not a pytest test |
+| `scripts/utils/verify_deps.py` | Dependency verification utility, unreferenced |
+| `scripts/llm/benchmarks.py` | LLM benchmark utility, unreferenced by any code |
+| `scripts/session/__init__.py` | Empty placeholder package (`__all__=[]`, no implementation) |
+| `scripts/cache/__init__.py` | Empty placeholder package (`__all__=[]`, no implementation) |
+| `scripts/vector_db/vector_store.py` | Legacy Chroma/Qdrant wrapper, no runtime imports (FAISS is primary) |
+
+### ⚠ Kept (has runtime dependency despite initial suspicion)
+
+| File | Reason kept |
+|---|---|
+| `scripts/vector_db/jsonl_chunking_nl.py` | `pdf_chunking.py` imports `TextChunk`/`TextChunker` at runtime |
+
+### 🔲 Still to review (dependencies, not files)
+
+| Item | Reason |
+|---|---|
 | `chromadb` dependency | Legacy — FAISS is now primary |
 | `qdrant-client` dependency | Legacy — FAISS is now primary |
 | `llama-cpp-python` dependency | Local LLM — not needed for local mode (OpenAI API) |
-
-**Rule:** Nothing will be removed until Phase 10 cleanup, after tests prove no references exist.
 
 ---
 
