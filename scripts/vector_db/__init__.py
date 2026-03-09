@@ -1,9 +1,8 @@
 """Vector database and embedding utilities for semantic search.
 
 This subpackage provides complete vector database functionality including
-embedding generation, document chunking, vector storage abstraction, and
-ingestion pipelines. It supports dual-backend architecture (ChromaDB and
-Qdrant) with automatic fallback and lazy loading for performance.
+embedding generation, document chunking, FAISS-based vector storage, and
+ingestion pipelines. It uses lazy loading for performance.
 
 Package Architecture:
     **Embedding Generation**:
@@ -24,8 +23,7 @@ Package Architecture:
 
 Lazy Loading Design:
     This package uses lazy imports via `__getattr__` to avoid loading heavy
-    dependencies (sentence-transformers, chromadb, qdrant-client) until they
-    are actually needed. This significantly improves import time and allows
+    dependencies (sentence-transformers, faiss) until they are actually needed. This significantly improves import time and allows
     the main pipeline to start faster.
 
     Benefits:
@@ -70,7 +68,7 @@ Example:
 Notes:
     - All classes are lazily loaded via `__getattr__`
     - Future APIs raise NotImplementedError when accessed
-    - Heavy dependencies (transformers, chromadb) loaded on first use
+    - Heavy dependencies (transformers, faiss) loaded on first use
     - See config.py for vector DB configuration (model, dims, etc.)
 
 See Also:

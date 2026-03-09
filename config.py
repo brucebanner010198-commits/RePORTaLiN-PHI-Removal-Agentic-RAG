@@ -38,9 +38,7 @@ Directory Structure:
         │   │       ├── original/          # Per-chunk JSONL files
         │   │       └── by_section/        # Per-section JSONL files
         │   ├── deidentified/              # De-identified datasets (optional)
-        │   └── vector_db/                 # Vector database storage
-        │       ├── chroma_db/             # ChromaDB (primary backend)
-        │       └── qdrant_storage/        # Qdrant (fallback backend)
+        │   └── vector_db/                 # Vector database storage (FAISS)
         ├── .logs/                         # Application logs
         └── tmp/                           # Temporary/scratch files
 
@@ -52,12 +50,7 @@ Study Detection Algorithm:
     5. Fall back to `DEFAULT_DATASET_NAME` ("Indo-VAP") if none found
 
 Vector Database Integration:
-    Supports dual-backend architecture:
-    - **ChromaDB** (primary): Pure-Python, easy setup, good for development
-    - **Qdrant** (fallback): Production-grade, supports cloud deployment
-
-    Auto-selection tries ChromaDB first, then Qdrant if ChromaDB fails.
-    Set `PREFERRED_VECTOR_BACKEND` to override auto-selection.
+    Uses FAISS as the primary vector backend (file-based, portable to HPC).
 
 Configuration Categories:
     - **Base Paths**: Project root, data, output, logs, temp directories
@@ -155,11 +148,8 @@ __all__ = [
     "DICTIONARY_EXCEL_FILE",
     "DICTIONARY_JSON_OUTPUT_DIR",
     "PDF_EXTRACTIONS_DIR",
-    # Vector database configuration (legacy)
+    # Vector database configuration
     "VECTOR_DB_DIR",
-    "QDRANT_STORAGE_PATH",
-    "CHROMA_DB_PATH",
-    "PREFERRED_VECTOR_BACKEND",
     "CHUNK_SIZE",
     "CHUNK_OVERLAP",
     "CHUNK_STRATEGY",
@@ -505,21 +495,6 @@ RETRIEVAL_TOP_K = 20
 FINAL_TOP_K = 5
 """Number of final results to return after re-ranking."""
 
-# ============================================================================
-# LEGACY VECTOR DATABASE CONFIGURATION (ChromaDB/Qdrant)
-# ============================================================================
-QDRANT_STORAGE_PATH = os.path.join(VECTOR_DB_DIR, "qdrant_storage")
-"""Storage path for Qdrant vector database (fallback)."""
-
-CHROMA_DB_PATH = os.path.join(VECTOR_DB_DIR, "chroma_db")
-"""Storage path for ChromaDB vector database (primary)."""
-
-PREFERRED_VECTOR_BACKEND = None
-"""
-Preferred vector database backend: 'chromadb', 'qdrant', or None for auto-selection.
-Auto-selection tries ChromaDB first (primary), then Qdrant (fallback).
-"""
-
 # Chunking parameters (based on Pinecone best practices for document chunking)
 CHUNK_SIZE = 1024
 """Target chunk size in tokens (optimal for clinical data based on analysis)."""
@@ -745,7 +720,6 @@ def ensure_directories() -> None:
         - `output/data_dictionary_mappings/`: Parsed JSON dictionaries
         - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/vector_db/`: Vector database storage base
-        - `output/vector_db/qdrant_storage/`: Qdrant backend storage
 
     All directories are created with `exist_ok=True`, making this function
     safe to call at any point in the pipeline without side effects.
@@ -785,7 +759,6 @@ def ensure_directories() -> None:
         DICTIONARY_JSON_OUTPUT_DIR,
         PDF_EXTRACTIONS_DIR,
         VECTOR_DB_DIR,
-        QDRANT_STORAGE_PATH,
         # FAISS/BM25 directories (v2.0)
         FAISS_INDEX_DIR,
         FAISS_SESSION_INDEX_DIR,
