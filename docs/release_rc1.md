@@ -174,7 +174,7 @@ Source of truth: `scripts/artifact_versions.py`
 
 ## 9. Next Steps (Post-RC1)
 
-- [ ] **Step 8:** Update operational docs (pipeline, rebuild, cleanup, security verification)
-- [ ] **Step 9:** Focused security review (path controls, keyvault isolation, API logging, prompt integrity, dep scan)
-- [ ] **Step 10:** Final release + handoff
+- [x] **Step 8:** Update operational docs (pipeline, rebuild, cleanup, security verification)
+- [x] **Step 9:** Focused security review (path controls, keyvault isolation, API logging, prompt integrity, dep scan)
+- [x] **Step 10:** Final release + handoff
 - [ ] **RC2:** HPC mode validation (Singularity, SLURM, vLLM backend)
