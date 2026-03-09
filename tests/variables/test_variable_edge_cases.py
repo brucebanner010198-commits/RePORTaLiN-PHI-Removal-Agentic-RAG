@@ -23,7 +23,6 @@ from scripts.variables.variable_matcher import (
     match_variables,
 )
 
-
 # =========================================================================
 # Helpers
 # =========================================================================
@@ -169,11 +168,13 @@ class TestDictionaryOnlyVariables:
         d = tmp_path / "dict"
         d.mkdir()
         (d / "vars.jsonl").write_text(
-            json.dumps({
-                "Variable": "BPDIA",
-                "Label": "Diastolic Blood Pressure",
-                "Type": "num",
-            })
+            json.dumps(
+                {
+                    "Variable": "BPDIA",
+                    "Label": "Diastolic Blood Pressure",
+                    "Type": "num",
+                }
+            )
             + "\n",
             encoding="utf-8",
         )
@@ -268,7 +269,12 @@ class TestAllEightCombosExactWarnings:
             (True, False, False, ("Not part of dataset", "Not found in PDF")),
             (False, True, False, ("Not found in dictionary", "Not found in PDF")),
             (False, False, True, ("Not found in dictionary", "Not part of dataset")),
-            (False, False, False, ("Not found in dictionary", "Not part of dataset", "Not found in PDF")),
+            (
+                False,
+                False,
+                False,
+                ("Not found in dictionary", "Not part of dataset", "Not found in PDF"),
+            ),
         ],
         ids=[
             "all-three",
