@@ -290,8 +290,7 @@ docs/.vision/**
 # All long-form documentation goes in docs/sphinx/*.rst files
 *.md
 !README.md
-!docs/workspace_audit.md
-!docs/gap_analysis.md
+!docs/*.md
 .github/instructions/*.md
 
 # Temporary documentation files

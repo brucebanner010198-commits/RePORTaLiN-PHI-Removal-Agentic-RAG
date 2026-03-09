@@ -356,7 +356,8 @@ Added 88 new tests across 3 files to strengthen evaluation per §6 requirements.
 
 ## 10. Next Steps
 
-1. **Step 7:** Prepare release candidates (RC1: local mode, RC2: HPC mode).
+1. ~~**Step 7:** Prepare release candidates (RC1: local mode, RC2: HPC mode).~~ ✅ Done — `v0.12.0-rc1` tagged, `docs/release_rc1.md` created.
 2. **Step 8:** Update operational documentation (pipeline run, artifact rebuild, cleanup, security verification).
 3. **Step 9:** Run a focused security review (raw path controls, keyvault isolation, API logging, prompt integrity, dependency scan).
 4. **Step 10:** Final release and handoff.
+5. **RC2:** HPC mode validation (Singularity, SLURM, vLLM backend).
