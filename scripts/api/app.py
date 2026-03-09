@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 
+from __version__ import __version__
 from scripts.api.models import (
     QueryRequest,
     QueryResponse,
@@ -28,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="RePORTaLiN",
-    version="0.4.0",
+    version=__version__,
     description="Evidence-grounded Q&A for clinical research data.",
 )
 

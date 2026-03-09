@@ -122,7 +122,7 @@ def execute_query(
     try:
         parsed = _parse_llm_json(raw_response)
     except (json.JSONDecodeError, ValueError):
-        logger.error("LLM returned unparseable response: %s", raw_response[:200])
+        logger.error("LLM returned unparseable response (len=%d)", len(raw_response))
         return QueryResponse(
             answer_markdown=raw_response,
             warnings=["LLM response was not valid JSON; raw text returned."],
