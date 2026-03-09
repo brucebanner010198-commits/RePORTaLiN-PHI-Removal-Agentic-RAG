@@ -142,6 +142,26 @@ def build_faiss_index(
     meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     logger.info("Metadata written → %s (%d entries)", meta_path, len(meta))
 
+    # ── Version manifest (ties artifacts to schema/model versions) ──
+    try:
+        from scripts.artifact_versions import VERSIONS
+
+        manifest = {
+            "embedding_model": VERSIONS["embedding_model"],
+            "faiss_index_format": VERSIONS["faiss_index_format"],
+            "chunking_strategy": VERSIONS["chunking_strategy"],
+            "model_name_used": model_name,
+            "num_chunks": len(chunks),
+            "embedding_dim": dim,
+        }
+        manifest_path = index_dir / "version_manifest.json"
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        logger.info("Version manifest written → %s", manifest_path)
+    except ImportError:
+        logger.debug("config.artifact_versions not available; skipping manifest.")
+
     return IndexResult(
         index_path=str(idx_path),
         meta_path=str(meta_path),

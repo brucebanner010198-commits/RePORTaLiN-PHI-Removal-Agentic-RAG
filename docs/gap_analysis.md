@@ -294,7 +294,29 @@ Added in stabilization phase. Makefile targets for data-zone-aware GC:
 
 ---
 
-## 8. Next Steps
+## 8. Artifact Versioning (Post-Implementation Step 5)
+
+Single source of truth: `scripts/artifact_versions.py`.
+
+| Artifact | Version key | Current value |
+|---|---|---|
+| Clean JSONL schema | `clean_jsonl_schema` | `1.0.0` |
+| Variable registry schema | `variable_registry_schema` | `1.0.0` |
+| Chunking strategy | `chunking_strategy` | `1.0.0` |
+| Embedding model | `embedding_model` | `BAAI/bge-m3` |
+| FAISS index format | `faiss_index_format` | `1.0.0` |
+| Prompt pack | `prompt_pack` | `1.0.0` |
+| API response schema | `api_response_schema` | `1.0.0` |
+
+FAISS indexer now writes `version_manifest.json` alongside each index build
+so artifacts are self-documenting.
+
+**Rule:** Bump the version constant when the corresponding schema, strategy,
+model, or format changes. Rebuild affected artifacts after any bump.
+
+---
+
+## 9. Next Steps
 
 1. **Phase 1:** Create `tests/fixtures/trio_min/` with minimal test data, generate golden outputs, write regression tests.
 2. **Phase 2:** Enforce data zones (`data/raw/`, `data/clean/`, `data/index/`, `data/keyvault/`).
