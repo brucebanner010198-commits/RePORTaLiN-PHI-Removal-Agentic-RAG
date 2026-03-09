@@ -316,9 +316,47 @@ model, or format changes. Rebuild affected artifacts after any bump.
 
 ---
 
-## 9. Next Steps
+## 9. Evaluation & Regression Coverage (Post-Implementation Step 6)
 
-1. **Phase 1:** Create `tests/fixtures/trio_min/` with minimal test data, generate golden outputs, write regression tests.
-2. **Phase 2:** Enforce data zones (`data/raw/`, `data/clean/`, `data/index/`, `data/keyvault/`).
-3. **Phase 3:** Replace Fernet with AES-GCM, add Presidio, add query-time PHI gate.
-4. **Phases 4–10:** Per instructions, in strict order.
+Added 88 new tests across 3 files to strengthen evaluation per §6 requirements.
+
+### `tests/variables/test_variable_edge_cases.py` (40 tests)
+
+| Category | Tests | Coverage |
+|---|---|---|
+| Ambiguous variable names | 11 | AGE vs STAGE/TRIAGE/DOSAGE, SEX substrings, HR vs hours, numeric suffix VISIT1 vs VISIT10, hyphenated/underscored vars, overlapping names |
+| Dictionary-only variables | 3 | Warnings, MatchedVariable flags, registry builder integration |
+| Dataset + PDF missing dictionary | 2 | Warnings, matched variable output |
+| Dictionary + PDF missing dataset | 2 | Warnings, matched variable output |
+| Dataset-only variables | 2 | Warnings, matched variable output |
+| All 8 flag combos (parametric) | 16 | Exact warning strings + best_case flag for every combination |
+| Determinism | 4 | Same input → same output, evidence order independence, registry builder determinism |
+
+### `tests/security/test_prompt_injection.py` (36 tests)
+
+| Category | Tests | Coverage |
+|---|---|---|
+| Prompt injection in evidence | 7 | Classic, JSON, system override, role-play, unicode, markdown, SQL injection payloads |
+| Registry builder vs injection | 2 | PDF text injection, dictionary label injection |
+| Malicious LLM responses | 3 | Extra variables, nested JSON, HTML injection |
+| PHI leakage attempts | 14 | Adversarial patterns, empty inputs, boundary cases, mixed safe/toxic chunks |
+| Full pipeline PHI blocking | 2 | PHI in question, PHI in evidence |
+| JSON parsing edge cases | 6 | Valid, fenced, no-lang, invalid, empty, partial |
+
+### `tests/api/test_suggestion_validation.py` (12 tests)
+
+| Category | Tests | Coverage |
+|---|---|---|
+| Suggestion validation | 5 | Valid kept, hallucinated vars stripped, all-fake dropped, multiple mixed, empty list |
+| Pipeline warning generation | 7 | Best-case (no warning), missing PDF, missing dictionary, missing dataset, dict-only (multiple), hallucinated variable warning, insufficient evidence |
+
+**Total test count:** 591 (503 existing + 88 new). All pass.
+
+---
+
+## 10. Next Steps
+
+1. **Step 7:** Prepare release candidates (RC1: local mode, RC2: HPC mode).
+2. **Step 8:** Update operational documentation (pipeline run, artifact rebuild, cleanup, security verification).
+3. **Step 9:** Run a focused security review (raw path controls, keyvault isolation, API logging, prompt integrity, dependency scan).
+4. **Step 10:** Final release and handoff.
