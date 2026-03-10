@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -110,10 +111,14 @@ def sanitize_raw_jsonl(
     salt: str | None = None,
     presidio: bool = True,
 ) -> dict[str, Any]:
-    """Read RAW JSONL, sanitize dataset records, forward others, write audit.
+    """Read RAW JSONL, sanitize dataset records, forward non-PHI sources as-is.
+
+    Dataset records (under cleaned/ and original/ subdirs) are sanitized.
+    PDF and dictionary records are forwarded unchanged — they have no PHI.
+    PDF extractions are written flat (no cleaned/original split).
 
     Args:
-        raw_dir: Path containing raw *.jsonl files (data/raw/{study}/).
+        raw_dir: Path containing raw *.jsonl files (output/{study}/).
         clean_jsonl_dir: Output directory for clean JSONL (data/clean/jsonl/{study}/).
         audit_dir: Output directory for PHI audit report (data/clean/audit/{study}/).
         keyvault_dir: Keyvault directory (data/keyvault/{study}/).
@@ -139,7 +144,7 @@ def sanitize_raw_jsonl(
     files_processed = 0
     input_hashes: dict[str, str] = {}
     output_hashes: dict[str, str] = {}
-    mapping_log: dict[str, str] = {}  # pseudo-tag → sha256(original)
+    mapping_log: dict[str, str] = {}
 
     jsonl_files = sorted(raw_dir.glob("**/*.jsonl"))
     if not jsonl_files:
@@ -147,11 +152,39 @@ def sanitize_raw_jsonl(
 
     for src in jsonl_files:
         input_hashes[src.name] = _sha256_file(src)
-        # Preserve relative structure
         rel = src.relative_to(raw_dir)
+        files_processed += 1
+
+        # Determine if this file is from a dataset path (needs sanitization)
+        # or a non-PHI path (PDF/dictionary — forward as-is, flat structure)
+        # Dataset files live under datasets/original/ and datasets/cleaned/
+        rel_parts = rel.parts
+        is_dataset = (
+            len(rel_parts) >= 2
+            and rel_parts[0] == "datasets"
+            and rel_parts[1] in ("cleaned", "original")
+        )
+        is_pdf = "pdf_extractions" in rel_parts
+
+        if is_pdf:
+            # Forward flat PDF JSONL as-is (no subdirectory split)
+            dst = clean_jsonl_dir / "pdf_extractions" / rel_parts[-1]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            output_hashes[dst.name] = _sha256_file(dst)
+            continue
+
+        if not is_dataset:
+            # Unknown path structure — forward as-is preserving relative path
+            dst = clean_jsonl_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            output_hashes[dst.name] = _sha256_file(dst)
+            continue
+
+        # Dataset file — sanitize
         dst = clean_jsonl_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        files_processed += 1
 
         out_lines: list[str] = []
         with open(src, encoding="utf-8") as fh:
@@ -160,20 +193,13 @@ def sanitize_raw_jsonl(
                 if not line:
                     continue
                 record: dict[str, Any] = json.loads(line)
-                source_type = record.get("source_type") or record.get("metadata", {}).get(
-                    "source_type", ""
-                )
-
-                # Only sanitize dataset records
-                if source_type == "dataset" or _is_dataset_record(record, src):
-                    record, findings = _sanitize_record(record, run_salt, presidio=presidio)
-                    for f in findings:
-                        cat = f["category"]
-                        counts_by_cat[cat] = counts_by_cat.get(cat, 0) + 1
-                        total_redactions += 1
-                        mapping_log[f"redaction_{total_redactions}"] = f["original_hash"]
-                    records_processed += 1
-
+                record, findings = _sanitize_record(record, run_salt, presidio=presidio)
+                for f in findings:
+                    cat = f["category"]
+                    counts_by_cat[cat] = counts_by_cat.get(cat, 0) + 1
+                    total_redactions += 1
+                    mapping_log[f"redaction_{total_redactions}"] = f["original_hash"]
+                records_processed += 1
                 out_lines.append(json.dumps(record, ensure_ascii=False))
 
         dst.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
@@ -200,20 +226,6 @@ def sanitize_raw_jsonl(
     audit_path.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
 
     return audit
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _is_dataset_record(record: dict[str, Any], src_path: Path) -> bool:
-    """Heuristic: dataset records come from Excel-extracted JSONL."""
-    if "source_file" in record and record["source_file"].endswith((".xlsx", ".xls", ".csv")):
-        return True
-    # Check path hints
-    name_lower = src_path.name.lower()
-    return "dataset" in name_lower or "enrollment" in name_lower
 
 
 def _sanitize_record(

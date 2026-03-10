@@ -17,7 +17,6 @@ from tests.schemas import (
     ExcelCleanedRecord,
     ExcelOriginalRecord,
     PDFOriginalRecord,
-    PDFSectionRecord,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -146,9 +145,13 @@ class TestDictionaryExtractor:
 
 
 class TestPDFExtractor:
-    """Lock extract_pdf_data output against golden/pdf/."""
+    """Lock extract_pdf_data output against golden/pdf/.
 
-    def test_original_matches_golden(self, tmp_path: Path) -> None:
+    NOTE: The PDF extractor writes flat JSONL (one file per PDF, no subdirectories).
+    Golden files under golden/pdf/original/ contain the reference output.
+    """
+
+    def test_flat_matches_golden(self, tmp_path: Path) -> None:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
@@ -158,26 +161,14 @@ class TestPDFExtractor:
         )
         assert not result.get("errors"), f"Errors: {result['errors']}"
 
-        actual = _load_jsonl(tmp_path / "original" / "CRF-ENR_Enrollment.jsonl")
+        # PDF extractor writes flat: output_dir/{stem}.jsonl
+        actual = _load_jsonl(tmp_path / "CRF-ENR_Enrollment.jsonl")
         golden = _load_jsonl(GOLDEN / "pdf" / "original" / "CRF-ENR_Enrollment.jsonl")
 
         # Strip volatile metadata (CreationDate changes per-run)
         actual_stable = [_strip_volatile(r, PDF_VOLATILE_KEYS) for r in actual]
         golden_stable = [_strip_volatile(r, PDF_VOLATILE_KEYS) for r in golden]
         assert actual_stable == golden_stable
-
-    def test_by_section_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
-
-        extract_pdfs_to_jsonl(
-            pdf_dir=TRIO_MIN / "annotated_pdfs",
-            output_dir=tmp_path,
-            force=True,
-        )
-
-        actual = _load_jsonl(tmp_path / "by_section" / "CRF-ENR_Enrollment.jsonl")
-        golden = _load_jsonl(GOLDEN / "pdf" / "by_section" / "CRF-ENR_Enrollment.jsonl")
-        assert actual == golden
 
     def test_schema_validation(self, tmp_path: Path) -> None:
         from scripts.extract_pdf_data import extract_pdfs_to_jsonl
@@ -188,10 +179,9 @@ class TestPDFExtractor:
             force=True,
         )
 
-        for rec in _load_jsonl(tmp_path / "original" / "CRF-ENR_Enrollment.jsonl"):
+        # Flat output — validate against PDFOriginalRecord schema
+        for rec in _load_jsonl(tmp_path / "CRF-ENR_Enrollment.jsonl"):
             PDFOriginalRecord.model_validate(rec)
-        for rec in _load_jsonl(tmp_path / "by_section" / "CRF-ENR_Enrollment.jsonl"):
-            PDFSectionRecord.model_validate(rec)
 
     def test_text_contains_expected_variables(self, tmp_path: Path) -> None:
         """Verify the PDF extraction captured all expected variable names."""
@@ -203,7 +193,8 @@ class TestPDFExtractor:
             force=True,
         )
 
-        records = _load_jsonl(tmp_path / "original" / "CRF-ENR_Enrollment.jsonl")
+        # Flat output
+        records = _load_jsonl(tmp_path / "CRF-ENR_Enrollment.jsonl")
         all_text = " ".join(r["text"] for r in records)
         for var in ("SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"):
             assert var in all_text, f"Variable {var} not found in PDF text"

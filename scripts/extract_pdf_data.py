@@ -2,29 +2,24 @@
 """Annotated PDF to JSONL extraction with structure detection and metadata enrichment.
 
 Extracts text from annotated clinical research form PDFs and converts them to
-well-formatted JSONL files. Each PDF produces one JSONL file containing structured
-records with form metadata, section boundaries, page text, and document properties.
-
-This module bridges the gap between raw annotated PDFs and the JSONL format used
-by the downstream vector database ingestion pipeline. Unlike `ingest_pdfs.py`
-(which chunks PDFs for embedding), this module produces human-readable, queryable
-JSONL records preserving the full document structure.
+well-formatted JSONL files. Each PDF produces one flat JSONL file containing
+structured records with form metadata, section boundaries, page text, and
+document properties. Zero information loss: every chunk retains full metadata
+and section context.
 
 Architecture:
     Annotated PDFs → PDFChunker → PDFChunk objects → JSONL serialization
          ↓               ↓              ↓                  ↓
     data/Indo-VAP/   Text extract   Form code,        output/{STUDY}/
     annotated_pdfs/  + structure    sections,         pdf_extractions/
-                     detection      metadata            ├── original/
-                                                        └── by_section/
+                     detection      metadata            {stem}.jsonl
 
-Output Formats:
-    **original/** — One JSONL file per PDF. Each line = one chunk with full metadata:
+Output Format:
+    One JSONL file per PDF (flat — no subdirectories). Each line = one chunk
+    with full metadata including section context:
         {"source", "form_code", "form_title", "chunk_index", "page_number",
-         "section_title", "text", "token_count", "metadata"}
-
-    **by_section/** — One JSONL file per PDF. Each line = one detected section,
-        preserving document hierarchy for structured queries.
+         "section_title", "text", "token_count", "chunk_strategy",
+         "folder_path", "metadata"}
 
 Dependencies:
     - scripts.vector_db.pdf_chunking: PDFChunker, PDFChunk (text extraction engine)
@@ -57,8 +52,6 @@ vlog = log.get_verbose_logger()
 
 JSONL_EXT: str = ".jsonl"
 FILE_ENCODING: str = "utf-8"
-ORIGINAL_DIR: str = "original"
-BY_SECTION_DIR: str = "by_section"
 PDF_PATTERN: str = "*.pdf"
 MODULE_LOGGER: str = "extract_pdf_data"
 
@@ -124,63 +117,6 @@ def serialize_chunks_to_jsonl(
     return records_written
 
 
-def serialize_sections_to_jsonl(
-    chunks: list[PDFChunk], output_file: Path, source_filename: str
-) -> int:
-    """Aggregate chunks by section and serialize one record per section.
-
-    Groups chunks sharing the same section_title, concatenating text. Produces
-    a cleaner per-section view of the document for structured queries.
-
-    Args:
-        chunks: List of PDFChunk objects from PDFChunker.
-        output_file: Path to write JSONL output.
-        source_filename: Original PDF filename for provenance.
-
-    Returns:
-        Number of section records written.
-    """
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-
-    # Group chunks by section
-    sections: dict[str, dict[str, Any]] = {}
-    for chunk in chunks:
-        section_key = chunk.metadata.get("section_title", "") or f"page_{chunk.page_number}"
-        if section_key not in sections:
-            sections[section_key] = {
-                "source": source_filename,
-                "form_code": chunk.form_code,
-                "form_title": chunk.form_title,
-                "section_title": section_key,
-                "page_numbers": [],
-                "text_parts": [],
-                "total_tokens": 0,
-            }
-        sec = sections[section_key]
-        sec["text_parts"].append(chunk.text)
-        sec["total_tokens"] += chunk.token_count
-        if chunk.page_number not in sec["page_numbers"]:
-            sec["page_numbers"].append(chunk.page_number)
-
-    records_written = 0
-    with open(output_file, "w", encoding=FILE_ENCODING) as f:
-        for sec in sections.values():
-            record = {
-                "source": sec["source"],
-                "form_code": sec["form_code"],
-                "form_title": sec["form_title"],
-                "section_title": sec["section_title"],
-                "page_numbers": sorted(sec["page_numbers"]),
-                "text": "\n".join(sec["text_parts"]),
-                "total_tokens": sec["total_tokens"],
-                "sections_count": 1,
-            }
-            f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-            records_written += 1
-
-    return records_written
-
-
 def check_jsonl_integrity(file_path: Path) -> bool:
     """Validate JSONL file: exists, non-empty, first line is valid JSON dict."""
     try:
@@ -202,11 +138,11 @@ def process_single_pdf(
     chunker: PDFChunker,
     base_path: Path | None = None,
 ) -> tuple[bool, int, str | None]:
-    """Extract one PDF to JSONL (both original chunks and by-section views).
+    """Extract one PDF to a single flat JSONL file (all chunks + metadata).
 
     Args:
         pdf_path: Path to the annotated PDF file.
-        output_dir: Base output directory (original/ and by_section/ created inside).
+        output_dir: Output directory (JSONL files written directly here).
         chunker: Pre-initialized PDFChunker instance.
         base_path: Base path for relative folder computation.
 
@@ -223,20 +159,12 @@ def process_single_pdf(
             return False, 0, None
 
         stem = pdf_path.stem
-
-        # Write original (per-chunk) JSONL
-        original_file = output_dir / ORIGINAL_DIR / f"{stem}{JSONL_EXT}"
-        chunk_count = serialize_chunks_to_jsonl(chunks, original_file, pdf_path.name)
-
-        # Write by-section JSONL
-        section_file = output_dir / BY_SECTION_DIR / f"{stem}{JSONL_EXT}"
-        section_count = serialize_sections_to_jsonl(chunks, section_file, pdf_path.name)
+        output_file = output_dir / f"{stem}{JSONL_EXT}"
+        chunk_count = serialize_chunks_to_jsonl(chunks, output_file, pdf_path.name)
 
         elapsed = time.time() - start
-        vlog.detail(
-            f"✓ {pdf_path.name}: {chunk_count} chunks, {section_count} sections ({elapsed:.1f}s)"
-        )
-        log.debug(f"Extracted {pdf_path.name}: {chunk_count} chunks, {section_count} sections")
+        vlog.detail(f"✓ {pdf_path.name}: {chunk_count} chunks ({elapsed:.1f}s)")
+        log.debug(f"Extracted {pdf_path.name}: {chunk_count} chunks")
 
         return True, chunk_count, None
 
@@ -309,9 +237,8 @@ def extract_pdfs_to_jsonl(
     log.info(f"Found {len(pdf_files)} PDFs in {src_dir}")
     vlog.detail(f"Source: {src_dir}, Output: {dest_dir}")
 
-    # Ensure output dirs
-    (dest_dir / ORIGINAL_DIR).mkdir(parents=True, exist_ok=True)
-    (dest_dir / BY_SECTION_DIR).mkdir(parents=True, exist_ok=True)
+    # Ensure output dir (flat — no subdirectories)
+    dest_dir.mkdir(parents=True, exist_ok=True)
 
     # Initialize chunker once
     chunker = PDFChunker(verbose=True)
@@ -321,17 +248,10 @@ def extract_pdfs_to_jsonl(
 
     with vlog.file_processing("PDF extraction", total_records=len(pdf_files)):
         for idx, pdf_path in enumerate(pdf_files, 1):
-            # Skip check
-            original_out = dest_dir / ORIGINAL_DIR / f"{pdf_path.stem}{JSONL_EXT}"
-            section_out = dest_dir / BY_SECTION_DIR / f"{pdf_path.stem}{JSONL_EXT}"
+            # Skip check — single flat JSONL per PDF
+            flat_out = dest_dir / f"{pdf_path.stem}{JSONL_EXT}"
 
-            if (
-                not force
-                and original_out.exists()
-                and section_out.exists()
-                and check_jsonl_integrity(original_out)
-                and check_jsonl_integrity(section_out)
-            ):
+            if not force and flat_out.exists() and check_jsonl_integrity(flat_out):
                 files_skipped += 1
                 print(
                     f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} (valid output exists)"
@@ -358,7 +278,7 @@ def extract_pdfs_to_jsonl(
     # Summary
     print("\nPDF Extraction complete:")
     print(f"  ✓ {total_chunks} total chunks extracted")
-    print(f"  ✓ {files_created} JSONL files created (original + by_section)")
+    print(f"  ✓ {files_created} JSONL files created (flat, one per PDF)")
     print(f"  ⊙ {files_skipped} files skipped (already exist)")
     print(f"  → Output: {dest_dir}")
     if errors:

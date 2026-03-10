@@ -32,11 +32,10 @@ Directory Structure:
         ├── output/
         │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
         │   ├── {STUDY_NAME}/              # Extracted JSONL records
-        │   │   ├── original/              # Raw extraction output
-        │   │   ├── cleaned/               # Validated/cleaned records
-        │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output
-        │   │       ├── original/          # Per-chunk JSONL files
-        │   │       └── by_section/        # Per-section JSONL files
+        │   │   ├── datasets/              # Dataset extraction output
+        │   │   │   ├── original/          # Raw extraction output
+        │   │   │   └── cleaned/           # Validated/cleaned records
+        │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
         │   ├── deidentified/              # De-identified datasets (optional)
         │   └── vector_db/                 # Vector database storage (FAISS)
         ├── .logs/                         # Application logs
@@ -137,6 +136,7 @@ __all__ = [
     "STUDY_CLEAN_VARIABLES_DIR",
     "STUDY_INDEX_DIR",
     "STUDY_KEYVAULT_DIR",
+    "STUDY_FORM_SCHEMAS_DIR",
     # Study configuration
     "STUDY_NAME",
     "STUDY_DATA_DIR",
@@ -147,6 +147,7 @@ __all__ = [
     # Output directories
     "DICTIONARY_EXCEL_FILE",
     "DICTIONARY_JSON_OUTPUT_DIR",
+    "DATASET_EXTRACTIONS_DIR",
     "PDF_EXTRACTIONS_DIR",
     # Vector database configuration
     "VECTOR_DB_DIR",
@@ -394,6 +395,9 @@ STUDY_INDEX_DIR = study_zone_path(INDEX_DIR)
 STUDY_KEYVAULT_DIR = study_zone_path(KEYVAULT_DIR)
 """data/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
 
+STUDY_FORM_SCHEMAS_DIR = os.path.join(STUDY_CLEAN_VARIABLES_DIR, "form_schemas")
+"""data/clean/variables/{STUDY_NAME}/form_schemas/ — per-form variable schemas."""
+
 
 # ============================================================================
 # STUDY DATA DIRECTORIES
@@ -424,8 +428,11 @@ DICTIONARY_EXCEL_FILE = os.path.join(DATA_DICTIONARY_DIR, "RePORT_DEB_to_Tables_
 DICTIONARY_JSON_OUTPUT_DIR = os.path.join(OUTPUT_DIR, "data_dictionary_mappings")
 """Output directory for processed data dictionary files."""
 
+DATASET_EXTRACTIONS_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME, "datasets")
+"""Output directory for dataset JSONL extraction (original/ and cleaned/ inside)."""
+
 PDF_EXTRACTIONS_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME, "pdf_extractions")
-"""Output directory for PDF-to-JSONL extraction results (original/ and by_section/)."""
+"""Output directory for PDF-to-JSONL extraction results (flat, one per PDF)."""
 
 
 # ============================================================================
@@ -718,6 +725,7 @@ def ensure_directories() -> None:
         - `.logs/`: Application log files
         - `tmp/`: Temporary/scratch files
         - `output/data_dictionary_mappings/`: Parsed JSON dictionaries
+        - `output/{STUDY_NAME}/datasets/`: Dataset extraction output (original/ + cleaned/)
         - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/vector_db/`: Vector database storage base
 
@@ -758,6 +766,7 @@ def ensure_directories() -> None:
         TMP_DIR,
         DICTIONARY_JSON_OUTPUT_DIR,
         PDF_EXTRACTIONS_DIR,
+        DATASET_EXTRACTIONS_DIR,
         VECTOR_DB_DIR,
         # FAISS/BM25 directories (v2.0)
         FAISS_INDEX_DIR,
@@ -776,6 +785,7 @@ def ensure_directories() -> None:
         STUDY_CLEAN_VARIABLES_DIR,
         STUDY_INDEX_DIR,
         STUDY_KEYVAULT_DIR,
+        STUDY_FORM_SCHEMAS_DIR,
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)

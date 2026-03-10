@@ -37,7 +37,7 @@ Duplicate Column Detection:
     Columns are KEPT if they have any differing values from the base column.
 
 Output Structure:
-    {OUTPUT_DIR}/{STUDY_NAME}/
+    {OUTPUT_DIR}/{STUDY_NAME}/datasets/
         ├── original/          # Unmodified data with all columns
         │   ├── file1.jsonl
         │   └── file2.jsonl
@@ -757,8 +757,8 @@ def extract_excel_to_jsonl() -> dict[str, Any]:
         Processed 10,000 records
 
     Side Effects:
-        - Creates {OUTPUT_DIR}/{STUDY_NAME}/original/ directory
-        - Creates {OUTPUT_DIR}/{STUDY_NAME}/cleaned/ directory
+        - Creates {OUTPUT_DIR}/{STUDY_NAME}/datasets/original/ directory
+        - Creates {OUTPUT_DIR}/{STUDY_NAME}/datasets/cleaned/ directory
         - Writes JSONL files for each Excel file (2 versions per file)
         - Prints progress to stdout via tqdm and print statements
         - Logs extensively via logging_system (INFO, DEBUG, ERROR levels)
@@ -817,8 +817,8 @@ def extract_excel_to_jsonl() -> dict[str, Any]:
             RESULT_PROCESSING_TIME: 0,
         }
 
-    # Use config API: DATASETS_DIR and OUTPUT_DIR
-    clean_dataset_dir = os.path.join(config.OUTPUT_DIR, config.STUDY_NAME)
+    # Use config API: dataset outputs go under output/{study}/datasets/
+    clean_dataset_dir = config.DATASET_EXTRACTIONS_DIR
     log.info(f"Output directory: {clean_dataset_dir}")
     vlog.detail(
         f"Configuration: DATASETS_DIR={config.DATASETS_DIR}, OUTPUT_DIR={config.OUTPUT_DIR}, STUDY_NAME={config.STUDY_NAME}"

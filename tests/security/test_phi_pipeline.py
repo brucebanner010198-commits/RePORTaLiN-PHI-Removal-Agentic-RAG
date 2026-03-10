@@ -67,16 +67,24 @@ _PDF_RECORD = {
 
 @pytest.fixture()
 def phi_raw_dir(tmp_path: Path) -> Path:
-    """Create a temp raw dir with PHI-laden dataset JSONL and a PDF JSONL."""
+    """Create a temp raw dir with PHI-laden dataset JSONL and a PDF JSONL.
+
+    Structure mirrors real pipeline output:
+        raw/datasets/cleaned/test_enrollment.jsonl  (dataset — sanitized)
+        raw/pdf_extractions/CRF-ENR.jsonl           (PDF — forwarded)
+    """
     raw = tmp_path / "raw"
-    raw.mkdir()
-    dataset_jsonl = raw / "dataset.jsonl"
-    dataset_jsonl.write_text(
+    # Dataset must be under datasets/cleaned/ for the sanitizer to detect it
+    dataset_dir = raw / "datasets" / "cleaned"
+    dataset_dir.mkdir(parents=True)
+    (dataset_dir / "test_enrollment.jsonl").write_text(
         "\n".join(json.dumps(r) for r in _PHI_RECORDS) + "\n",
         encoding="utf-8",
     )
-    pdf_jsonl = raw / "pdf.jsonl"
-    pdf_jsonl.write_text(json.dumps(_PDF_RECORD) + "\n", encoding="utf-8")
+    # PDF goes under pdf_extractions/ (forwarded as-is)
+    pdf_dir = raw / "pdf_extractions"
+    pdf_dir.mkdir(parents=True)
+    (pdf_dir / "CRF-ENR.jsonl").write_text(json.dumps(_PDF_RECORD) + "\n", encoding="utf-8")
     return raw
 
 
@@ -103,8 +111,8 @@ class TestOfflineSanitizer:
         clean_jsonl, audit, vault = clean_dirs
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
-        clean_dataset = clean_jsonl / "dataset.jsonl"
-        assert clean_dataset.exists()
+        clean_dataset = clean_jsonl / "datasets" / "cleaned" / "test_enrollment.jsonl"
+        assert clean_dataset.exists(), f"Expected sanitized output at {clean_dataset}"
         content = clean_dataset.read_text(encoding="utf-8")
 
         for phi in _KNOWN_PHI:
@@ -117,8 +125,8 @@ class TestOfflineSanitizer:
         clean_jsonl, audit, vault = clean_dirs
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
-        clean_pdf = clean_jsonl / "pdf.jsonl"
-        assert clean_pdf.exists()
+        clean_pdf = clean_jsonl / "pdf_extractions" / "CRF-ENR.jsonl"
+        assert clean_pdf.exists(), f"Expected forwarded PDF at {clean_pdf}"
         record = json.loads(clean_pdf.read_text(encoding="utf-8").strip())
         assert record["text"] == _PDF_RECORD["text"]
 
@@ -130,12 +138,16 @@ class TestOfflineSanitizer:
         salt = "fixed-test-salt-abc123"
 
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, salt=salt, presidio=False)
-        run1 = (clean_jsonl / "dataset.jsonl").read_text(encoding="utf-8")
+        run1 = (clean_jsonl / "datasets" / "cleaned" / "test_enrollment.jsonl").read_text(
+            encoding="utf-8"
+        )
 
         # Second run to a different output
         clean2 = clean_jsonl.parent / "jsonl2"
         sanitize_raw_jsonl(phi_raw_dir, clean2, audit, vault, salt=salt, presidio=False)
-        run2 = (clean2 / "dataset.jsonl").read_text(encoding="utf-8")
+        run2 = (clean2 / "datasets" / "cleaned" / "test_enrollment.jsonl").read_text(
+            encoding="utf-8"
+        )
 
         assert run1 == run2
 
@@ -147,7 +159,9 @@ class TestOfflineSanitizer:
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
         # PDF record should be untouched
-        pdf_content = (clean_jsonl / "pdf.jsonl").read_text(encoding="utf-8").strip()
+        pdf_content = (
+            (clean_jsonl / "pdf_extractions" / "CRF-ENR.jsonl").read_text(encoding="utf-8").strip()
+        )
         original = json.dumps(_PDF_RECORD, ensure_ascii=False)
         assert json.loads(pdf_content) == json.loads(original)
 

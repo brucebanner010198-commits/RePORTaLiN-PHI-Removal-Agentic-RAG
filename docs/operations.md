@@ -141,7 +141,44 @@ make fresh-start    # nuke + full setup
 
 ## 5. Security Verification
 
-### 5A. PHI gate (offline)
+### 5A. PHI Verification Protocol (First-Run, Manual, Authoritative)
+
+> **This is the most critical step. It runs ONCE on first pipeline execution.**
+
+After `make sanitize` produces clean JSONL in `data/clean/jsonl/{study}/`:
+
+1. **The user (you) manually inspects the clean JSONL files** for any PHI leakage.
+2. **The agent (Copilot) does NOT scan or re-verify** those files after user approval.
+3. If the user identifies PHI leaks, the user reports the **specific type of PHI** leaking
+   (e.g., "Aadhaar numbers still present", "patient names in column X").
+4. The agent fixes the sanitizer code (`scripts/security/phi_sanitizer.py`) to handle
+   the reported PHI type, then re-runs `make sanitize`.
+5. The user re-inspects. This cycle repeats until the user explicitly approves.
+6. **Once approved, the clean JSONL files are considered PHI-free.** The agent must
+   not re-scan, re-verify, or question those files. User approval is final and
+   authoritative for that run.
+
+**Files to inspect after `make sanitize`:**
+
+```bash
+# List all clean JSONL files
+find data/clean/jsonl/ -name '*.jsonl'
+
+# Inspect audit report for sanitization summary
+cat data/clean/audit/phi_report.json
+
+# Spot-check dataset records (these are the ones that were de-identified)
+head -20 data/clean/jsonl/{study}/*.jsonl
+```
+
+**Approval criteria (user decides):**
+- No real patient names, IDs, dates of birth, Aadhaar numbers, phone numbers,
+  addresses, or any other identifiers in `source_type == "dataset"` records.
+- PDF and dictionary records are forwarded as-is (assumed non-PHI per design).
+
+**After approval:** Proceed to registry build, FAISS indexing, and serving.
+
+### 5B. PHI gate (offline — automated)
 
 The sanitizer (`scripts/security/phi_sanitizer.py`) de-identifies `source_type == "dataset"` records only.
 PDF and dictionary records are forwarded as-is (assumed non-PHI per instructions).
@@ -152,7 +189,7 @@ make sanitize
 cat data/clean/audit/phi_report.json
 ```
 
-### 5B. PHI gate (online / query-time)
+### 5C. PHI gate (online / query-time)
 
 Before every LLM call, `scripts/security/phi_gate.py` scans:
 1. The user question
@@ -162,7 +199,7 @@ If PHI-like tokens are detected, the query is blocked and a warning is returned.
 
 Verified by: `tests/security/test_prompt_injection.py` (36 tests).
 
-### 5C. Zone enforcement
+### 5D. Zone enforcement
 
 - `scripts/security/zone_guard.py` ensures:
   - Indexer rejects any path under `data/raw/`
@@ -170,12 +207,12 @@ Verified by: `tests/security/test_prompt_injection.py` (36 tests).
   - Clean chunker asserts clean-zone input
 - Keyvault (`data/keyvault/`) is never imported by API or query modules
 
-### 5D. Logging safety
+### 5E. Logging safety
 
 `scripts/utils/logging_system.py` logs only IDs, hashes, counters, and timestamps.
 No raw text or PHI-bearing fields appear in log output.
 
-### 5E. LLM response hardening
+### 5F. LLM response hardening
 
 - `_validate_variables()` in `scripts/api/query_pipeline.py` strips any variable
   the LLM returns that is not in the `ALLOWED_VARIABLES` allowlist
@@ -184,13 +221,13 @@ No raw text or PHI-bearing fields appear in log output.
 
 Verified by: `tests/security/test_prompt_injection.py` + `tests/api/test_suggestion_validation.py`.
 
-### 5F. Dependency vulnerability scan
+### 5G. Dependency vulnerability scan
 
 ```bash
 make audit          # pip-audit --strict
 ```
 
-### 5G. Full CI gates
+### 5H. Full CI gates
 
 ```bash
 make ci             # lint (ruff) + typecheck (mypy) + test (pytest) + audit (pip-audit)

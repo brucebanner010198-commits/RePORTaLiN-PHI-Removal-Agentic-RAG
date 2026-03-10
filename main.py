@@ -77,15 +77,17 @@ from scripts.load_dictionary import load_study_dictionary
 # Phase 3/4 pipeline modules
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 from scripts.utils import logging_system as log
+from scripts.variables.form_schema_builder import build_form_schemas
 from scripts.variables.registry_builder import build_variable_registry
 
 # Phase 5: FAISS indexing modules
 from scripts.vector_db.clean_chunker import chunk_clean_jsonl
 from scripts.vector_db.faiss_indexer import build_faiss_index
 
-# Vector database ingestion modules
-from scripts.vector_db.ingest_pdfs import ingest_pdfs_to_vectordb
-from scripts.vector_db.ingest_records import ingest_records_to_vectordb
+# Legacy vector DB ingestion (Qdrant/Chroma) — removed.
+# These depend on deleted vector_store.py. Use --pipeline (FAISS) instead.
+# Kept as lazy-import inside --ingest-pdfs/--ingest-records blocks for
+# backward-compatible error messaging only.
 
 try:
     import argcomplete
@@ -347,6 +349,11 @@ For detailed documentation, see the Sphinx docs or README.md
         help="Build variable registry from clean JSONL Trio sources",
     )
     parser.add_argument(
+        "--build-schemas",
+        action="store_true",
+        help="Build per-form variable schemas (dictionary + PDF fusion)",
+    )
+    parser.add_argument(
         "--build-index",
         action="store_true",
         help="Chunk clean JSONL and build FAISS index in data/index/",
@@ -387,6 +394,7 @@ For detailed documentation, see the Sphinx docs or README.md
         args.extract_pdfs = True
         args.sanitize = True
         args.build_registry = True
+        args.build_schemas = True
         args.build_index = True
 
     # Set log level and mode: Default = simple mode (INFO, minimal console)
@@ -448,7 +456,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         def run_deidentification():
             # Input directory contains original/ and cleaned/ subdirectories
-            clean_dataset_dir = Path(config.OUTPUT_DIR) / config.STUDY_NAME
+            clean_dataset_dir = Path(config.DATASET_EXTRACTIONS_DIR)
             # Process the parent directory to include both original/ and cleaned/
             input_dir = clean_dataset_dir
 
@@ -537,6 +545,20 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4: Building Variable Registry", run_registry)
 
+    # Phase 4b: Per-form variable schemas (dictionary + PDF fusion)
+    if args.build_schemas:
+
+        def run_schemas():
+            dict_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
+            pdf_dir = Path(config.PDF_EXTRACTIONS_DIR)
+            out = Path(config.STUDY_FORM_SCHEMAS_DIR)
+            log.info(f"Building per-form schemas → {out}")
+            created = build_form_schemas(dict_dir, pdf_dir, out)
+            log.info(f"Schemas: {len(created)} form schemas written")
+            return created
+
+        run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
+
     # Phase 5: Chunk clean JSONL → FAISS index
     if args.build_index:
 
@@ -552,18 +574,14 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 5: Building FAISS Index", run_indexing)
 
-    # Vector database ingestion
-    if args.ingest_pdfs:
-        run_step(
-            "Vector DB: Ingesting PDF Forms",
-            lambda: ingest_pdfs_to_vectordb(study_name=config.STUDY_NAME, dry_run=args.dry_run),
+    # Legacy vector DB ingestion (Qdrant/Chroma) — DEPRECATED
+    # These depend on deleted vector_store.py. Use --pipeline (FAISS) instead.
+    if args.ingest_pdfs or args.ingest_records:
+        log.error(
+            "--ingest-pdfs / --ingest-records are deprecated (legacy Qdrant/Chroma path). "
+            "Use --pipeline or --build-index for FAISS-based indexing."
         )
-
-    if args.ingest_records:
-        run_step(
-            "Vector DB: Ingesting JSONL Records",
-            lambda: ingest_records_to_vectordb(study_name=config.STUDY_NAME),
-        )
+        sys.exit(1)
 
     log.info("RePORTaLiN pipeline finished.")
 

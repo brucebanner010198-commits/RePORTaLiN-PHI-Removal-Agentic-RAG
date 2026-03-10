@@ -243,10 +243,10 @@ cache/
 # ============================================================================
 # 14. Canonical Data Zones (CRITICAL - PHI/PII protection)
 # ============================================================================
-# Raw Vault — contains PHI, never expose to LLM, never commit
-data/raw/
-data/raw/**
-data/Indo-VAP.zip
+# Raw Vault — contains PHI, never expose to LLM runtime, only for secure storage
+!data/raw/
+# data/raw/**
+# data/Indo-VAP.zip
 
 # Clean Zone — de-identified JSONL + variable registry artifacts
 data/clean/
@@ -275,8 +275,8 @@ data/Indo-VAP/**
 data/data_dictionary_and_mapping_specifications/~$*.xlsx
 ~$*.xlsx
 
-# Output directory (uncomment to exclude all output)
-# output/
+# Output directory — raw extractions, never commit
+output/
 
 # Large data files (uncomment if needed)
 # data/dataset/
