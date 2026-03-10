@@ -106,9 +106,10 @@ See Also:
     config.py: Default configuration values
 """
 
-import logging
 import os
 from typing import Optional
+
+from scripts.utils import logging_system as log
 
 # Adapter factory (main API)
 from .adapter_factory import (
@@ -158,7 +159,7 @@ except ImportError:
     LlamaCppConfig = None  # type: ignore
     create_llamacpp_adapter = None  # type: ignore
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 
 # ============================================================================

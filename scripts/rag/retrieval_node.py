@@ -43,11 +43,12 @@ See Also:
     - scripts/rag/rag_graph.py: Uses this as a node
 """
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["RetrievalNode", "RetrievalConfig", "RetrievedDocument"]
 

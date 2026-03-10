@@ -36,11 +36,12 @@ See Also:
 """
 
 import asyncio
-import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Protocol
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["SyncLLMAdapter", "MockLLMAdapter", "create_sync_adapter"]
 

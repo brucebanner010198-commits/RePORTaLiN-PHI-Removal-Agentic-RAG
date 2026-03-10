@@ -7,7 +7,6 @@ Ensures PHI and sensitive data is irrecoverably deleted.
 
 import atexit
 import contextlib
-import logging
 import os
 import shutil
 import signal
@@ -23,7 +22,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 
 @dataclass
@@ -489,7 +490,7 @@ if __name__ == "__main__":
     # Demo/test
     import argparse
 
-    logging.basicConfig(level=logging.DEBUG)
+    log.setup_logging(module_name="nuclear_clean", log_level="DEBUG")
 
     parser = argparse.ArgumentParser(description="Nuclear Clean Utility")
     parser.add_argument("--clean", type=str, help="Directory to clean")

@@ -10,7 +10,6 @@ Phase 5 (Indexing pipeline, §5.2):
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,11 +17,12 @@ from pathlib import Path
 import numpy as np
 
 from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw
+from scripts.utils import logging_system as log
 from scripts.vector_db.clean_chunker import Chunk
 
 __all__ = ["IndexResult", "build_faiss_index"]
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Result container

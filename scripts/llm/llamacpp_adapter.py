@@ -50,16 +50,17 @@ See Also:
     - models/: Directory for GGUF model files
 """
 
-import logging
 import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts.utils import logging_system as log
+
 from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 __all__ = ["LlamaCppAdapter", "LlamaCppConfig"]
 

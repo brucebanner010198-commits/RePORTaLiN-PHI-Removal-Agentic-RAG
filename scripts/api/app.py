@@ -8,7 +8,6 @@ Phase 7.1 (main.instructions.md §7.1):
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 from typing import Any
@@ -23,9 +22,10 @@ from scripts.api.models import (
     VariableSearchResponse,
 )
 from scripts.api.query_pipeline import execute_query
+from scripts.utils import logging_system as log
 from scripts.variables.variable_matcher import _compute_warnings, load_registry
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 app = FastAPI(
     title="RePORTaLiN",

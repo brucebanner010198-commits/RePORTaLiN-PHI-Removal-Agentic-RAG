@@ -25,6 +25,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from scripts.utils import logging_system as log
+
 __all__ = ["build_form_schemas"]
 
 
@@ -219,6 +221,12 @@ def build_form_schemas(
     dict_tables = _load_dictionary_by_table(dictionary_jsonl_dir)
     table_names = list(dict_tables.keys())
 
+    log.info(
+        "Building form schemas: %d dictionary tables, scanning %s for PDFs",
+        len(table_names),
+        pdf_jsonl_dir,
+    )
+
     created: list[Path] = []
 
     # Process each PDF JSONL file
@@ -260,5 +268,7 @@ def build_form_schemas(
             encoding="utf-8",
         )
         created.append(out_path)
+
+    log.success("Form schema builder complete: %d schemas written to %s", len(created), output_dir)
 
     return created

@@ -15,7 +15,6 @@ Steps (each must complete before the next):
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +27,7 @@ from scripts.api.models import (
 from scripts.llm.prompt_pack import system_prompt, user_prompt
 from scripts.rag.evidence_retriever import EvidenceBlock, retrieve_evidence
 from scripts.security.phi_gate import PHIGateResult, phi_gate_check
+from scripts.utils import logging_system as log
 from scripts.variables.variable_matcher import (
     MatchedVariable,
     load_registry,
@@ -36,7 +36,7 @@ from scripts.variables.variable_matcher import (
 
 __all__ = ["execute_query"]
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 
 def _parse_llm_json(raw: str) -> dict[str, Any]:

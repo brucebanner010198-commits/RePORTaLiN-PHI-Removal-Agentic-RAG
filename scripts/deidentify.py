@@ -105,7 +105,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-# ...existing code...
+from scripts.utils import logging_system as log
 
 __all__ = [
     # Enums
@@ -131,7 +131,7 @@ try:
     CRYPTO_AVAILABLE = True
 except ImportError:
     CRYPTO_AVAILABLE = False
-    logging.warning("cryptography package not available. Mapping encryption disabled.")
+    log.warning("cryptography package not available. Mapping encryption disabled.")
 
 from tqdm import tqdm
 
@@ -141,9 +141,7 @@ try:
     COUNTRY_REGULATIONS_AVAILABLE = True
 except ImportError:
     COUNTRY_REGULATIONS_AVAILABLE = False
-    logging.warning("country_regulations module not available. Country-specific features disabled.")
-
-from scripts.utils import logging_system as log
+    log.warning("country_regulations module not available. Country-specific features disabled.")
 
 vlog = log.get_verbose_logger()
 
@@ -613,7 +611,7 @@ class PatternLibrary:
             - **Error handling**: Returns [] on unexpected errors (logged)
         """
         if not COUNTRY_REGULATIONS_AVAILABLE:
-            logging.warning("Country regulations module not available")
+            log.warning("Country regulations module not available")
             return []
 
         patterns = []
@@ -640,7 +638,7 @@ class PatternLibrary:
 
             for field in country_fields:
                 if not hasattr(field, "compiled_pattern"):
-                    logging.warning(
+                    log.warning(
                         f"Field {getattr(field, 'name', 'unknown')} missing compiled_pattern, skipping"
                     )
                     continue
@@ -674,19 +672,19 @@ class PatternLibrary:
                         )
                     )
 
-            logging.info(f"Loaded {len(patterns)} country-specific patterns")
+            log.info(f"Loaded {len(patterns)} country-specific patterns")
 
         except ValueError as e:
-            logging.error(f"Invalid country codes provided: {e}")
+            log.error(f"Invalid country codes provided: {e}")
             raise
         except ImportError as e:
-            logging.error(f"Failed to import CountryRegulationManager: {e}")
+            log.error(f"Failed to import CountryRegulationManager: {e}")
             return []
         except AttributeError as e:
-            logging.error(f"CountryRegulationManager API error: {e}")
+            log.error(f"CountryRegulationManager API error: {e}")
             raise RuntimeError(f"Country regulations module API incompatible: {e}") from e
         except Exception as e:
-            logging.error(f"Unexpected error loading country-specific patterns: {e}", exc_info=True)
+            log.error(f"Unexpected error loading country-specific patterns: {e}", exc_info=True)
             # Return empty list on unexpected errors to allow graceful degradation
             return []
 
@@ -1142,7 +1140,7 @@ class DateShifter:
 
         if parsed_date is None:
             # If all formats fail, return placeholder and log warning
-            logging.warning(
+            log.warning(
                 f"Could not parse date: {date_str} (tried formats: {', '.join(formats_to_try)})"
             )
             return f"[DATE-{hashlib.md5(date_str.encode()).hexdigest()[:6].upper()}]"
@@ -1284,7 +1282,7 @@ class MappingStore:
             self.encryption_key = None
             self.cipher = None
             if enable_encryption:
-                logging.warning("Encryption requested but cryptography package not available")
+                log.warning("Encryption requested but cryptography package not available")
 
         self.mappings: dict[str, dict[str, Any]] = {}
         self._load_mappings()
@@ -1324,7 +1322,7 @@ class MappingStore:
             - Structure validation ensures dict type
         """
         if not self.storage_path.exists():
-            logging.debug(
+            log.debug(
                 f"Mapping file not found at {self.storage_path}, starting with empty mappings"
             )
             return
@@ -1334,7 +1332,7 @@ class MappingStore:
                 data = f.read()
 
             if not data:
-                logging.warning(
+                log.warning(
                     f"Mapping file {self.storage_path} is empty, starting with empty mappings"
                 )
                 return
@@ -1344,7 +1342,7 @@ class MappingStore:
                 try:
                     data = self.cipher.decrypt(data)
                 except Exception as e:
-                    logging.error(f"Failed to decrypt mappings: {e}")
+                    log.error(f"Failed to decrypt mappings: {e}")
                     raise ValueError(
                         f"Decryption failed - invalid key or corrupted file: {e}"
                     ) from e
@@ -1354,10 +1352,10 @@ class MappingStore:
                 decoded_data = data.decode("utf-8")
                 self.mappings = json.loads(decoded_data)
             except UnicodeDecodeError as e:
-                logging.error(f"Failed to decode mappings data: {e}")
+                log.error(f"Failed to decode mappings data: {e}")
                 raise ValueError(f"Invalid UTF-8 data in mapping file: {e}") from e
             except json.JSONDecodeError as e:
-                logging.error(f"Failed to parse JSON from mappings: {e}")
+                log.error(f"Failed to parse JSON from mappings: {e}")
                 raise ValueError(f"Corrupted JSON in mapping file: {e}") from e
 
             # Validate structure
@@ -1366,16 +1364,16 @@ class MappingStore:
                     f"Expected dict from mappings file, got {type(self.mappings).__name__}"
                 )
 
-            logging.info(f"Loaded {len(self.mappings)} mappings from {self.storage_path}")
+            log.info(f"Loaded {len(self.mappings)} mappings from {self.storage_path}")
 
         except (PermissionError, OSError) as e:
-            logging.error(f"File system error loading mappings: {e}")
+            log.error(f"File system error loading mappings: {e}")
             raise RuntimeError(f"Cannot access mapping file {self.storage_path}: {e}") from None
         except ValueError:
             # Re-raise validation errors
             raise
         except Exception as e:
-            logging.error(f"Unexpected error loading mappings: {e}", exc_info=True)
+            log.error(f"Unexpected error loading mappings: {e}", exc_info=True)
             self.mappings = {}
             raise RuntimeError(f"Failed to load mappings from {self.storage_path}: {e}") from e
 
@@ -1422,7 +1420,7 @@ class MappingStore:
         if not isinstance(self.mappings, dict):
             raise ValueError(f"Mappings must be a dict, got {type(self.mappings).__name__}")
 
-        logging.debug(f"Saving {len(self.mappings)} mappings to {self.storage_path}")
+        log.debug(f"Saving {len(self.mappings)} mappings to {self.storage_path}")
 
         try:
             # Ensure directory exists and is writable
@@ -1445,13 +1443,13 @@ class MappingStore:
             except (TypeError, ValueError) as e:
                 raise RuntimeError(f"Failed to serialize mappings to JSON: {e}") from None
 
-            logging.debug(f"Serialized {len(data)} bytes of mapping data")
+            log.debug(f"Serialized {len(data)} bytes of mapping data")
 
             # Encrypt if enabled
             if self.enable_encryption and self.cipher:
                 try:
                     encrypted_data = self.cipher.encrypt(data)
-                    logging.debug(f"Encrypted data: {len(data)} -> {len(encrypted_data)} bytes")
+                    log.debug(f"Encrypted data: {len(data)} -> {len(encrypted_data)} bytes")
                     data = encrypted_data
                 except Exception as e:
                     raise RuntimeError(f"Encryption failed: {e}") from e
@@ -1486,7 +1484,7 @@ class MappingStore:
                     ) from e
 
                 encryption_status = "encrypted" if self.enable_encryption else "plaintext"
-                logging.info(
+                log.info(
                     f"Saved {len(self.mappings)} mappings to {self.storage_path} "
                     f"({len(data)} bytes, {encryption_status})"
                 )
@@ -1496,24 +1494,24 @@ class MappingStore:
                 if temp_path and os.path.exists(temp_path):
                     try:
                         os.unlink(temp_path)
-                        logging.debug(f"Cleaned up temporary file {temp_path}")
+                        log.debug(f"Cleaned up temporary file {temp_path}")
                     except OSError as cleanup_error:
-                        logging.warning(
+                        log.warning(
                             f"Failed to clean up temporary file {temp_path}: {cleanup_error}"
                         )
                 raise
 
         except PermissionError as e:
-            logging.error(f"Permission denied saving mappings: {e}")
+            log.error(f"Permission denied saving mappings: {e}")
             raise
         except OSError as e:
-            logging.error(f"File system error saving mappings: {e}")
+            log.error(f"File system error saving mappings: {e}")
             raise
         except RuntimeError as e:
-            logging.error(f"Operation failed saving mappings: {e}")
+            log.error(f"Operation failed saving mappings: {e}")
             raise
         except Exception as e:
-            logging.error(f"Unexpected error saving mappings: {e}", exc_info=True)
+            log.error(f"Unexpected error saving mappings: {e}", exc_info=True)
             raise RuntimeError(f"Failed to save mappings due to unexpected error: {e}") from e
 
     def add_mapping(
@@ -1602,7 +1600,7 @@ class MappingStore:
         if mapping_key in self.mappings:
             existing = self.mappings[mapping_key]
             if existing["pseudonym"] != pseudonym:
-                logging.warning(
+                log.warning(
                     f"Overwriting existing mapping for {phi_type.value}:{original[:20]}... "
                     f"(old: {existing['pseudonym'][:20]}..., new: {pseudonym[:20]}...)"
                 )
@@ -1616,12 +1614,10 @@ class MappingStore:
                 "metadata": metadata or {},
             }
 
-            logging.debug(
-                f"Added mapping: {phi_type.value}:{original[:20]}... -> {pseudonym[:20]}..."
-            )
+            log.debug(f"Added mapping: {phi_type.value}:{original[:20]}... -> {pseudonym[:20]}...")
 
         except Exception as e:
-            logging.error(f"Failed to add mapping for {phi_type.value}: {e}")
+            log.error(f"Failed to add mapping for {phi_type.value}: {e}")
             raise RuntimeError(f"Failed to add mapping: {e}") from e
 
     def get_pseudonym(self, original: str, phi_type: PHIType) -> str | None:
@@ -1683,36 +1679,36 @@ class MappingStore:
             mapping = self.mappings.get(mapping_key)
 
             if mapping is None:
-                logging.debug(f"No mapping found for {phi_type.value}:{original[:20]}...")
+                log.debug(f"No mapping found for {phi_type.value}:{original[:20]}...")
                 return None
 
             # Validate mapping structure
             if not isinstance(mapping, dict):
-                logging.error(
+                log.error(
                     f"Invalid mapping structure for {mapping_key}: expected dict, got {type(mapping).__name__}"
                 )
                 return None
 
             if "pseudonym" not in mapping:
-                logging.error(f"Mapping for {mapping_key} missing 'pseudonym' key")
+                log.error(f"Mapping for {mapping_key} missing 'pseudonym' key")
                 return None
 
             pseudonym = mapping["pseudonym"]
 
             # Validate pseudonym type
             if not isinstance(pseudonym, str):
-                logging.error(
+                log.error(
                     f"Invalid pseudonym type for {mapping_key}: expected str, got {type(pseudonym).__name__}"
                 )
                 return None
 
-            logging.debug(
+            log.debug(
                 f"Retrieved mapping: {phi_type.value}:{original[:20]}... -> {pseudonym[:20]}..."
             )
             return pseudonym
 
         except Exception as e:
-            logging.error(
+            log.error(
                 f"Unexpected error retrieving pseudonym for {phi_type.value}:{original[:20]}...: {e}",
                 exc_info=True,
             )
@@ -1774,10 +1770,10 @@ class MappingStore:
             raise TypeError(f"output_path must be Path or str, got {type(output_path).__name__}")
 
         if include_originals:
-            logging.warning("Exporting mappings with original values - ensure proper security!")
+            log.warning("Exporting mappings with original values - ensure proper security!")
             export_data = self.mappings
         else:
-            logging.info("Exporting mappings without original values (safe mode)")
+            log.info("Exporting mappings without original values (safe mode)")
             export_data = {
                 key: {k: v for k, v in mapping.items() if k != "original"}
                 for key, mapping in self.mappings.items()
@@ -1802,7 +1798,7 @@ class MappingStore:
             except (TypeError, ValueError) as e:
                 raise RuntimeError(f"Failed to serialize mappings to JSON: {e}") from None
 
-            logging.debug(f"Serialized {len(export_data)} mappings ({len(json_data)} bytes)")
+            log.debug(f"Serialized {len(export_data)} mappings ({len(json_data)} bytes)")
 
             # Atomic write: write to temp file, then rename
             temp_fd = None
@@ -1834,7 +1830,7 @@ class MappingStore:
                     if include_originals
                     else "without originals (safe)"
                 )
-                logging.info(
+                log.info(
                     f"Exported {len(export_data)} mappings to {output_path} "
                     f"({len(json_data)} bytes, {include_status})"
                 )
@@ -1844,24 +1840,24 @@ class MappingStore:
                 if temp_path and os.path.exists(temp_path):
                     try:
                         os.unlink(temp_path)
-                        logging.debug(f"Cleaned up temporary file {temp_path}")
+                        log.debug(f"Cleaned up temporary file {temp_path}")
                     except OSError as cleanup_error:
-                        logging.warning(
+                        log.warning(
                             f"Failed to clean up temporary file {temp_path}: {cleanup_error}"
                         )
                 raise
 
         except PermissionError as e:
-            logging.error(f"Permission denied exporting audit data: {e}")
+            log.error(f"Permission denied exporting audit data: {e}")
             raise
         except OSError as e:
-            logging.error(f"File system error exporting audit data: {e}")
+            log.error(f"File system error exporting audit data: {e}")
             raise
         except RuntimeError as e:
-            logging.error(f"Operation failed exporting audit data: {e}")
+            log.error(f"Operation failed exporting audit data: {e}")
             raise
         except Exception as e:
-            logging.error(f"Unexpected error exporting audit data: {e}", exc_info=True)
+            log.error(f"Unexpected error exporting audit data: {e}", exc_info=True)
             raise RuntimeError(f"Failed to export audit data due to unexpected error: {e}") from e
 
 
@@ -2031,27 +2027,27 @@ class DeidentificationEngine:
 
         # Setup logging first
         try:
-            self.logger = logging.getLogger(__name__)
+            self.logger = log.get_logger(__name__)
             self.logger.setLevel(self.config.log_level)
-            logging.debug("Initializing DeidentificationEngine...")
+            log.debug("Initializing DeidentificationEngine...")
         except Exception as e:
             # Fallback to module-level logging if logger setup fails
-            logging.error(f"Failed to setup logger: {e}")
-            self.logger = logging.getLogger(__name__)
+            log.error(f"Failed to setup logger: {e}")
+            self.logger = log.get_logger(__name__)
 
         # Initialize components with error handling
         try:
             # Load default patterns
             try:
                 self.patterns = PatternLibrary.get_default_patterns()
-                logging.debug(f"Loaded {len(self.patterns)} default detection patterns")
+                log.debug(f"Loaded {len(self.patterns)} default detection patterns")
             except Exception as e:
                 raise RuntimeError(f"Failed to load default patterns: {e}") from e
 
             # Add country-specific patterns if enabled
             if self.config.enable_country_patterns:
                 if not COUNTRY_REGULATIONS_AVAILABLE:
-                    logging.warning(
+                    log.warning(
                         "Country-specific patterns requested but country_regulations module not available. "
                         "Install country regulations support or disable enable_country_patterns."
                     )
@@ -2066,17 +2062,17 @@ class DeidentificationEngine:
                         countries_str = ", ".join(
                             self.config.countries or [f"{DEFAULT_COUNTRY_CODE} (default)"]
                         )
-                        logging.info(
+                        log.info(
                             f"Loaded {len(country_patterns)} country-specific patterns for: {countries_str}"
                         )
                     except Exception as e:
-                        logging.error(f"Failed to load country-specific patterns: {e}")
+                        log.error(f"Failed to load country-specific patterns: {e}")
                         # Continue with default patterns only
 
             # Initialize pseudonym generator
             try:
                 self.pseudonym_generator = PseudonymGenerator()
-                logging.debug("Initialized pseudonym generator")
+                log.debug("Initialized pseudonym generator")
             except Exception as e:
                 raise RuntimeError(f"Failed to initialize pseudonym generator: {e}") from e
 
@@ -2094,11 +2090,11 @@ class DeidentificationEngine:
                         preserve_intervals=self.config.preserve_date_intervals,
                         country_code=primary_country,
                     )
-                    logging.debug(
+                    log.debug(
                         f"Initialized date shifter (country: {primary_country}, range: ±{self.config.date_shift_range_days} days)"
                     )
                 except Exception as e:
-                    logging.error(f"Failed to initialize date shifter: {e}")
+                    log.error(f"Failed to initialize date shifter: {e}")
                     # Continue without date shifting
                     self.date_shifter = None
 
@@ -2115,16 +2111,16 @@ class DeidentificationEngine:
                         / "mappings"
                         / "mappings.enc"
                     )
-                    logging.debug(f"Using project config storage path: {storage_path}")
+                    log.debug(f"Using project config storage path: {storage_path}")
                 except (ImportError, AttributeError) as e:
                     # Fallback to current directory if config not available
                     storage_path = Path.cwd() / "deidentification_mappings.enc"
-                    logging.warning(
+                    log.warning(
                         f"Project config not available ({e}), using fallback path: {storage_path}"
                     )
                 except Exception as e:
                     storage_path = Path.cwd() / "deidentification_mappings.enc"
-                    logging.error(
+                    log.error(
                         f"Error loading project config: {e}, using fallback path: {storage_path}"
                     )
 
@@ -2137,14 +2133,12 @@ class DeidentificationEngine:
                     encryption_status = (
                         "encrypted" if self.config.enable_encryption else "plaintext"
                     )
-                    logging.debug(
-                        f"Initialized mapping store ({encryption_status}): {storage_path}"
-                    )
+                    log.debug(f"Initialized mapping store ({encryption_status}): {storage_path}")
                 except Exception as e:
                     raise RuntimeError(f"Failed to initialize mapping store: {e}") from e
             else:
                 self.mapping_store = mapping_store
-                logging.debug("Using provided mapping store")
+                log.debug("Using provided mapping store")
 
             # Initialize statistics
             self.stats = {
@@ -2154,7 +2148,7 @@ class DeidentificationEngine:
                 "countries": self.config.countries or [f"{DEFAULT_COUNTRY_CODE} (default)"],
             }
 
-            logging.info(
+            log.info(
                 f"DeidentificationEngine initialized successfully "
                 f"({len(self.patterns)} patterns, "
                 f"date_shifting={'enabled' if self.date_shifter else 'disabled'}, "
@@ -2165,9 +2159,7 @@ class DeidentificationEngine:
             # Re-raise RuntimeError as-is
             raise
         except Exception as e:
-            logging.error(
-                f"Unexpected error initializing DeidentificationEngine: {e}", exc_info=True
-            )
+            log.error(f"Unexpected error initializing DeidentificationEngine: {e}", exc_info=True)
             raise RuntimeError(f"Failed to initialize DeidentificationEngine: {e}") from e
 
     def deidentify_text(
@@ -2243,7 +2235,7 @@ class DeidentificationEngine:
         # Check text size (prevent performance issues)
         MAX_TEXT_SIZE = 1_000_000  # 1MB
         if len(text) > MAX_TEXT_SIZE:
-            logging.warning(
+            log.warning(
                 f"Large text detected ({len(text)} chars > {MAX_TEXT_SIZE}). "
                 f"Processing may be slow. Consider chunking."
             )
@@ -2285,9 +2277,7 @@ class DeidentificationEngine:
                                     original_value, phi_type
                                 )
                             except Exception as e:
-                                logging.error(
-                                    f"Error retrieving pseudonym for {phi_type.value}: {e}"
-                                )
+                                log.error(f"Error retrieving pseudonym for {phi_type.value}: {e}")
                                 pseudonym = None
 
                             if pseudonym is None:
@@ -2303,7 +2293,7 @@ class DeidentificationEngine:
                                             original_value, phi_type, template
                                         )
                                 except Exception as e:
-                                    logging.error(
+                                    log.error(
                                         f"Error generating pseudonym for {phi_type.value}: {e}"
                                     )
                                     # Fallback: use generic pseudonym
@@ -2318,9 +2308,7 @@ class DeidentificationEngine:
                                         metadata={"pattern": pattern_def.description},
                                     )
                                 except Exception as e:
-                                    logging.error(
-                                        f"Error storing mapping for {phi_type.value}: {e}"
-                                    )
+                                    log.error(f"Error storing mapping for {phi_type.value}: {e}")
                                     # Continue anyway - pseudonym is already generated
 
                             # Store match for replacement
@@ -2339,16 +2327,16 @@ class DeidentificationEngine:
                                 self.stats["detections_by_type"][phi_type.value] += 1
                                 self.stats["total_detections"] += 1
                             except Exception as e:
-                                logging.warning(f"Error updating statistics: {e}")
+                                log.warning(f"Error updating statistics: {e}")
 
                         except Exception as e:
-                            logging.error(
+                            log.error(
                                 f"Error processing match for pattern {pattern_def.description}: {e}"
                             )
                             continue  # Skip this match, continue with others
 
                 except Exception as e:
-                    logging.error(f"Error applying pattern {pattern_def.description}: {e}")
+                    log.error(f"Error applying pattern {pattern_def.description}: {e}")
                     continue  # Skip this pattern, continue with others
 
             # Remove overlapping matches (keep highest priority)
@@ -2391,13 +2379,13 @@ class DeidentificationEngine:
                         }
                     )
                 except Exception as e:
-                    logging.error(f"Error applying replacement at position {match['start']}: {e}")
+                    log.error(f"Error applying replacement at position {match['start']}: {e}")
                     continue  # Skip this replacement
 
             try:
                 self.stats["texts_processed"] += 1
             except Exception as e:
-                logging.warning(f"Error updating text count: {e}")
+                log.warning(f"Error updating text count: {e}")
 
             # Log detections
             if self.config.log_detections and detections:
@@ -2406,14 +2394,14 @@ class DeidentificationEngine:
                         f"Detected {len(detections)} PHI/PII items: {[d['phi_type'] for d in detections]}"
                     )
                 except Exception as e:
-                    logging.warning(f"Error logging detections: {e}")
+                    log.warning(f"Error logging detections: {e}")
 
             return deidentified_text
 
         except Exception as e:
-            logging.error(f"Unexpected error in deidentify_text: {e}", exc_info=True)
+            log.error(f"Unexpected error in deidentify_text: {e}", exc_info=True)
             # Return original text to avoid data loss, but log the error
-            logging.error("Returning original text due to de-identification failure")
+            log.error("Returning original text due to de-identification failure")
             return text
 
     def deidentify_record(
@@ -2684,7 +2672,7 @@ def deidentify_dataset(
 
     # Initialize engine
     engine = DeidentificationEngine(config=config)
-    logging.debug(
+    log.debug(
         f"Initialized DeidentificationEngine with config: countries={config.countries}, "
         f"encryption={config.enable_encryption}, log_detections={config.log_detections}"
     )
@@ -2695,18 +2683,18 @@ def deidentify_dataset(
     # Find all JSONL files (including in subdirectories if enabled)
     if process_subdirs:
         jsonl_files = list(input_path.rglob(file_pattern))
-        logging.debug(f"Recursively searching for '{file_pattern}' in {input_path}")
+        log.debug(f"Recursively searching for '{file_pattern}' in {input_path}")
     else:
         jsonl_files = list(input_path.glob(file_pattern))
-        logging.debug(f"Searching for '{file_pattern}' in {input_path} (no subdirs)")
+        log.debug(f"Searching for '{file_pattern}' in {input_path} (no subdirs)")
 
     if not jsonl_files:
-        logging.warning(f"No files matching '{file_pattern}' found in {input_dir}")
+        log.warning(f"No files matching '{file_pattern}' found in {input_dir}")
         vlog.detail(f"No files matching '{file_pattern}' found in {input_dir}")
         return {"error": "No files found"}
 
-    logging.info(f"Processing {len(jsonl_files)} files...")
-    logging.debug(
+    log.info(f"Processing {len(jsonl_files)} files...")
+    log.debug(
         f"Files to process: {[f.name for f in jsonl_files[:DEBUG_LOG_FILE_LIMIT]]}{'...' if len(jsonl_files) > DEBUG_LOG_FILE_LIMIT else ''}"
     )
 
@@ -2742,7 +2730,7 @@ def deidentify_dataset(
                 # Ensure output directory exists
                 output_file.parent.mkdir(parents=True, exist_ok=True)
 
-                logging.debug(f"Processing file: {jsonl_file} -> {output_file}")
+                log.debug(f"Processing file: {jsonl_file} -> {output_file}")
                 tqdm.write(f"Processing: {relative_path}")
 
                 # Process file with verbose logging
@@ -2765,7 +2753,7 @@ def deidentify_dataset(
 
                                 # Log progress for large files
                                 if records_count % RECORD_PROGRESS_INTERVAL == 0:
-                                    logging.debug(
+                                    log.debug(
                                         f"  Processed {records_count} records from {jsonl_file.name}"
                                     )
                                     vlog.detail(f"Processed {records_count} records...")
@@ -2777,9 +2765,7 @@ def deidentify_dataset(
                     file_elapsed = time.time() - file_start
                     vlog.timing("File processing time", file_elapsed)
 
-                    logging.debug(
-                        f"Completed {jsonl_file.name}: {records_count} records de-identified"
-                    )
+                    log.debug(f"Completed {jsonl_file.name}: {records_count} records de-identified")
                     tqdm.write(
                         f"  ✓ Created {output_file.relative_to(output_path)} with {records_count} records (de-identified)"
                     )
@@ -2825,7 +2811,7 @@ def deidentify_dataset(
     stats["files_failed"] = files_failed
     stats["total_records"] = total_records
     stats["processing_time"] = overall_elapsed
-    logging.info(f"De-identification complete. Statistics: {stats}")
+    log.info(f"De-identification complete. Statistics: {stats}")
 
     # Export audit log (without originals)
     audit_path = output_path / "_deidentification_audit.json"
@@ -2904,11 +2890,11 @@ def validate_dataset(
     jsonl_files = list(dataset_path.glob(file_pattern))
 
     if not jsonl_files:
-        logging.warning(f"No files matching '{file_pattern}' found in {dataset_dir}")
+        log.warning(f"No files matching '{file_pattern}' found in {dataset_dir}")
         vlog.detail(f"No files matching '{file_pattern}' found")
         return validation_results
 
-    logging.info(f"Validating {len(jsonl_files)} files...")
+    log.info(f"Validating {len(jsonl_files)} files...")
 
     # Start verbose logging context
     with vlog.file_processing("Dataset validation", total_records=len(jsonl_files)):
@@ -2981,7 +2967,7 @@ def validate_dataset(
 
                 except Exception as e:
                     file_has_issues = True
-                    logging.error(f"Error validating {jsonl_file.name}: {str(e)}")
+                    log.error(f"Error validating {jsonl_file.name}: {str(e)}")
                     vlog.detail(f"ERROR: {str(e)}")
                     file_elapsed = time.time() - file_start
                     vlog.timing("Validation time before error", file_elapsed)
@@ -2998,7 +2984,7 @@ def validate_dataset(
         f"Found {len(validation_results['potential_phi_found'])} potential issues."
     )
     validation_results["processing_time"] = overall_elapsed
-    logging.info(validation_results["summary"])
+    log.info(validation_results["summary"])
 
     return validation_results
 

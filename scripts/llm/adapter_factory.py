@@ -64,14 +64,15 @@ See Also:
     - config.py: Default configuration values
 """
 
-import logging
 import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from scripts.utils import logging_system as log
+
 from .base_adapter import BaseLLMAdapter, LLMProvider
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 __all__ = [
     "AdapterConfig",

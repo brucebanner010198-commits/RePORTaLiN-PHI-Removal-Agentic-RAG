@@ -36,7 +36,6 @@ See Also:
 """
 
 import json
-import logging
 import os
 import pickle
 import re
@@ -53,7 +52,9 @@ except ImportError:
     BM25_AVAILABLE = False
     BM25Okapi = None
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["BM25Backend", "BM25SearchResult", "BM25Config", "MedicalTokenizer"]
 

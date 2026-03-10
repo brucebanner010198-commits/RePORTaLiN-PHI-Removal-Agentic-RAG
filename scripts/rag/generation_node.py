@@ -35,12 +35,13 @@ See Also:
     - scripts/rag/rag_graph.py: Orchestrates generation
 """
 
-import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["GenerationNode", "GenerationConfig", "GenerationResult"]
 

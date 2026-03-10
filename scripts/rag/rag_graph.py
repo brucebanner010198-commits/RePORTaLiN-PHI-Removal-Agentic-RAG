@@ -54,11 +54,12 @@ See Also:
     - scripts/rag/generation_node.py
 """
 
-import logging
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["RAGGraph", "RAGConfig", "RAGState", "create_rag_graph"]
 

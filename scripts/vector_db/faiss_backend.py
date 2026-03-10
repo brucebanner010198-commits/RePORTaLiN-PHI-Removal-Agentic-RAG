@@ -31,7 +31,6 @@ See Also:
 """
 
 import json
-import logging
 import os
 import pickle
 from dataclasses import dataclass, field
@@ -50,7 +49,9 @@ except ImportError:
 
 from sentence_transformers import SentenceTransformer
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["FAISSBackend", "SearchResult", "FAISSConfig"]
 

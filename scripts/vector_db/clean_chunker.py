@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from scripts.security.zone_guard import assert_clean_zone, assert_not_raw
+from scripts.utils import logging_system as log
 
 __all__ = ["Chunk", "chunk_clean_jsonl"]
 
@@ -148,6 +149,13 @@ def chunk_clean_jsonl(
     jsonl_files = sorted(clean_jsonl_dir.glob(glob_pattern))
     chunks: list[Chunk] = []
 
+    log.info(
+        "Chunking %d JSONL file(s) from %s (max_tokens=%d)",
+        len(jsonl_files),
+        clean_jsonl_dir,
+        max_tokens,
+    )
+
     for src in jsonl_files:
         assert_not_raw(src)
         with open(src, encoding="utf-8") as fh:
@@ -181,5 +189,7 @@ def chunk_clean_jsonl(
                             doc_id=str(doc_id),
                         )
                     )
+
+    log.success("Chunking complete: %d chunks from %d files", len(chunks), len(jsonl_files))
 
     return chunks

@@ -401,13 +401,17 @@ For detailed documentation, see the Sphinx docs or README.md
     # Only --verbose flag enables DEBUG mode with full console output
     if args.verbose:
         log_level = logging.DEBUG
-        simple_mode = False  # Full verbose output to console
+        simple_mode = False
+        verbose = True
     else:
         # DEFAULT: Simple mode (INFO level, minimal console output)
         log_level = logging.INFO
         simple_mode = True
+        verbose = False
 
-    log.setup_logger(name=config.LOG_NAME, log_level=log_level, simple_mode=simple_mode)
+    log.setup_logger(
+        name=config.LOG_NAME, log_level=log_level, simple_mode=simple_mode, verbose=verbose
+    )
     log.info("Starting RePORTaLiN pipeline...")
 
     # Validate configuration (raises exceptions on errors)

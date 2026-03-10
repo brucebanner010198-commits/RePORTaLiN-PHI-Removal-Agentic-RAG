@@ -44,14 +44,14 @@ See Also:
     - RePORTaLiN v2.0 Architecture Specification Section 3
 """
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from scripts.utils import logging_system as log
 from scripts.vector_db.bm25_backend import BM25Backend, BM25SearchResult
 from scripts.vector_db.faiss_backend import FAISSBackend, SearchResult
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 __all__ = ["HybridRetriever", "HybridSearchResult", "HybridConfig", "ReciprocalRankFusion"]
 

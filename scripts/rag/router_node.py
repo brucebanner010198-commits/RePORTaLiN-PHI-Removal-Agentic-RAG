@@ -33,13 +33,14 @@ See Also:
     - scripts/rag/rag_graph.py: Uses router for flow control
 """
 
-import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["RouterNode", "RouterConfig", "RouteResult", "Intent"]
 

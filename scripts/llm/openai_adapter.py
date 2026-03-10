@@ -51,13 +51,14 @@ See Also:
     - config.py: LLM provider configuration
 """
 
-import logging
 import os
 from collections.abc import AsyncIterator
 
+from scripts.utils import logging_system as log
+
 from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 __all__ = ["OpenAIAdapter"]
 

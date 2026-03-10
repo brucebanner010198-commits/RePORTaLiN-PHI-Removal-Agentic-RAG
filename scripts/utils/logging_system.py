@@ -408,9 +408,9 @@ def setup_logging(
           detailed console output
 
     Console Output Filtering:
-        - Default mode: SUCCESS (25), ERROR (40), CRITICAL (50)
-        - Simple mode: SUCCESS (25), WARNING (30), ERROR (40), CRITICAL (50)
-        - Verbose mode: All levels as configured by log_level
+        - Simple mode (default): INFO (20), SUCCESS (25), WARNING (30), ERROR (40), CRITICAL (50)
+        - Verbose mode: All levels as configured by log_level (DEBUG visible)
+        - Quiet mode (simple_mode=False, verbose=False): SUCCESS (25), WARNING+
 
     Args:
         module_name: The module name for category mapping (e.g.,
@@ -561,30 +561,36 @@ def setup_logging(
     # Console handler with filtering
     console_handler = logging.StreamHandler(sys.stdout)
 
-    if simple_mode:
-        # Simple mode: only show SUCCESS, WARNING, ERROR, and CRITICAL
+    if verbose:
+        # Verbose mode: show all levels as configured by log_level
+        console_handler.setLevel(numeric_level)
+        console_handler.setFormatter(
+            CustomFormatter("%(asctime)s %(levelname)s: %(message)s", datefmt="%H:%M:%S")
+        )
+    elif simple_mode:
+        # Simple/default mode: show INFO, SUCCESS, WARNING, ERROR, CRITICAL
+        console_handler.setLevel(logging.INFO)
+        console_handler.setFormatter(CustomFormatter("%(levelname)s: %(message)s"))
+
+        class InfoAndAboveFilter(logging.Filter):
+            """Allow INFO (20), SUCCESS (25), WARNING (30), ERROR (40), CRITICAL (50)."""
+
+            def filter(self, record: logging.LogRecord) -> bool:
+                return record.levelno >= logging.INFO
+
+        console_handler.addFilter(InfoAndAboveFilter())
+    else:
+        # Quiet mode (neither verbose nor simple): SUCCESS, WARNING, ERROR, CRITICAL
         console_handler.setLevel(logging.WARNING)
         console_handler.setFormatter(CustomFormatter("%(levelname)s: %(message)s"))
 
-        class SimpleFilter(logging.Filter):
-            """Allow SUCCESS (25), WARNING (30), ERROR (40), and CRITICAL (50)."""
+        class SuccessOrWarningFilter(logging.Filter):
+            """Allow SUCCESS (25), WARNING (30), ERROR (40), CRITICAL (50)."""
 
             def filter(self, record: logging.LogRecord) -> bool:
                 return record.levelno == SUCCESS or record.levelno >= logging.WARNING
 
-        console_handler.addFilter(SimpleFilter())
-    else:
-        # Default mode: Show only SUCCESS, ERROR, and CRITICAL
-        console_handler.setLevel(logging.ERROR)
-        console_handler.setFormatter(CustomFormatter("%(levelname)s: %(message)s"))
-
-        class SuccessOrErrorFilter(logging.Filter):
-            """Allow SUCCESS (25), ERROR (40), and CRITICAL (50)."""
-
-            def filter(self, record: logging.LogRecord) -> bool:
-                return record.levelno == SUCCESS or record.levelno >= logging.ERROR
-
-        console_handler.addFilter(SuccessOrErrorFilter())
+        console_handler.addFilter(SuccessOrWarningFilter())
 
     _logger.addHandler(file_handler)
     _logger.addHandler(console_handler)
@@ -1155,6 +1161,26 @@ def exception(msg: str, *args: Any, include_log_path: bool = True, **kwargs: Any
     """
     kwargs.setdefault("exc_info", True)
     get_logger().error(_append_log_path(msg, include_log_path), *args, **kwargs)
+
+
+def step_progress(msg: str, *args: Any, **kwargs: Any) -> None:
+    """Log a pipeline step progress message (SUCCESS level).
+
+    Convenience function for logging progress of pipeline steps at the
+    SUCCESS level (custom level 25). SUCCESS messages are always shown on
+    the console, making them ideal for indicating important milestones or
+    completions in long-running operations.
+
+    Args:
+        msg: The message format string.
+        *args: Variable positional arguments for message formatting.
+        **kwargs: Variable keyword arguments passed to logger.
+
+    Example:
+        >>> step_progress("Data loaded successfully")
+        >>> step_progress("Model training completed")
+    """
+    get_logger().log(SUCCESS, msg, *args, **kwargs)
 
 
 # Add success method to Logger class

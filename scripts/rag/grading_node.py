@@ -43,13 +43,14 @@ See Also:
     - scripts/rag/generation_node.py: Generates answers to grade
 """
 
-import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Protocol
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["GradingNode", "GradingConfig", "GradeResult", "Grade"]
 

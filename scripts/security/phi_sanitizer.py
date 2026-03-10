@@ -20,6 +20,7 @@ from typing import Any
 
 from scripts.security.keyvault import Keyvault
 from scripts.security.phi_gate import _PHI_PATTERNS, _PRESIDIO_READY
+from scripts.utils import logging_system as log
 
 __all__ = ["sanitize_raw_jsonl"]
 
@@ -150,6 +151,8 @@ def sanitize_raw_jsonl(
     if not jsonl_files:
         jsonl_files = sorted(raw_dir.glob("*.jsonl"))
 
+    log.info("PHI sanitizer: %d JSONL file(s) to process in %s", len(jsonl_files), raw_dir)
+
     for src in jsonl_files:
         input_hashes[src.name] = _sha256_file(src)
         rel = src.relative_to(raw_dir)
@@ -224,6 +227,13 @@ def sanitize_raw_jsonl(
     }
     audit_path = audit_dir / "phi_report.json"
     audit_path.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    log.success(
+        "PHI sanitizer complete: %d files, %d records, %d redactions",
+        files_processed,
+        records_processed,
+        total_redactions,
+    )
 
     return audit
 

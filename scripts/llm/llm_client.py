@@ -15,7 +15,6 @@ Design:
 
 from __future__ import annotations
 
-import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -23,7 +22,9 @@ from pathlib import Path
 import yaml
 from openai import OpenAI
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["get_llm_callable", "load_llm_config"]
 

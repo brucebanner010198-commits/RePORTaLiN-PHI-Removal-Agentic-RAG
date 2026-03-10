@@ -10,17 +10,17 @@ Phase 6.1 (main.instructions.md §6.1):
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw
+from scripts.utils import logging_system as log
 
 __all__ = ["EvidenceChunk", "EvidenceBlock", "retrieve_evidence"]
 
-logger = logging.getLogger(__name__)
+logger = log.get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------

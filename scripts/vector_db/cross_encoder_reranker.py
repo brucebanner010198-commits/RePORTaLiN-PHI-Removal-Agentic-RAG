@@ -49,7 +49,6 @@ See Also:
     - RePORTaLiN v2.0 Architecture Specification Section 3.2
 """
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,7 +60,9 @@ except ImportError:
     CROSSENCODER_AVAILABLE = False
     CrossEncoder = None
 
-logger = logging.getLogger(__name__)
+from scripts.utils import logging_system as log
+
+logger = log.get_logger(__name__)
 
 __all__ = ["CrossEncoderReranker", "RerankerConfig", "RerankResult"]
 

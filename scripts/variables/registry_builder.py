@@ -19,6 +19,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from scripts.utils import logging_system as log
+
 __all__ = ["build_variable_registry"]
 
 
@@ -182,6 +184,13 @@ def build_variable_registry(
     known = set(dict_vars.keys()) | dataset_cols
     pdf_mentions = _variables_from_pdfs(pdf_jsonl_dir, known)
 
+    log.debug(
+        "Registry sources: %d dict vars, %d dataset cols, %d PDF mentions",
+        len(dict_vars),
+        len(dataset_cols),
+        len(pdf_mentions),
+    )
+
     # Union of all variable names (PDF can only confirm known vars, never add new ones)
     all_names: set[str] = known
 
@@ -207,5 +216,7 @@ def build_variable_registry(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in registry) + "\n",
         encoding="utf-8",
     )
+
+    log.success("Variable registry built: %d variables → %s", len(registry), out_file)
 
     return registry

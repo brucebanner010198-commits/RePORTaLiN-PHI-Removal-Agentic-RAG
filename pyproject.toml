@@ -276,6 +276,7 @@ ignore = [
 "tests/*" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, blind except in fixtures
 # Intentional late imports after sys.path / version-guard blocks
 "scripts/utils/doc_maintenance_toolkit.py" = ["E402"]
+"scripts/security/nuclear_clean.py" = ["E402"]  # sys.path.insert required before logging_system import
 # Availability-check imports (imported to test presence, not used)
 "scripts/vector_db/adaptive_embeddings.py" = ["F401"]
 "scripts/agents/analyst_agent.py" = ["F401"]
