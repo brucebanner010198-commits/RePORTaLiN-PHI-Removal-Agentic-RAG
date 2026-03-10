@@ -17,10 +17,6 @@ Package Architecture:
     **Vector Storage**:
         - faiss_backend.py: FAISS-based vector storage and retrieval
 
-    **Ingestion Pipelines**:
-        - ingest_pdfs.py: PDF form ingestion to vector database
-        - ingest_records.py: JSONL patient record ingestion
-
 Lazy Loading Design:
     This package uses lazy imports via `__getattr__` to avoid loading heavy
     dependencies (sentence-transformers, faiss) until they are actually needed. This significantly improves import time and allows
@@ -56,7 +52,7 @@ Example:
     >>> from scripts.vector_db import EmbeddingModel, TextChunker
     >>>
     >>> # Create embedder (loads SentenceTransformers at this point)
-    >>> embedder = EmbeddingModel(model_name="all-MiniLM-L6-v2")  # doctest: +SKIP
+    >>> embedder = EmbeddingModel(model_name="BAAI/bge-m3")  # doctest: +SKIP
     >>>
     >>> # Chunk text
     >>> chunker = TextChunker(chunk_size=512, chunk_overlap=50)  # doctest: +SKIP
@@ -74,7 +70,6 @@ Notes:
 See Also:
     config.py: Vector database configuration (models, paths, collection names)
     scripts.vector_db.faiss_backend: Core FAISS vector storage
-    main.py: Uses --ingest-pdfs and --ingest-records flags
 """
 
 

@@ -102,7 +102,7 @@ Factory pattern with defaults:
 
 See Also:
     adaptive_embeddings.py: Fine-tuning embeddings for domain adaptation
-    vector_store.py: Vector database integration using these embeddings
+    faiss_backend.py: FAISS-based vector storage using these embeddings
     sentence-transformers docs: https://www.sbert.net/
 
 Note:

@@ -2,17 +2,38 @@
 Analyst Dashboard
 
 Data visualization and analysis interface.
+
+Security invariant:
+    The Data Explorer **only** reads from the *clean zone*
+    (``data/clean/jsonl/{study}/datasets/cleaned/``).  Raw / unsanitised data
+    is never surfaced through this page.  A path-traversal guard rejects any
+    resolved path that escapes the clean-zone root.
 """
 
-import sys
 from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
 
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+import config  # isort: skip
+
+
+# ---------------------------------------------------------------------------
+# Path-traversal guard
+# ---------------------------------------------------------------------------
+
+
+def _safe_resolve(candidate: Path, allowed_root: Path) -> Path:
+    """Resolve *candidate* and verify it lives under *allowed_root*.
+
+    Raises ``PermissionError`` if the resolved path escapes the sandbox.
+    """
+    resolved = candidate.resolve()
+    if not str(resolved).startswith(str(allowed_root.resolve())):
+        raise PermissionError(
+            f"Access denied: {resolved} is outside the clean zone ({allowed_root.resolve()})"
+        )
+    return resolved
 
 
 def render_analyst_dashboard():
@@ -43,76 +64,89 @@ def render_analyst_dashboard():
 
 
 def render_data_explorer():
-    """Render the data explorer tab."""
+    """Render the data explorer tab.
+
+    Security: Only reads **clean-zone** JSONL files that have already been
+    de-identified by the PHI pipeline.  Raw Excel/CSV source files are never
+    loaded here.
+    """
 
     st.subheader("Data Explorer")
 
     st.markdown("""
-    Explore your loaded datasets and data dictionary.
+    Explore your de-identified datasets from the **clean zone**.
+    Raw source files are not accessible through this interface.
     """)
 
-    # Data source selection
-    data_path = st.session_state.get("user_data_path")
+    # ── Resolve the clean-zone datasets directory ────────────────────────
+    clean_root = Path(config.CLEAN_JSONL_DIR)
+    datasets_dir = clean_root / config.STUDY_NAME / "datasets" / "cleaned"
 
-    if not data_path or not Path(data_path).exists():
-        st.info("📁 No data directory configured. Go to Setup Wizard to configure data sources.")
+    if not datasets_dir.exists():
+        st.info(
+            "📁 No clean-zone data found.  "
+            "Run the extraction & de-identification pipeline first, "
+            "or go to the Setup Wizard to configure data sources."
+        )
         return
 
-    data_dir = Path(data_path)
+    # ── Discover JSONL files (safe-resolved against clean root) ──────────
+    try:
+        jsonl_files = sorted(_safe_resolve(p, clean_root) for p in datasets_dir.glob("*.jsonl"))
+    except PermissionError as exc:
+        st.error(f"🔒 {exc}")
+        return
 
-    # Find data files
-    datasets_dir = data_dir / "Indo-VAP" / "datasets"
+    if not jsonl_files:
+        st.info("No de-identified JSONL datasets found in the clean zone.")
+        return
 
-    if datasets_dir.exists():
-        xlsx_files = sorted(datasets_dir.glob("*.xlsx"))
+    st.markdown("### Available Datasets (clean zone)")
 
-        if xlsx_files:
-            st.markdown("### Available Datasets")
+    # Dataset selection
+    selected_file = st.selectbox(
+        "Select Dataset",
+        options=jsonl_files,
+        format_func=lambda x: x.stem,
+    )
 
-            # Dataset selection
-            selected_file = st.selectbox(
-                "Select Dataset", options=xlsx_files, format_func=lambda x: x.stem
-            )
+    if selected_file:
+        try:
+            import pandas as pd
 
-            if selected_file:
-                try:
-                    import pandas as pd
+            # ── Load de-identified JSONL ─────────────────────────────
+            with st.spinner("Loading dataset…"):
+                df = pd.read_json(selected_file, lines=True)
 
-                    # Load dataset
-                    with st.spinner("Loading dataset..."):
-                        df = pd.read_excel(selected_file)
+            # Show info
+            col1, col2, col3 = st.columns(3)
+            col1.metric("Rows", len(df))
+            col2.metric("Columns", len(df.columns))
+            col3.metric("Size", f"{selected_file.stat().st_size / 1024:.1f} KB")
 
-                    # Show info
-                    col1, col2, col3 = st.columns(3)
-                    col1.metric("Rows", len(df))
-                    col2.metric("Columns", len(df.columns))
-                    col3.metric("Size", f"{selected_file.stat().st_size / 1024:.1f} KB")
+            # Data preview
+            st.markdown("### Data Preview")
+            st.dataframe(df.head(100), use_container_width=True)
 
-                    # Data preview
-                    st.markdown("### Data Preview")
-                    st.dataframe(df.head(100), use_container_width=True)
+            # Column info (analyst / admin only)
+            if st.session_state.user_role in ("analyst", "admin"):
+                with st.expander("📋 Column Information"):
+                    col_info = pd.DataFrame(
+                        {
+                            "Column": df.columns,
+                            "Type": df.dtypes.astype(str),
+                            "Non-Null": df.notna().sum(),
+                            "Unique": df.nunique(),
+                        }
+                    )
+                    st.dataframe(col_info, use_container_width=True)
+            else:
+                st.caption("🔒 Column details restricted for clinicians")
 
-                    # Column info
-                    if st.session_state.user_role == "data_scientist":
-                        with st.expander("📋 Column Information"):
-                            col_info = pd.DataFrame(
-                                {
-                                    "Column": df.columns,
-                                    "Type": df.dtypes.astype(str),
-                                    "Non-Null": df.notna().sum(),
-                                    "Unique": df.nunique(),
-                                }
-                            )
-                            st.dataframe(col_info, use_container_width=True)
-                    else:
-                        st.caption("🔒 Column details restricted for clinicians")
-
-                except Exception as e:
-                    st.error(f"Error loading dataset: {e}")
-        else:
-            st.info("No Excel datasets found in the data directory.")
-    else:
-        st.info("Dataset directory not found.")
+        except PermissionError as exc:
+            st.error(f"🔒 {exc}")
+        except Exception as e:
+            st.error(f"Error loading dataset: {e}")
 
 
 def render_visualizations():
@@ -311,8 +345,8 @@ def render_query_builder():
             demo_code = f"""# Generated query for: {query[:50]}...
 import pandas as pd
 
-# Load the dataset
-df = pd.read_excel("data/Indo-VAP/datasets/2A_Index_Baseline.xlsx")
+# Load de-identified dataset from clean zone
+df = pd.read_json("data/clean/jsonl/Indo-VAP/datasets/cleaned/2A_ICBaseline.jsonl", lines=True)
 
 # Filter based on your criteria
 # (This is a demo - actual implementation would parse your query)

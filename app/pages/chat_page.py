@@ -8,10 +8,22 @@ Phase 8.1 (main.instructions.md §8.1):
 
 from __future__ import annotations
 
+import base64
+
 import httpx
 import streamlit as st
 
 API_BASE = st.session_state.get("api_base_url", "http://localhost:8000")
+
+
+def _auth_headers() -> dict[str, str]:
+    """Build Bearer auth header from session credentials."""
+    username = st.session_state.get("username", "")
+    password = st.session_state.get("password", "")
+    if not username:
+        return {}
+    token = base64.b64encode(f"{username}:{password}".encode()).decode()
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _post_query(study_id: str, question: str) -> dict:
@@ -20,6 +32,7 @@ def _post_query(study_id: str, question: str) -> dict:
         r = httpx.post(
             f"{API_BASE}/query",
             json={"study_id": study_id, "question": question},
+            headers=_auth_headers(),
             timeout=120.0,
         )
         r.raise_for_status()

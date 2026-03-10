@@ -29,7 +29,7 @@ Configure the pipeline by editing `config.py` or using environment variables:
 .. code-block:: python
 
    from config import Config
-   
+
    # View current configuration
    config = Config()
    print(f"Input path: {config.INPUT_PATH}")
@@ -88,42 +88,38 @@ De-identification includes:
 Working with Vector Database
 -----------------------------
 
-Ingest PDF Documents
-~~~~~~~~~~~~~~~~~~~~
+Build FAISS Index
+~~~~~~~~~~~~~~~~~
 
-Add PDF documents to the vector database:
+Build a vector index from clean JSONL:
 
-.. code-block:: python
+.. code-block:: bash
 
-   from scripts.vector_db.ingest_pdfs import ingest_pdfs
-   
-   # Ingest PDFs from a directory
-   ingest_pdfs(
-       pdf_dir="data/Indo-VAP/annotated_pdfs",
-       collection_name="crf_documents"
-   )
+   # Build the full pipeline (extract → sanitize → index)
+   make pipeline STUDY=Indo-VAP
 
-Query the Vector Store
-~~~~~~~~~~~~~~~~~~~~~~
+   # Or build just the FAISS index
+   make build-index STUDY=Indo-VAP
 
-Search for relevant information:
+Query the Index
+~~~~~~~~~~~~~~~
+
+Search for relevant information via the API:
 
 .. code-block:: python
 
-   from scripts.vector_db.vector_store import VectorStore
-   
-   # Initialize vector store
-   store = VectorStore(collection_name="crf_documents")
-   
-   # Perform semantic search
-   results = store.query(
-       query_text="tuberculosis screening criteria",
-       n_results=5
+   from scripts.rag.evidence_retriever import retrieve_evidence
+
+   # Retrieve evidence for a question
+   evidence = retrieve_evidence(
+       query="tuberculosis screening criteria",
+       index_dir="data/index/Indo-VAP",
+       top_k=5,
    )
-   
-   for result in results:
-       print(f"Document: {result['metadata']['source']}")
-       print(f"Content: {result['text']}")
+
+   for block in evidence.chunks:
+       print(f"Source: {block.source}")
+       print(f"Content: {block.text}")
 
 Common Tasks
 ------------
@@ -157,16 +153,16 @@ Use the Makefile for common tasks:
 
    # Run all stages
    make all
-   
+
    # Run dictionary loading only
    make load-dict
-   
+
    # Run extraction only
    make extract
-   
+
    # Run de-identification only
    make deidentify
-   
+
    # Run tests
    make test
 

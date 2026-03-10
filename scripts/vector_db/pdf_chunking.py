@@ -178,8 +178,7 @@ Initialization parameters:
 
 See Also:
     jsonl_chunking_nl.TextChunker: Fixed-size chunking and token counting
-    ingest_pdfs.py: Batch PDF ingestion to vector database
-    vector_store.py: Vector database storage for chunks
+    faiss_backend.py: FAISS-based vector storage for chunks
 
 Note:
     At least one PDF library (pypdf or pdfplumber) must be installed. If neither

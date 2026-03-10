@@ -138,9 +138,6 @@ MODULE_CATEGORY_MAP = {
     "scripts.vector_db.jsonl_chunking_nl": "RAG/data_ingestion",
     "scripts.vector_db.embeddings": "RAG/data_ingestion",
     "scripts.vector_db.adaptive_embeddings": "RAG/data_ingestion",
-    "scripts.vector_db.ingest_pdfs": "RAG/data_ingestion",
-    "scripts.vector_db.ingest_records": "RAG/data_ingestion",
-    "scripts.vector_db.vector_store": "RAG/data_ingestion",
     # Main application
     "__main__": "main",
     "main": "main",

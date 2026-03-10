@@ -7,15 +7,9 @@ Usage:
     streamlit run app/main.py
 """
 
-import sys
 from pathlib import Path
 
 import streamlit as st
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
 
 # Page configuration - must be first Streamlit command
 st.set_page_config(
@@ -44,7 +38,7 @@ def init_session_state():
     defaults = {
         # Authentication
         "authenticated": False,
-        "user_role": None,  # "data_scientist" | "clinician"
+        "user_role": None,  # "admin" | "analyst" | "clinician"
         "username": None,
         # Configuration
         "setup_complete": False,

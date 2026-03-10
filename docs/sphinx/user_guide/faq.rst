@@ -213,37 +213,41 @@ What is the vector database used for?
 * Similarity-based retrieval
 * Context for LLM extraction
 
-How do I ingest documents?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+How do I build the FAISS index?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   # Full pipeline (extract → sanitize → chunk → index)
+   make pipeline STUDY=Indo-VAP
+
+   # Just the index
+   make build-index STUDY=Indo-VAP
+
+How do I query the index?
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: python
 
-   from scripts.vector_db.ingest_pdfs import ingest_pdfs
+   from scripts.rag.evidence_retriever import retrieve_evidence
 
-   ingest_pdfs(
-       pdf_dir="data/Indo-VAP/annotated_pdfs",
-       collection_name="crf_documents"
+   evidence = retrieve_evidence(
+       query="tuberculosis screening",
+       index_dir="data/index/Indo-VAP",
+       top_k=5,
    )
-
-How do I query the vector store?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: python
-
-   from scripts.vector_db.vector_store import VectorStore
-
-   store = VectorStore(collection_name="crf_documents")
-   results = store.query("tuberculosis screening", n_results=5)
 
 Can I use custom embeddings?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes! Configure the embedding model in `config.py`:
+The FAISS pipeline uses ``BAAI/bge-m3`` (1024-dim) by default.
+Configure the embedding model in ``config/config.yaml``:
 
-.. code-block:: python
+.. code-block:: yaml
 
-   EMBEDDING_MODEL = "all-MiniLM-L6-v2"  # Default
-   # Or use: "all-mpnet-base-v2", "paraphrase-multilingual-mpnet-base-v2", etc.
+   faiss:
+     embedding_model: "BAAI/bge-m3"
+     embedding_dim: 1024
 
 Troubleshooting
 ---------------

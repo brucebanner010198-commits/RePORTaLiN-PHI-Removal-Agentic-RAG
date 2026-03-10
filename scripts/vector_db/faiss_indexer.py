@@ -1,7 +1,7 @@
 """Build a file-based FAISS index from CLEAN JSONL chunks.
 
 Phase 5 (Indexing pipeline, §5.2):
-  * Embed chunks via sentence-transformers (default: all-MiniLM-L6-v2).
+  * Embed chunks via sentence-transformers (default: BAAI/bge-m3, 1024-dim).
   * Write FAISS IndexFlatIP to ``data/index/{study}/clean.faiss``.
   * Write sidecar metadata (chunk_id → provenance) to ``clean_meta.json``.
   * Hard-fail if any input path touches data/raw/ or data/keyvault/.
@@ -49,7 +49,7 @@ def build_faiss_index(
     chunks: Sequence[Chunk],
     index_dir: str | Path,
     *,
-    model_name: str = "all-MiniLM-L6-v2",
+    model_name: str = "BAAI/bge-m3",
     batch_size: int = 64,
     normalize: bool = True,
     index_filename: str = "clean.faiss",

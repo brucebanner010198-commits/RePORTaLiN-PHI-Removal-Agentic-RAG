@@ -15,7 +15,7 @@ app:
 # ============================================================
 llm:
   # Default provider (can be overridden by environment variable LLM_PROVIDER)
-  provider: openai  # openai | anthropic | google | ollama | llamacpp | vllm | custom
+  provider: anthropic  # openai | anthropic | google | ollama | llamacpp | vllm | custom
 
   # LlamaCpp settings (for local GGUF models)
   llamacpp:
@@ -43,7 +43,7 @@ llm:
 
   # Anthropic settings (requires ANTHROPIC_API_KEY environment variable)
   anthropic:
-    model: claude-3-5-sonnet-20241022
+    model: claude-sonnet-4-6
     max_tokens: 4096
     temperature: 0.7
 
@@ -74,8 +74,8 @@ llm:
 # ============================================================
 embeddings:
   provider: sentence-transformers
-  model: all-MiniLM-L6-v2
-  dimension: 384
+  model: BAAI/bge-m3
+  dimension: 1024
   batch_size: 32
   normalize: true
 

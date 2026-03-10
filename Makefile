@@ -63,7 +63,7 @@ STREAMLIT_PORT ?= 8501
 # PHONY TARGETS DECLARATION
 # =============================================================================
 
-.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain sanitize build-registry build-index extract-pdfs extract-pdfs-force ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose ingest-records-cleaned ingest-records-cleaned-verbose ingest-records-original ingest-records-original-verbose ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke gc gc-sessions gc-indexes gc-clean gc-logs verify-local
+.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain sanitize build-registry build-index extract-pdfs extract-pdfs-force build-schemas pipeline clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke gc gc-sessions gc-indexes gc-clean gc-logs verify-local local serve serve-prod
 
 # =============================================================================
 # DEFAULT GOAL
@@ -82,6 +82,7 @@ help:
 	@echo ""
 	@echo "$(CYAN)🚀 Quick Start (ONE-TIME SETUP):$(NC)"
 	@echo "  make quickstart               - Sync dependencies + launch app (RECOMMENDED)"
+	@echo "  make local                    - 🚀 Launch FastAPI + Streamlit together"
 	@echo "  make app                      - Run Streamlit web application"
 	@echo "  make app-headless             - Run app in headless mode (no browser)"
 	@echo ""
@@ -112,18 +113,18 @@ help:
 	@echo "  make sanitize                 - Run offline PHI sanitization (raw → clean)"
 	@echo "  make build-registry           - Build variable registry from clean JSONL"
 	@echo "  make build-index              - Build FAISS index from clean JSONL"
-	@echo "  make serve                    - Start FastAPI server (http://localhost:8000)"
-	@echo "  make serve-prod               - Start FastAPI server (production, 4 workers)"
 	@echo ""
 	@echo "$(ORANGE)Data Extraction:$(NC)"
 	@echo "  make extract-pdfs             - Extract annotated PDFs to JSONL"
 	@echo "  make extract-pdfs-force       - Extract PDFs (force reprocess all)"
 	@echo ""
-	@echo "$(ORANGE)Data Ingestion-RAG:$(NC)"
-	@echo "  make ingest-pdfs              - Ingest PDF forms into vector database"
-	@echo "  make ingest-records           - Ingest JSONL records (cleaned dataset)"
-	@echo "  make ingest-all               - Ingest PDFs + cleaned JSONL records"
-	@echo "  make ingest-all-datasets      - Ingest PDFs + both cleaned & original"
+	@echo "$(ORANGE)Local Run (FastAPI + Streamlit):$(NC)"
+	@echo "  make local                    - 🚀 Launch FastAPI + Streamlit together"
+	@echo "  make serve                    - Start FastAPI API server only"
+	@echo "  make serve-prod               - Start FastAPI server (production, 4 workers)"
+	@echo ""
+	@echo "$(ORANGE)FAISS Indexing:$(NC)"
+	@echo "  make build-index              - Build FAISS index from clean JSONL"
 	@echo "  make clean-vector-db          - Remove vector database storage"
 	@echo ""
 	@echo "$(GREEN)Development:$(NC)"
@@ -369,6 +370,29 @@ serve-prod:
 	@echo "$(BLUE)Starting RePORTaLiN API server (production)...$(NC)"
 	@$(RUN_PREFIX) uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --workers 4
 
+# ---------------------------------------------------------------------------
+# ONE-COMMAND LOCAL RUN  (FastAPI + Streamlit in parallel)
+# ---------------------------------------------------------------------------
+# Launches both services; Ctrl-C kills the whole process group.
+# Requires: FAISS index already built (`make pipeline` or `make build-index`).
+
+local:
+	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
+	@echo "$(CYAN)  🚀  RePORTaLiN Local Mode                    $(NC)"
+	@echo "$(CYAN)      FastAPI  → http://localhost:$(FASTAPI_PORT)          $(NC)"
+	@echo "$(CYAN)      Streamlit → http://localhost:$(STREAMLIT_PORT)          $(NC)"
+	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
+	@echo ""
+	@echo "$(YELLOW)Press Ctrl+C to stop both services$(NC)"
+	@echo ""
+	@trap 'kill 0' INT TERM; \
+	$(RUN_PREFIX) uvicorn scripts.api.app:app \
+		--host 0.0.0.0 --port $(FASTAPI_PORT) --reload & \
+	sleep 1 && \
+	$(RUN_PREFIX) streamlit run app/main.py \
+		--server.port $(STREAMLIT_PORT) --server.headless true & \
+	wait
+
 # =============================================================================
 # PDF DATA EXTRACTION (PDF → JSONL)
 # =============================================================================
@@ -385,150 +409,28 @@ extract-pdfs-force:
 	@echo "$(GREEN)✓ PDF extraction completed$(NC)"
 
 # =============================================================================
-# VECTOR DATABASE INGESTION
+# VECTOR DATABASE INGESTION (DEPRECATED — use build-index instead)
 # =============================================================================
+# The legacy Qdrant/Chroma ingest_pdfs and ingest_records scripts are
+# deprecated.  Use `make build-index` (FAISS-based) for all indexing.
 
-ingest-pdfs:
-	@echo "$(BLUE)Ingesting PDF forms into vector database...$(NC)"
-	@echo "$(YELLOW)Collection: clinical_forms_pdf$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_pdfs
-	@echo "$(GREEN)✓ PDF ingestion completed$(NC)"
-
-ingest-pdfs-verbose:
-	@echo "$(BLUE)Ingesting PDF forms with VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Collection: clinical_forms_pdf$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_pdfs --verbose
-	@echo "$(GREEN)✓ PDF ingestion completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-ingest-records:
-	@echo "$(BLUE)Ingesting JSONL patient records (cleaned dataset)...$(NC)"
-	@echo "$(YELLOW)Dataset Type: cleaned$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_cleaned$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type cleaned
-	@echo "$(GREEN)✓ JSONL (cleaned) ingestion completed$(NC)"
-
-ingest-records-verbose:
-	@echo "$(BLUE)Ingesting JSONL patient records (cleaned) with VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Dataset Type: cleaned$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_cleaned$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type cleaned --verbose
-	@echo "$(GREEN)✓ JSONL (cleaned) ingestion completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-ingest-records-cleaned:
-	@echo "$(BLUE)Ingesting JSONL patient records (cleaned dataset)...$(NC)"
-	@echo "$(YELLOW)Dataset Type: cleaned$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_cleaned$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type cleaned
-	@echo "$(GREEN)✓ JSONL (cleaned) ingestion completed$(NC)"
-
-ingest-records-cleaned-verbose:
-	@echo "$(BLUE)Ingesting JSONL patient records (cleaned) with VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Dataset Type: cleaned$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_cleaned$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type cleaned --verbose
-	@echo "$(GREEN)✓ JSONL (cleaned) ingestion completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-ingest-records-original:
-	@echo "$(BLUE)Ingesting JSONL patient records (original dataset)...$(NC)"
-	@echo "$(YELLOW)Dataset Type: original$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_original$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type original
-	@echo "$(GREEN)✓ JSONL (original) ingestion completed$(NC)"
-
-ingest-records-original-verbose:
-	@echo "$(BLUE)Ingesting JSONL patient records (original) with VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Dataset Type: original$(NC)"
-	@echo "$(YELLOW)Collection: Indo-VAP_jsonl_records_original$(NC)"
-	@echo "$(YELLOW)Output: output/vector_db/$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(PYTHON_CMD) -m scripts.vector_db.ingest_records --dataset-type original --verbose
-	@echo "$(GREEN)✓ JSONL (original) ingestion completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-ingest-all:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   Ingesting PDFs + Cleaned JSONL Records     $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@$(MAKE) ingest-pdfs
-	@echo ""
-	@$(MAKE) ingest-records-cleaned
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ All document ingestion completed!$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-
-ingest-all-verbose:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   Ingesting PDFs + Cleaned JSONL with VERBOSE$(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(MAKE) ingest-pdfs-verbose
-	@echo ""
-	@$(MAKE) ingest-records-cleaned-verbose
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ All document ingestion completed!$(NC)"
-	@echo "$(GREEN)Check log file in .logs/ for detailed output$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-
-ingest-all-datasets:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   Ingesting All Datasets (PDFs + Both JSONL) $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@$(MAKE) ingest-pdfs
-	@echo ""
-	@$(MAKE) ingest-records-cleaned
-	@echo ""
-	@$(MAKE) ingest-records-original
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ All datasets ingestion completed!$(NC)"
-	@echo "$(GREEN)  - PDFs ingested$(NC)"
-	@echo "$(GREEN)  - Cleaned JSONL records ingested$(NC)"
-	@echo "$(GREEN)  - Original JSONL records ingested$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-
-ingest-all-datasets-verbose:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   Ingesting All Datasets with VERBOSE Logging$(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(MAKE) ingest-pdfs-verbose
-	@echo ""
-	@$(MAKE) ingest-records-cleaned-verbose
-	@echo ""
-	@$(MAKE) ingest-records-original-verbose
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ All datasets ingestion completed!$(NC)"
-	@echo "$(GREEN)  - PDFs ingested$(NC)"
-	@echo "$(GREEN)  - Cleaned JSONL records ingested$(NC)"
-	@echo "$(GREEN)  - Original JSONL records ingested$(NC)"
-	@echo "$(GREEN)Check log file in .logs/ for detailed output$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
+ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose \
+ingest-records-cleaned ingest-records-cleaned-verbose \
+ingest-records-original ingest-records-original-verbose \
+ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose:
+	@echo "$(RED)ERROR: Legacy ingest targets are deprecated.$(NC)"
+	@echo "$(YELLOW)Use 'make build-index' for FAISS-based indexing instead.$(NC)"
+	@exit 1
 
 clean-vector-db:
-	@echo "$(RED)WARNING: This will delete the entire vector database!$(NC)"
+	@echo "$(RED)WARNING: This will delete the FAISS index!$(NC)"
 	@printf "Continue? [y/N]: "; \
 	read -r response; \
 	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
 	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		echo "$(BLUE)Removing vector database storage...$(NC)"; \
-		rm -rf output/vector_db/; \
-		echo "$(GREEN)✓ Vector database cleaned$(NC)"; \
+		echo "$(BLUE)Removing FAISS index files...$(NC)"; \
+		rm -rf data/index/; \
+		echo "$(GREEN)✓ FAISS index cleaned$(NC)"; \
 	else \
 		echo "$(YELLOW)Clean cancelled.$(NC)"; \
 	fi
@@ -714,7 +616,7 @@ verify-local:
 	@uv run mypy scripts/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
 	@echo "$(GREEN)✓ Type check passed$(NC)"
 	@echo ""
-	@echo "$(BLUE)Step 3/4: Full test suite (590 expected)...$(NC)"
+	@echo "$(BLUE)Step 3/4: Full test suite (605 expected)...$(NC)"
 	@$(PYTHON_CMD) -m pytest tests/ -q --tb=line 2>&1 | tail -3
 	@echo ""
 	@echo "$(BLUE)Step 4/4: Verifying key artifacts...$(NC)"
@@ -833,7 +735,7 @@ docs-help:
 # COMPREHENSIVE SETUP TARGETS
 # =============================================================================
 
-# Setup everything from scratch (sync + ingest)
+# Setup everything from scratch (sync + build-index)
 setup-all: sync
 	@echo ""
 	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
@@ -846,9 +748,8 @@ setup-all: sync
 	@$(PYTHON_CMD) --version
 	@echo "$(GREEN)✓ Python environment ready$(NC)"
 	@echo ""
-	@echo "$(CYAN)Step 3/3: Ingesting data into vector database...$(NC)"
-	@uv run python -m scripts.vector_db.ingest_pdfs || echo "$(YELLOW)⚠ PDF ingestion skipped (may need data files)$(NC)"
-	@uv run python -m scripts.vector_db.ingest_records --dataset-type cleaned || echo "$(YELLOW)⚠ Records ingestion skipped (may need data files)$(NC)"
+	@echo "$(CYAN)Step 3/3: Building FAISS index...$(NC)"
+	@uv run python main.py --build-index || echo "$(YELLOW)⚠ Index build skipped (may need data files)$(NC)"
 	@echo ""
 	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
 	@echo "$(GREEN)✓ Setup complete!$(NC)"

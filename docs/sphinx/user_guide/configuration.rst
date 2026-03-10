@@ -14,7 +14,7 @@ The main configuration file contains all pipeline settings:
 .. code-block:: python
 
    from config import Config
-   
+
    config = Config()
 
 Environment Variables
@@ -70,14 +70,13 @@ Example:
    LLM_TEMPERATURE = 0.0
    LLM_MAX_TOKENS = 4096
 
-Vector Database Configuration
+Vector Search Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Configure ChromaDB vector store settings:
+Configure FAISS vector search index settings:
 
-* ``CHROMA_PERSIST_DIR``: Directory to persist vector database
-* ``CHROMA_COLLECTION_NAME``: Name of the collection
-* ``EMBEDDING_MODEL``: Sentence transformer model for embeddings
+* ``STUDY_INDEX_DIR``: Directory for the FAISS index
+* ``FAISS_EMBEDDING_MODEL``: Embedding model for dense retrieval (default: BAAI/bge-m3)
 * ``CHUNK_SIZE``: Size of text chunks for embedding
 * ``CHUNK_OVERLAP``: Overlap between chunks
 
@@ -85,11 +84,11 @@ Example:
 
 .. code-block:: python
 
-   CHROMA_PERSIST_DIR = "chroma_db"
-   CHROMA_COLLECTION_NAME = "reportalin_docs"
-   EMBEDDING_MODEL = "all-MiniLM-L6-v2"
-   CHUNK_SIZE = 1000
-   CHUNK_OVERLAP = 200
+   STUDY_INDEX_DIR = "data/index/Indo-VAP"
+   FAISS_EMBEDDING_MODEL = "BAAI/bge-m3"
+   FAISS_EMBEDDING_DIM = 1024
+   CHUNK_SIZE = 512
+   CHUNK_OVERLAP = 64
 
 De-identification Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -139,11 +138,11 @@ Add custom validation rules for specific fields:
 .. code-block:: python
 
    from scripts.load_dictionary import add_custom_validator
-   
+
    def validate_tb_status(value):
        valid_statuses = ["active", "latent", "treated", "negative"]
        return value.lower() in valid_statuses
-   
+
    add_custom_validator("tb_status", validate_tb_status)
 
 Custom De-identification Rules
@@ -154,7 +153,7 @@ Add custom PII detection patterns:
 .. code-block:: python
 
    from scripts.deidentify import add_custom_pattern
-   
+
    # Add pattern for hospital ID format
    add_custom_pattern(
        name="hospital_id",
@@ -224,8 +223,8 @@ Error: "Input directory not found"
 
 Solution: Ensure all paths in `config.py` exist and are accessible
 
-**Database Connection Errors**
+**Index Build Errors**
 
-Error: "Cannot connect to ChromaDB"
+Error: "FAISS index directory not found"
 
-Solution: Check `CHROMA_PERSIST_DIR` permissions and available disk space
+Solution: Run ``make build-index`` and check ``STUDY_INDEX_DIR`` path and permissions

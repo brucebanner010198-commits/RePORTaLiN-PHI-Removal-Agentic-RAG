@@ -6,15 +6,12 @@ Tests for role-based access control and variable protection.
 
 import importlib.util
 import json
-import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 
-# Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 
 class TestRBAC:

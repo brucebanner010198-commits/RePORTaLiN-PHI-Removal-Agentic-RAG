@@ -160,8 +160,7 @@ NL conversion options (json_to_natural_language):
 - entity_id_fields: Custom ID field priority list (default: auto-detect)
 
 See Also:
-    ingest_records.py: Batch JSONL ingestion to vector database
-    vector_store.py: Vector database storage for chunks
+    faiss_backend.py: FAISS-based vector storage for chunks
     embeddings.py: Embedding generation for chunks
 
 Note:

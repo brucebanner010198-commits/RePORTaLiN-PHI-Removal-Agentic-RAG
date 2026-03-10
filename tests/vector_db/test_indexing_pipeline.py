@@ -17,15 +17,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-
-# Ensure project root on sys.path
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_PROJECT_ROOT))
 
 from scripts.security.zone_guard import ZoneViolationError
 from scripts.vector_db.clean_chunker import (

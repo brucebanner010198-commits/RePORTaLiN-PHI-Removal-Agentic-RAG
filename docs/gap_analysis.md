@@ -84,11 +84,11 @@
 
 **Fix:** Added `tests/variables/test_form_schema_builder.py` (8 tests, all passing).
 
-### 3C. Legacy ingestion paths deprecated but not removed
+### ~~3C. Legacy ingestion paths deprecated but not removed~~ → CLOSED
 
-**Files:** `scripts/vector_db/ingest_pdfs.py`, `scripts/vector_db/ingest_records.py`
-**Status:** `main.py` errors on `--ingest-pdfs`/`--ingest-records` with deprecation message.
-**Action needed:** Keep for now; remove after next release.
+**Files:** `scripts/vector_db/ingest_pdfs.py`, `scripts/vector_db/ingest_records.py` — **Deleted.**
+**Status:** Scripts removed. CLI flags `--ingest-pdfs`/`--ingest-records` removed from `main.py`.
+All indexing now uses `--build-index` (FAISS).
 
 ### ~~3D. No `make verify-local` target~~ → CLOSED
 

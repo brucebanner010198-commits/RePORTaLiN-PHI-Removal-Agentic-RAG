@@ -7,14 +7,9 @@ Routes requests to appropriate tools (code interpreter, visualization, export).
 
 import json
 import operator
-import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 # LangGraph imports
 try:

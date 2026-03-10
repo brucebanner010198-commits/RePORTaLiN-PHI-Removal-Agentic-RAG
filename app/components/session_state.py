@@ -7,7 +7,6 @@ Handles session initialization, artifact tracking, and cleanup.
 
 import contextlib
 import shutil
-import sys
 import tempfile
 import uuid
 from datetime import datetime
@@ -15,10 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import streamlit as st
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 
 class SessionManager:

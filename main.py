@@ -13,8 +13,12 @@ The pipeline consists of the following stages:
        applying validation rules and creating both original and cleaned outputs.
     3. **De-identification (Step 2):** Optional PHI/PII removal using country-
        specific regex patterns, encryption, and date-shifting techniques.
-    4. **Vector DB Ingestion (Optional):** Embed PDF forms and JSONL records
-       into a vector database for semantic search capabilities.
+    4. **PHI Sanitization (Step 3):** Offline sanitization of raw JSONL to
+       produce clean-zone JSONL (no PHI).
+    5. **Variable Registry & Schemas (Step 4):** Build variable registry and
+       per-form schemas from clean Trio sources.
+    6. **FAISS Indexing (Step 5):** Chunk clean JSONL and build FAISS vector
+       index for semantic search.
 
 Architecture:
     The pipeline follows a fail-fast philosophy. Each step is wrapped in error
@@ -37,9 +41,6 @@ Usage:
 
     Process multiple countries with verbose logging:
         $ python main.py -c IN US BR --verbose
-
-    Ingest PDFs to vector database (dry run):
-        $ python main.py --ingest-pdfs --dry-run
 
 Example:
     >>> # Basic pipeline execution (requires data setup)
@@ -83,11 +84,6 @@ from scripts.variables.registry_builder import build_variable_registry
 # Phase 5: FAISS indexing modules
 from scripts.vector_db.clean_chunker import chunk_clean_jsonl
 from scripts.vector_db.faiss_indexer import build_faiss_index
-
-# Legacy vector DB ingestion (Qdrant/Chroma) — removed.
-# These depend on deleted vector_store.py. Use --pipeline (FAISS) instead.
-# Kept as lazy-import inside --ingest-pdfs/--ingest-records blocks for
-# backward-compatible error messaging only.
 
 try:
     import argcomplete
@@ -211,10 +207,6 @@ def main() -> None:
         shifting, and encrypts mapping files. Enabled with
         `--enable-deidentification` flag. (Skip with `--skip-deidentification`)
 
-    **Vector DB Ingestion (Optional):**
-        Embeds PDF forms and/or JSONL records into a vector database for
-        semantic search. Enabled with `--ingest-pdfs` or `--ingest-records`.
-
     Configuration and Validation:
         - All paths, study names, and settings are loaded from `config.py`
         - Configuration validation runs before any processing starts
@@ -234,11 +226,6 @@ def main() -> None:
             -c, --countries CODE [CODE ...]  Process specific countries (IN US BR)
                                              or ALL for all patterns
             --no-encryption             Disable mapping encryption (testing only)
-
-        **Vector Database:**
-            --ingest-pdfs               Embed PDF forms to vector DB
-            --ingest-records            Embed JSONL records to vector DB
-            --dry-run                   Test ingestion without writing
 
         **Logging:**
             -v, --verbose               Enable DEBUG logging with full output
@@ -368,18 +355,6 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--extract-pdfs", action="store_true", help="Extract annotated PDFs to JSONL format"
     )
-    parser.add_argument(
-        "--ingest-pdfs", action="store_true", help="Ingest all PDF forms to vector database"
-    )
-    parser.add_argument(
-        "--ingest-records", action="store_true", help="Ingest all JSONL records to vector database"
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Test ingestion without writing to database (use with --ingest-pdfs)",
-    )
-
     # Enable shell completion if available
     if ARGCOMPLETE_AVAILABLE:
         argcomplete.autocomplete(parser)
@@ -577,15 +552,6 @@ For detailed documentation, see the Sphinx docs or README.md
             return result
 
         run_step("Step 5: Building FAISS Index", run_indexing)
-
-    # Legacy vector DB ingestion (Qdrant/Chroma) — DEPRECATED
-    # These depend on deleted vector_store.py. Use --pipeline (FAISS) instead.
-    if args.ingest_pdfs or args.ingest_records:
-        log.error(
-            "--ingest-pdfs / --ingest-records are deprecated (legacy Qdrant/Chroma path). "
-            "Use --pipeline or --build-index for FAISS-based indexing."
-        )
-        sys.exit(1)
 
     log.info("RePORTaLiN pipeline finished.")
 

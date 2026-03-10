@@ -9,15 +9,32 @@ Phase 8.1 (main.instructions.md §8.1):
 
 from __future__ import annotations
 
+import base64
+
 import httpx
 import streamlit as st
 
 API_BASE = st.session_state.get("api_base_url", "http://localhost:8000")
 
 
+def _auth_headers() -> dict[str, str]:
+    """Build Bearer auth header from session credentials."""
+    username = st.session_state.get("username", "")
+    password = st.session_state.get("password", "")
+    if not username:
+        return {}
+    token = base64.b64encode(f"{username}:{password}".encode()).decode()
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _search_variables(query: str) -> list[dict]:
     try:
-        r = httpx.get(f"{API_BASE}/variables/search", params={"q": query}, timeout=30.0)
+        r = httpx.get(
+            f"{API_BASE}/variables/search",
+            params={"q": query},
+            headers=_auth_headers(),
+            timeout=30.0,
+        )
         r.raise_for_status()
         return r.json().get("results", [])
     except (httpx.HTTPStatusError, httpx.ConnectError):
@@ -27,7 +44,11 @@ def _search_variables(query: str) -> list[dict]:
 
 def _get_variable(name: str) -> dict | None:
     try:
-        r = httpx.get(f"{API_BASE}/variables/{name}", timeout=30.0)
+        r = httpx.get(
+            f"{API_BASE}/variables/{name}",
+            headers=_auth_headers(),
+            timeout=30.0,
+        )
         if r.status_code == 404:
             return None
         r.raise_for_status()

@@ -8,7 +8,7 @@ with automatic dimension standardization for vector database compatibility.
 **Key Features:**
 - **Automatic Model Selection**: Routes text to medical or general model based on content
 - **Keyword Detection**: Analyzes medical terminology density (configurable threshold)
-- **Dimension Standardization**: Normalizes all embeddings to 768 dims (Qdrant compatible)
+- **Dimension Standardization**: Normalizes all embeddings to 768 dims for uniform storage
 - **Dual-Model Architecture**: BioLORD (768d medical) + MiniLM (384d → 768d padded)
 - **Batch Processing**: Efficient encoding with automatic grouping by detected type
 - **Metadata Tracking**: Records model used, query type, tokens, timing per text
@@ -54,7 +54,7 @@ All embeddings padded/truncated to TARGET_DIM (768):
 - **General model (MiniLM)**: 384 dims → zero-padded to 768 dims
 
 This ensures:
-- Uniform vector database schema (Qdrant/ChromaDB compatibility)
+- Uniform vector database schema
 - Consistent similarity computation across model types
 - Simplified storage and retrieval logic
 
@@ -133,14 +133,12 @@ Factory pattern:
 **Integration with Vector Stores:**
 
 The 768-dim standardized output is designed for direct use with:
-- Qdrant: Native 768-dim vector support
-- ChromaDB: Accepts any consistent dimension
+- FAISS: High-performance similarity search
 - Vector search: Cosine/euclidean distance metrics work uniformly
 
 See Also:
     embeddings.py: Base EmbeddingModel wrapper used internally
-    vector_store.py: Vector database integration consuming these embeddings
-    ingest_records.py: Pipeline using adaptive embeddings for data ingestion
+    faiss_backend.py: FAISS-based vector storage consuming these embeddings
 
 Note:
     First initialization downloads both models (~3.5GB total). Subsequent
@@ -187,7 +185,7 @@ GENERAL_MODEL_ID = EmbeddingModel.DEFAULT_MODEL
 # Embedding dimensions (reference from embeddings.MODEL_DIMENSIONS)
 MEDICAL_MODEL_DIM = EmbeddingModel.MODEL_DIMENSIONS[MEDICAL_MODEL_ID]  # 768
 GENERAL_MODEL_DIM = EmbeddingModel.MODEL_DIMENSIONS[GENERAL_MODEL_ID]  # 384
-TARGET_DIM = 768  # Standardized dimension for Qdrant (matches BioLORD)
+TARGET_DIM = 768  # Standardized dimension (matches BioLORD)
 
 # Batch processing defaults
 DEFAULT_BATCH_SIZE = 32
@@ -1021,12 +1019,6 @@ class AdaptiveEmbedder:
             >>> dim = embedder.get_embedding_dimension()  # doctest: +SKIP
             >>> dim  # doctest: +SKIP
             768
-            >>> # Use for vector store initialization
-            >>> from scripts.vector_db.vector_store import VectorStore
-            >>> store = VectorStore(
-            ...     collection_name='data',
-            ...     dimension=embedder.get_embedding_dimension()
-            ... )  # doctest: +SKIP
 
         Note:
             Dimension standardization ensures:

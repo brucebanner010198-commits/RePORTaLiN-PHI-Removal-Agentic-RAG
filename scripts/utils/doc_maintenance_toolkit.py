@@ -158,11 +158,6 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-# Add repo root to path for version import
-_repo_root = Path(__file__).parent.parent.parent
-if str(_repo_root) not in sys.path:
-    sys.path.insert(0, str(_repo_root))
-
 # Import version
 try:
     from __version__ import __version__

@@ -54,12 +54,12 @@ RePORTaLiN is a comprehensive data processing system designed for handling sensi
 - **Type conversion** with validation and error handling
 
 ### 🔍 Vector Database & Semantic Search
-- **PDF ingestion**: Index annotated clinical forms with automatic structure detection
-- **JSONL ingestion**: Convert clinical records to natural language for semantic search
-- **Two-collection architecture**: Separate collections for forms (`clinical_forms`) and records (`clinical_records`)
+- **FAISS indexing**: Build local vector index from clean-zone JSONL
+- **PDF chunking**: Structure-aware chunking for annotated clinical forms
+- **JSONL chunking**: Convert clinical records to natural language for semantic search
 - **Dynamic chunking**: Context-aware chunking with automatic document structure detection
-- **Qdrant storage**: Local vector database with sentence-transformer embeddings (all-MiniLM-L6-v2)
-- **Batch processing**: Efficient ingestion with progress tracking and error recovery
+- **BAAI/bge-m3 embeddings**: 1024-dim multilingual embeddings for clinical text
+- **Batch processing**: Efficient indexing with progress tracking and error recovery
 
 ### 🔧 Robust Configuration
 - **Enhanced error handling** - Gracefully handles missing directories and files
@@ -94,6 +94,37 @@ make quickstart
 uv sync                    # Install dependencies (creates .venv automatically)
 make app                   # Launch the web application
 ```
+
+### Local Mode (Full Pipeline + Query)
+
+Run the entire pipeline end-to-end and then launch the full local stack
+(FastAPI + Streamlit + LLM) with a single command:
+
+```bash
+# 0. Set your LLM API key (Anthropic is the default provider)
+export ANTHROPIC_API_KEY="sk-ant-..."
+
+# 1. Build data artefacts (extract → sanitize → registry → FAISS index)
+make pipeline
+
+# 2. Launch both FastAPI API and Streamlit UI together
+make local
+#    FastAPI  → http://localhost:8000  (API + /docs)
+#    Streamlit → http://localhost:8501  (Web UI)
+#    Press Ctrl+C to stop both services.
+
+# Or run the services individually:
+make serve                 # FastAPI only  (http://localhost:8000)
+make app                   # Streamlit only (http://localhost:8501)
+```
+
+> **LLM provider** is configured via `config/config.yaml` (`llm.provider`) and
+> the corresponding `*_API_KEY` environment variable. See the config file for
+> supported providers (OpenAI, Anthropic, Google, Ollama, llama.cpp).
+>
+> **Embedding model**: For best retrieval quality, rebuild the FAISS index with
+> `BAAI/bge-m3` if it was previously built with a different model:
+> `make gc-indexes && make build-index`
 
 ### Basic Usage
 
@@ -136,159 +167,73 @@ The vector database enables semantic search over clinical forms and patient reco
 #### Quick Start
 
 ```bash
-# Ingest PDF forms (creates clinical_forms collection)
-python3 main.py --ingest-pdfs
+# Run the full pipeline: extract → sanitize → registry → index
+make pipeline
 
-# Ingest JSONL records (creates clinical_records collection)
-python3 main.py --ingest-records
-
-# Ingest both collections
-python3 main.py --ingest-pdfs --ingest-records
+# Or step by step:
+make run                  # Extract Excel + PDF data
+make sanitize             # De-identify dataset JSONL
+make build-registry       # Build variable registry
+make build-index          # Build FAISS index from clean JSONL
 ```
 
 #### Configuration
 
-Vector database settings in `config.py`:
+FAISS indexing settings in `config/config.yaml`:
 
-```python
-# Qdrant server
-QDRANT_HOST = "localhost"
-QDRANT_PORT = 6333
-
-# Collections
-COLLECTION_FORMS = "clinical_forms"      # PDF forms
-COLLECTION_RECORDS = "clinical_records"  # JSONL records
-
-# Embedding model
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"     # 384 dimensions
-
-# Chunking parameters
-CHUNK_SIZE = 1024          # Target tokens per chunk
-CHUNK_OVERLAP = 150        # Overlap between chunks
+```yaml
+faiss:
+  embedding_model: "BAAI/bge-m3"
+  embedding_dim: 1024
+  chunk_size: 512
+  chunk_overlap: 64
 ```
 
-#### PDF Ingestion (Clinical Forms)
+> ⚠️ **Embedding Model Note**: The pre-built index shipped with the repo was
+> created with `all-MiniLM-L6-v2` (384-dim, 256-token limit). The system
+> auto-detects this at query time so searches still work, but retrieval quality
+> is **significantly better** with `BAAI/bge-m3` (1024-dim, 8192-token context,
+> multilingual). Rebuild the index for production use:
+>
+> ```bash
+> make gc-indexes && make build-index
+> ```
 
-Ingest annotated PDF forms with automatic structure detection:
+#### FAISS Indexing
+
+Build a FAISS index from clean-zone JSONL (the only supported indexing path):
 
 ```bash
-# Ingest all PDFs from configured directory
-python3 main.py --ingest-pdfs
+# Full pipeline: extract → sanitize → registry → index
+make pipeline
 
-# Direct module usage
-python3 -m scripts.vector_db.ingest_pdfs
+# Index-only step (if clean JSONL already exists)
+make build-index
+
+# Rebuild index with recommended bge-m3 model (clears old index first)
+make gc-indexes && make build-index
 ```
 
-**Features:**
-- **Dynamic structure detection**: Automatically identifies headers, sections, and form fields
-- **Metadata extraction**: Captures form metadata (title, page, section, form type)
-- **Context-aware chunking**: Preserves document structure and relationships
-- **Batch processing**: Efficient parallel processing with progress tracking
-
-**Input:** `data/Indo-VAP/annotated_pdfs/*.pdf`
-**Collection:** `clinical_forms`
-**Metadata:** `form_name`, `page_number`, `section_title`, `chunk_type`
-
-#### JSONL Ingestion (Clinical Records)
-
-Convert clinical records to natural language for semantic search:
-
-```bash
-# Ingest all JSONL files from configured directory
-python3 main.py --ingest-records
-
-# Direct module usage
-python3 -m scripts.vector_db.ingest_records
-```
-
-**Features:**
-- **Natural language conversion**: Transforms structured records into readable text
-- **Field-level chunking**: Each meaningful field becomes searchable
-- **Metadata preservation**: Retains record IDs, form names, and field context
-- **Smart filtering**: Skips empty fields and technical metadata
-
-**Input:** `output/Indo-VAP/cleaned/*.jsonl`
-**Collection:** `clinical_records`
-**Metadata:** `record_id`, `form_name`, `field_name`, `record_number`
-
-#### Verify Ingestion
-
-Check collection status and vector counts:
-
-```python
-from scripts.vector_db.vector_store import VectorStore
-
-store = VectorStore()
-
-# List all collections
-collections = store.list_collections()
-print(f"Collections: {collections}")
-
-# Get collection info
-forms_info = store.get_collection_info("clinical_forms")
-print(f"Forms count: {forms_info['vectors_count']}")
-
-records_info = store.get_collection_info("clinical_records")
-print(f"Records count: {records_info['vectors_count']}")
-```
-
-#### Example: Semantic Search
-
-```python
-from scripts.vector_db.vector_store import VectorStore
-from scripts.vector_db.embeddings import EmbeddingService
-
-# Initialize
-store = VectorStore()
-embeddings = EmbeddingService()
-
-# Search clinical forms
-query = "tuberculosis treatment eligibility criteria"
-query_vector = embeddings.embed_query(query)
-results = store.search(
-    collection_name="clinical_forms",
-    query_vector=query_vector,
-    limit=5
-)
-
-for result in results:
-    print(f"Score: {result.score:.3f}")
-    print(f"Form: {result.payload['form_name']}")
-    print(f"Section: {result.payload.get('section_title', 'N/A')}")
-    print(f"Text: {result.payload['text'][:200]}...")
-    print()
-```
+**Input:** `data/clean/jsonl/{study}/datasets/cleaned/*.jsonl`
+**Output:** `data/index/{study}/`
 
 #### Architecture Overview
 
 ```
-┌─────────────────┐        ┌──────────────────┐
-│  Annotated PDFs │───────▶│  PDF Chunking    │
-└─────────────────┘        │  (Dynamic)       │
-                           └────────┬─────────┘
-                                    │
-                                    ▼
-                           ┌──────────────────┐
-                           │   Embeddings     │
-                           │  (MiniLM-L6-v2)  │
-                           └────────┬─────────┘
-                                    │
-                                    ▼
-┌─────────────────┐        ┌──────────────────┐
-│  JSONL Records  │───────▶│ JSONL Chunking   │
-└─────────────────┘        │ (Natural Lang)   │
-                           └────────┬─────────┘
-                                    │
-                                    ▼
-                           ┌──────────────────┐
-                           │  Qdrant Vector   │
-                           │    Database      │
-                           │ ┌──────────────┐ │
-                           │ │clinical_forms│ │
-                           │ ├──────────────┤ │
-                           │ │clinical_recs │ │
-                           │ └──────────────┘ │
-                           └──────────────────┘
+┌──────────────────┐      ┌──────────────────┐
+│  Annotated PDFs  │─────▶│  PDF Chunking    │
+└──────────────────┘      └────────┬─────────┘
+                                   │
+                                   ▼
+                          ┌──────────────────┐
+                          │   Embeddings     │
+                          │  (BAAI/bge-m3)   │
+                          └────────┬─────────┘
+                                   │
+                                   ▼
+┌──────────────────┐      ┌──────────────────┐
+│  Clean JSONL     │─────▶│  JSONL Chunking  │──▶ FAISS Index
+└──────────────────┘      └──────────────────┘
 ```
 
 #### Requirements
@@ -301,22 +246,6 @@ uv sync
 ```
 
 #### Troubleshooting
-
-**Qdrant not running:**
-```bash
-# Start Qdrant with Docker
-docker run -p 6333:6333 -v $(pwd)/qdrant_storage:/qdrant/storage qdrant/qdrant
-
-# Or download and run locally
-# See: https://qdrant.tech/documentation/quick-start/
-```
-
-**Collection already exists:**
-```python
-# Drop and recreate
-store.drop_collection("clinical_forms")
-# Then re-run ingestion
-```
 
 **Memory issues with large PDFs:**
 - Reduce `CHUNK_SIZE` in `config.py`

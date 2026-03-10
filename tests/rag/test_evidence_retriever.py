@@ -11,14 +11,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_PROJECT_ROOT))
 
 from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk, retrieve_evidence
 from scripts.security.zone_guard import ZoneViolationError

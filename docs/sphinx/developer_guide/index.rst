@@ -16,7 +16,7 @@ RePORTaLiN is a data pipeline system for processing clinical trial data with AI-
 **Key Technologies**:
 
 - Python 3.8+
-- ChromaDB (vector database)
+- FAISS (vector search index)
 - OpenAI/Anthropic/Ollama LLMs
 - pandas, openpyxl (data processing)
 - Sentence Transformers (embeddings)
@@ -57,7 +57,7 @@ Architecture Principles
 RePORTaLiN follows these architectural principles:
 
 **Modularity**
-   Each component (data extraction, deidentification, vector storage) is a separate, testable module.
+   Each component (data extraction, deidentification, vector search) is a separate, testable module.
 
 **Privacy-First**
    All data processing includes privacy checks and deidentification by default.

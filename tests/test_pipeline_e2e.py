@@ -11,14 +11,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(_PROJECT_ROOT))
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TRIO_MIN = FIXTURES / "trio_min"
@@ -248,12 +244,24 @@ class TestPipelineQuery:
         fake_evidence = EvidenceBlock(
             chunks=(
                 EvidenceChunk(
-                    "c1", "AGE: 45, SEX: M, enrollment data", 0.95,
-                    "test.jsonl", "dataset", 0, 0, "",
+                    "c1",
+                    "AGE: 45, SEX: M, enrollment data",
+                    0.95,
+                    "test.jsonl",
+                    "dataset",
+                    0,
+                    0,
+                    "",
                 ),
                 EvidenceChunk(
-                    "c2", "Enrollment form with AGE and SITE fields", 0.85,
-                    "crf.jsonl", "pdf", 0, 0, "",
+                    "c2",
+                    "Enrollment form with AGE and SITE fields",
+                    0.85,
+                    "crf.jsonl",
+                    "pdf",
+                    0,
+                    0,
+                    "",
                 ),
             ),
             query="What is the age distribution?",

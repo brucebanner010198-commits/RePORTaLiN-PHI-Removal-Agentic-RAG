@@ -69,12 +69,24 @@ class EvidenceBlock:
 # ---------------------------------------------------------------------------
 
 
+def _read_manifest_model(index_dir: Path) -> str | None:
+    """Read embedding model name from version_manifest.json sidecar."""
+    manifest = index_dir / "version_manifest.json"
+    if not manifest.exists():
+        return None
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        return data.get("model_name_used") or data.get("embedding_model")
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
 def retrieve_evidence(
     query: str,
     index_dir: str | Path,
     *,
     top_k: int = 5,
-    model_name: str = "all-MiniLM-L6-v2",
+    model_name: str | None = None,
     index_filename: str = "clean.faiss",
     meta_filename: str = "clean_meta.json",
 ) -> EvidenceBlock:
@@ -85,7 +97,10 @@ def retrieve_evidence(
         index_dir: Directory containing FAISS index + sidecar metadata.
                    Must NOT be under data/raw/ or data/keyvault/.
         top_k: Number of chunks to retrieve.
-        model_name: Sentence-transformer model (must match indexing model).
+        model_name: Sentence-transformer model.  When *None* (default) the
+                    model is auto-detected from ``version_manifest.json``
+                    inside *index_dir*, guaranteeing query embeddings match
+                    the index.
         index_filename: FAISS index filename.
         meta_filename: Sidecar metadata filename.
 
@@ -106,6 +121,19 @@ def retrieve_evidence(
         raise FileNotFoundError(f"FAISS index not found: {idx_path}")
     if not meta_path.exists():
         raise FileNotFoundError(f"Metadata not found: {meta_path}")
+
+    # Auto-detect model from sidecar manifest (matches whatever was indexed)
+    RECOMMENDED_MODEL = "BAAI/bge-m3"
+    if model_name is None:
+        model_name = _read_manifest_model(index_dir) or RECOMMENDED_MODEL
+    if model_name != RECOMMENDED_MODEL:
+        logger.warning(
+            "Index built with '%s' (not recommended '%s'). "
+            "Rebuild with `make gc-indexes && make build-index` for optimal retrieval.",
+            model_name,
+            RECOMMENDED_MODEL,
+        )
+    logger.info("Retrieval embedding model: %s", model_name)
 
     # Lazy imports
     import faiss

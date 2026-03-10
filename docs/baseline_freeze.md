@@ -158,8 +158,8 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 | Parameter | Value |
 |---|---|
-| Model | `all-MiniLM-L6-v2` (sentence-transformers default) |
-| Dimension | 384 |
+| Model | `BAAI/bge-m3` (sentence-transformers, 1024-dim) |
+| Dimension | 1024 |
 | Index type | `IndexFlatIP` (FAISS) |
 
 ### 4H. FAISS Index

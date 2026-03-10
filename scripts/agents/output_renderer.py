@@ -7,13 +7,8 @@ in the Streamlit UI. Handles format conversion and preview generation.
 
 import base64
 import io
-import sys
 from dataclasses import dataclass
 from pathlib import Path
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 # Optional imports
 try:

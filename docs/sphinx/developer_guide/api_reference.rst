@@ -84,53 +84,29 @@ Document Maintenance Toolkit
    :undoc-members:
    :show-inheritance:
 
-Data Structure Migration
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.utils.migrate_data_structure
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Vector Database
 ---------------
 
-Vector Store
-~~~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.vector_store
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Embeddings
-~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.embeddings
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Adaptive Embeddings
-~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.adaptive_embeddings
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-PDF Ingestion
+FAISS Backend
 ~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.ingest_pdfs
+.. automodule:: scripts.vector_db.faiss_backend
    :members:
    :undoc-members:
    :show-inheritance:
 
-Record Ingestion
-~~~~~~~~~~~~~~~~
+Clean Chunker
+~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.ingest_records
+.. automodule:: scripts.vector_db.clean_chunker
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+FAISS Indexer
+~~~~~~~~~~~~~
+
+.. automodule:: scripts.vector_db.faiss_indexer
    :members:
    :undoc-members:
    :show-inheritance:
@@ -158,25 +134,6 @@ Base Adapter
 ~~~~~~~~~~~~
 
 .. automodule:: scripts.llm.base_adapter
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Support Modules
----------------
-
-Session Management
-~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.session
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Cache Management
-~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.cache
    :members:
    :undoc-members:
    :show-inheritance:

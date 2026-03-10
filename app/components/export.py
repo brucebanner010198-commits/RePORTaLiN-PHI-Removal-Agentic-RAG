@@ -7,17 +7,12 @@ artifacts, and configuration.
 
 import io
 import json
-import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
-
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
 
 
 class SessionExporter:

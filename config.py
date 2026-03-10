@@ -24,11 +24,20 @@ Directory Structure:
 
         RePORTaLiN/
         ├── data/
-        │   └── {STUDY_NAME}/              # Auto-detected study (e.g., Indo-VAP)
-        │       ├── datasets/              # Excel/CSV source files
-        │       ├── annotated_pdfs/        # PDF forms with annotations
-        │       └── data_dictionary/       # Field definitions and mappings
-        │           └── RePORT_DEB_to_Tables_mapping.xlsx
+        │   ├── raw/
+        │   │   └── {STUDY_NAME}/          # Raw Trio files (contains PHI)
+        │   │       ├── datasets/          # Excel/CSV source files
+        │   │       ├── annotated_pdfs/    # PDF forms with annotations
+        │   │       └── data_dictionary/   # Field definitions and mappings
+        │   ├── clean/
+        │   │   ├── jsonl/                 # De-identified JSONL (dataset, PDF, dict)
+        │   │   ├── audit/                 # PHI audit reports
+        │   │   └── variables/             # Variable registry + form schemas
+        │   ├── index/
+        │   │   └── {STUDY_NAME}/          # FAISS index (built from clean only)
+        │   ├── keyvault/
+        │   │   └── {STUDY_NAME}/          # Encrypted mappings (never in LLM path)
+        │   └── session_tmp/               # Ephemeral session data
         ├── output/
         │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
         │   ├── {STUDY_NAME}/              # Extracted JSONL records
@@ -36,8 +45,7 @@ Directory Structure:
         │   │   │   ├── original/          # Raw extraction output
         │   │   │   └── cleaned/           # Validated/cleaned records
         │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
-        │   ├── deidentified/              # De-identified datasets (optional)
-        │   └── vector_db/                 # Vector database storage (FAISS)
+        │   └── deidentified/              # De-identified datasets (optional)
         ├── .logs/                         # Application logs
         └── tmp/                           # Temporary/scratch files
 
@@ -65,7 +73,7 @@ Module Attributes:
     OUTPUT_DIR (str): Base directory for all pipeline outputs
     STUDY_NAME (str): Auto-detected current study name (e.g., "Indo-VAP")
     DATASETS_DIR (str): Directory containing Excel/CSV dataset files
-    EMBEDDING_MODEL (str): Sentence transformer model for vector embeddings
+    FAISS_EMBEDDING_MODEL (str): Embedding model for FAISS dense retrieval (BAAI/bge-m3)
 
     See `__all__` for complete list of exported symbols.
 
@@ -97,7 +105,6 @@ Notes:
 See Also:
     main.py: Calls `validate_config()` and `ensure_directories()` at startup
     __version__.py: Version information used in configuration
-    scripts.vector_db.vector_store: Uses vector DB configuration
 """
 
 import logging
@@ -154,8 +161,6 @@ __all__ = [
     "CHUNK_SIZE",
     "CHUNK_OVERLAP",
     "CHUNK_STRATEGY",
-    "EMBEDDING_MODEL",
-    "EMBEDDING_DIM",
     "BATCH_SIZE",
     "PDF_COLLECTION",
     "JSONL_COLLECTION",
@@ -512,12 +517,8 @@ CHUNK_OVERLAP = 150
 CHUNK_STRATEGY = "document_structure"
 """Chunking strategy: 'document_structure' for structure-based chunking."""
 
-# Embedding model configuration
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-"""Sentence transformer model for generating embeddings."""
-
-EMBEDDING_DIM = 384
-"""Dimension of embedding vectors (384 for all-MiniLM-L6-v2)."""
+# Legacy EMBEDDING_MODEL / EMBEDDING_DIM removed — use FAISS_EMBEDDING_MODEL
+# and FAISS_EMBEDDING_DIM (BAAI/bge-m3, 1024d) for all embedding operations.
 
 BATCH_SIZE = 32
 """Batch size for embedding generation."""

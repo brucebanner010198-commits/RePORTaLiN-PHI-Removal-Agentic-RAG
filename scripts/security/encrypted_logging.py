@@ -17,10 +17,6 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
 # Cryptography imports (optional but recommended)
 try:
     from cryptography.hazmat.backends import default_backend

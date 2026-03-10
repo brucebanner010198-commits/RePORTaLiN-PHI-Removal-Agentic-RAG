@@ -153,7 +153,7 @@ def _build_anthropic(cfg: dict[str, object]) -> Callable[[str, str], str]:
     if not api_key:
         raise ValueError("ANTHROPIC_API_KEY required for anthropic provider")
 
-    model = str(cfg.get("model", "claude-3-5-sonnet-20241022"))
+    model = str(cfg.get("model", "claude-sonnet-4-6"))
     max_tokens = int(cfg.get("max_tokens", 4096))  # type: ignore[arg-type]
     temperature = float(cfg.get("temperature", 0.7))  # type: ignore[arg-type]
 

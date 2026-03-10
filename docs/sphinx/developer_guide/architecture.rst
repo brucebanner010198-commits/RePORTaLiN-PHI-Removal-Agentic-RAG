@@ -173,11 +173,11 @@ Vector Database Service
 
 **Key Modules:**
 
-* ``vector_store.py``: ChromaDB interface
+* ``faiss_backend.py``: FAISS-based vector storage and retrieval
+* ``faiss_indexer.py``: FAISS index builder from clean chunks
+* ``clean_chunker.py``: Clean JSONL chunking for indexing
 * ``embeddings.py``: Text embedding generation
 * ``adaptive_embeddings.py``: Context-aware embeddings
-* ``ingest_pdfs.py``: PDF document ingestion
-* ``ingest_records.py``: Record ingestion
 * ``pdf_chunking.py``: PDF text chunking
 * ``jsonl_chunking_nl.py``: JSONL chunking
 
@@ -186,7 +186,7 @@ Vector Database Service
 .. code-block:: text
 
    ┌─────────────┐
-   │  Documents  │
+   │  Clean JSONL │
    └──────┬──────┘
           │
           ▼
@@ -201,8 +201,8 @@ Vector Database Service
           │
           ▼
    ┌─────────────┐
-   │  ChromaDB   │
-   │ Vector Store│
+   │    FAISS    │
+   │    Index    │
    └─────────────┘
 
 LLM Adapters
@@ -292,7 +292,7 @@ End-to-End Data Flow
 
    Input Files                 Processing Stages              Output
    ───────────                 ─────────────────              ──────
-   
+
    Data Dict ──┐
                ├──→ Dictionary Loader ──→ Dict Object ──┐
    Config ─────┘                                         │
@@ -373,7 +373,7 @@ Technology Stack
 Core Libraries
 ~~~~~~~~~~~~~~
 
-* **Python 3.8+**: Programming language
+* **Python 3.11+**: Programming language
 * **pandas**: Data manipulation
 * **openpyxl**: Excel file handling
 * **PyPDF2/pypdf**: PDF processing
@@ -388,16 +388,15 @@ LLM Integration
 Vector Database
 ~~~~~~~~~~~~~~~
 
-* **ChromaDB**: Vector storage and retrieval
-* **sentence-transformers**: Text embeddings
+* **FAISS**: Vector storage and similarity search
+* **sentence-transformers**: Text embeddings (BAAI/bge-m3)
 * **HuggingFace**: Embedding models
 
 Development Tools
 ~~~~~~~~~~~~~~~~~
 
 * **pytest**: Testing framework
-* **black**: Code formatting
-* **flake8**: Linting
+* **ruff**: Linting and formatting
 * **mypy**: Type checking
 * **sphinx**: Documentation generation
 
