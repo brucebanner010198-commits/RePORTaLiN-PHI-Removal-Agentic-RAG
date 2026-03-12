@@ -50,8 +50,8 @@ help:
 	@echo "  make local         — Launch FastAPI + Streamlit (index must exist)"
 	@echo ""
 	@echo "$(G)Pipeline:$(N)"
-	@echo "  make pipeline      — Extract → Sanitize → Registry → FAISS index"
-	@echo "  make build-index   — Rebuild FAISS index only (from clean JSONL)"
+	@echo "  make pipeline      — Extract → Sanitize → Registry → Chunk"
+	@echo "  make build-index   — Chunk clean JSONL only"
 	@echo ""
 	@echo "$(G)Services:$(N)"
 	@echo "  make serve         — FastAPI only  (port $(FASTAPI_PORT))"
@@ -91,9 +91,9 @@ pipeline:
 	@echo "$(G)✓ Pipeline complete — ready to serve$(N)"
 
 build-index:
-	@echo "$(C)Building FAISS index from clean JSONL...$(N)"
+	@echo "$(C)Chunking clean JSONL...$(N)"
 	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG)
-	@echo "$(G)✓ FAISS index built$(N)"
+	@echo "$(G)✓ Chunking complete$(N)"
 
 # ═══════════════════════════════════════════════════════════════════════
 # SERVICES

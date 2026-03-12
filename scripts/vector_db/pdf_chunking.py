@@ -178,7 +178,7 @@ Initialization parameters:
 
 See Also:
     jsonl_chunking_nl.TextChunker: Fixed-size chunking and token counting
-    faiss_backend.py: FAISS-based vector storage for chunks
+    clean_chunker.py: Clean JSONL chunking for downstream indexing
 
 Note:
     At least one PDF library (pypdf or pdfplumber) must be installed. If neither

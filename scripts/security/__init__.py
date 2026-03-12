@@ -1,17 +1,21 @@
 """
 Security Module
 
-Security components for RePORTaLiN v2.0 including encrypted logging,
-nuclear clean, RBAC, variable guardrails, data-zone enforcement,
-PHI sanitization, AES-GCM keyvault, and query-time PHI gate.
+Security components for RePORTaLiN: data-zone enforcement,
+PHI sanitization, AES-GCM keyvault, query-time PHI gate,
+and jurisdiction-aware PHI pattern registry.
 """
 
-from .encrypted_logging import EncryptedLogger, LogEncryption
 from .keyvault import Keyvault
-from .nuclear_clean import NuclearClean, SecureFileHandler
 from .phi_gate import PHIGateResult, phi_gate_check
+from .phi_rules import (
+    SUPPORTED_JURISDICTIONS,
+    get_all_patterns,
+    get_blocking_patterns,
+    get_field_rules,
+    get_warn_patterns,
+)
 from .phi_sanitizer import sanitize_raw_jsonl
-from .rbac import RBAC, Permission, Role, User
 from .zone_guard import (
     ZoneViolationError,
     assert_clean_zone,
@@ -21,20 +25,17 @@ from .zone_guard import (
 )
 
 __all__ = [
-    "EncryptedLogger",
     "Keyvault",
-    "LogEncryption",
-    "NuclearClean",
     "PHIGateResult",
-    "SecureFileHandler",
-    "RBAC",
-    "Role",
-    "Permission",
-    "User",
+    "SUPPORTED_JURISDICTIONS",
     "ZoneViolationError",
-    "assert_not_raw",
     "assert_clean_zone",
     "assert_not_keyvault",
+    "assert_not_raw",
+    "get_all_patterns",
+    "get_blocking_patterns",
+    "get_field_rules",
+    "get_warn_patterns",
     "phi_gate_check",
     "sanitize_raw_jsonl",
     "validate_paths",

@@ -37,7 +37,7 @@ This runs `uv run python main.py --pipeline` which executes in strict order:
 3. **Step 1b — PDF extraction**: annotated PDFs → `data/raw/{study}/jsonl/`
 4. **Step 3 — PHI sanitization**: raw JSONL → `output/clean/jsonl/{study}/`
 5. **Step 4 — Variable registry**: clean JSONL → `output/clean/variables/{study}/variables.jsonl`
-6. **Step 5 — FAISS index**: clean chunks → `output/index/{study}/clean.faiss`
+6. **Step 5 — Chunking**: clean data → chunked JSONL (FAISS indexing removed in v0.12)
 
 ### 2B. Individual steps
 
@@ -46,8 +46,8 @@ E2E run, or pass flags directly to `main.py`:
 
 | Command | What it does |
 |---|---|
-| `make pipeline` | Full E2E: Extract → Sanitize → Registry → Index |
-| `make build-index` | FAISS index only (from existing clean JSONL) |
+| `make pipeline` | Full E2E: Extract → Sanitize → Registry → Chunk |
+| `make build-index` | Chunk clean JSONL only |
 | `uv run python main.py --skip-dictionary` | Pipeline minus dictionary step |
 | `uv run python main.py --skip-extraction` | Pipeline minus extraction step |
 
@@ -65,7 +65,7 @@ Both can run simultaneously (different ports).
 
 ## 3. Artifact Rebuild
 
-When schemas, embeddings, or chunking strategy change, artifacts must be rebuilt.
+When schemas or chunking strategy change, artifacts must be rebuilt.
 Version constants live in `scripts/artifact_versions.py`.
 
 ### 3A. Rebuild clean JSONL (after sanitizer or schema change)
@@ -75,10 +75,10 @@ make nuke          # remove all downstream artifacts (confirmation required)
 make quickstart    # full rebuild: sync → pipeline → serve
 ```
 
-### 3B. Rebuild FAISS index only (after embedding model or chunking change)
+### 3B. Re-chunk clean JSONL only (after chunking strategy change)
 
 ```bash
-make build-index   # regenerate index from existing clean JSONL
+make build-index   # regenerate chunks from existing clean JSONL
 ```
 
 ### 3C. Full rebuild from scratch
@@ -89,8 +89,8 @@ make nuke && make quickstart
 
 ### 3D. Version manifest
 
-After every `make build-index`, a `version_manifest.json` is written alongside
-the FAISS index recording artifact versions, embedding model, and build timestamp.
+After every ``make build-index``, a ``version_manifest.json`` is written alongside
+the chunked output recording artifact versions and build timestamp.
 Inspect it to verify artifact provenance:
 
 ```bash
@@ -282,7 +282,7 @@ Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data
 |---|---|---|
 | `uv is required but not found` | `uv` not installed | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | `No study directory found` | Missing `data/raw/{study}/datasets/` | Place Trio data in correct structure |
-| `IndexError: FAISS index not found` | Index not built | `make build-index` |
+| `IndexError: FAISS index not found` | FAISS removed in v0.12 | Use chunking pipeline; see developer guide |
 | `PHI gate blocked query` | PHI-like tokens in question | Rephrase question without identifiers |
 | `LLM adapter unavailable` | `OPENAI_API_KEY` not set | `export OPENAI_API_KEY=sk-...` |
 | Stale bytecode import errors | `__pycache__` out of date | `make clean` |

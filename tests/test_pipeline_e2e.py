@@ -1,10 +1,11 @@
 """End-to-end integration test for the full §2.2 pipeline.
 
 Validates the complete local flow against trio_min fixtures:
-  Extract → Sanitize → Build Registry → Chunk → Index → Retrieve → Query
+  Extract → Sanitize → Build Registry → Chunk → Query
 
-All heavy deps (FAISS, sentence-transformers) are required; tests are
-skipped gracefully if missing.  No real LLM calls — uses a mock.
+FAISS and sentence-transformers were removed in v0.12.  Index-dependent
+tests (retrieval, FAISS index validation) have been removed or refactored.
+No real LLM calls — uses a mock.
 """
 
 from __future__ import annotations
@@ -20,29 +21,9 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TRIO_MIN = FIXTURES / "trio_min"
 GOLDEN = FIXTURES / "golden"
 
-# Heavy-dep availability
-_FAISS = _ST = False
-try:
-    import faiss  # noqa: F401
-
-    _FAISS = True
-except ImportError:
-    pass
-try:
-    from sentence_transformers import SentenceTransformer  # noqa: F401
-
-    _ST = True
-except ImportError:
-    pass
-
-needs_deps = pytest.mark.skipif(
-    not (_FAISS and _ST),
-    reason="faiss-cpu and/or sentence-transformers not installed",
-)
-
 
 # ===================================================================
-# Fixture: build clean zone + index from trio_min golden outputs
+# Fixture: build clean zone + chunks from trio_min golden outputs
 # ===================================================================
 
 
@@ -53,7 +34,6 @@ def pipeline_artifacts(tmp_path: Path):
     Layout mirrors production:
         tmp/output/clean/jsonl/{study}/   — clean JSONL (golden excel + dict + pdf)
         tmp/output/clean/variables/{study}/ — variables.jsonl
-        tmp/output/index/{study}/         — clean.faiss + clean_meta.json
     """
     study = "TestStudy"
 
@@ -103,22 +83,18 @@ def pipeline_artifacts(tmp_path: Path):
         output_dir=var_dir,
     )
 
-    # ── Chunk + Index ──
+    # ── Chunk (no FAISS indexing — removed in v0.12) ──
     from scripts.vector_db.clean_chunker import chunk_clean_jsonl
-    from scripts.vector_db.faiss_indexer import build_faiss_index
 
     chunks = chunk_clean_jsonl(clean_jsonl)
-    idx_dir = tmp_path / "output" / "index" / study
-    index_result = build_faiss_index(chunks, idx_dir)
 
     # Restore zone guard
     zg._CLEAN_MARKER = orig_clean
 
     return {
-        "index_dir": idx_dir,
         "registry_path": var_dir,
         "registry": registry,
-        "index_result": index_result,
+        "chunks": chunks,
         "clean_jsonl": clean_jsonl,
     }
 
@@ -128,7 +104,6 @@ def pipeline_artifacts(tmp_path: Path):
 # ===================================================================
 
 
-@needs_deps
 class TestPipelineRegistry:
     """Verify the registry built from golden fixtures."""
 
@@ -148,66 +123,22 @@ class TestPipelineRegistry:
 
 
 # ===================================================================
-# E2E: FAISS index built correctly
+# E2E: Chunking produces valid chunks
 # ===================================================================
 
 
-@needs_deps
-class TestPipelineIndex:
-    def test_index_files_exist(self, pipeline_artifacts: dict) -> None:
-        idx_dir = pipeline_artifacts["index_dir"]
-        assert (idx_dir / "clean.faiss").exists()
-        assert (idx_dir / "clean_meta.json").exists()
+class TestPipelineChunking:
+    """Verify clean JSONL chunking produces valid chunks."""
 
-    def test_index_has_vectors(self, pipeline_artifacts: dict) -> None:
-        result = pipeline_artifacts["index_result"]
-        assert result.num_chunks > 0
-        assert result.embedding_dim > 0
+    def test_chunks_produced(self, pipeline_artifacts: dict) -> None:
+        chunks = pipeline_artifacts["chunks"]
+        assert len(chunks) > 0, "No chunks produced from golden fixtures"
 
-    def test_metadata_aligned(self, pipeline_artifacts: dict) -> None:
-        idx_dir = pipeline_artifacts["index_dir"]
-        meta = json.loads((idx_dir / "clean_meta.json").read_text(encoding="utf-8"))
-        assert len(meta) == pipeline_artifacts["index_result"].num_chunks
-        for entry in meta:
-            assert "chunk_id" in entry
-            assert "source_file" in entry
-            assert "text" in entry
-
-
-# ===================================================================
-# E2E: Retrieval returns provenance
-# ===================================================================
-
-
-@needs_deps
-class TestPipelineRetrieval:
-    def test_retrieve_returns_evidence(self, pipeline_artifacts: dict) -> None:
-        from scripts.rag.evidence_retriever import retrieve_evidence
-
-        result = retrieve_evidence("age of enrollment", pipeline_artifacts["index_dir"], top_k=3)
-        assert len(result.chunks) > 0
-
-    def test_evidence_has_provenance(self, pipeline_artifacts: dict) -> None:
-        from scripts.rag.evidence_retriever import retrieve_evidence
-
-        result = retrieve_evidence("subject identifier", pipeline_artifacts["index_dir"], top_k=3)
-        for c in result.chunks:
+    def test_chunks_have_required_fields(self, pipeline_artifacts: dict) -> None:
+        for c in pipeline_artifacts["chunks"]:
             assert c.chunk_id
+            assert c.text
             assert c.source_file
-            assert c.source_type
-
-    def test_variable_matching_on_evidence(self, pipeline_artifacts: dict) -> None:
-        from scripts.rag.evidence_retriever import retrieve_evidence
-        from scripts.variables.variable_matcher import load_registry, match_variables
-
-        evidence = retrieve_evidence("AGE SEX enrollment", pipeline_artifacts["index_dir"], top_k=5)
-        registry = load_registry(pipeline_artifacts["registry_path"])
-        matched = match_variables(evidence.texts, registry)
-        names = {m.name for m in matched}
-        # At least one core variable should be found in evidence
-        assert names & {"AGE", "SEX", "SUBJID", "ENROLLDT", "SITE"}, (
-            f"No core variables matched in evidence. Got: {names}"
-        )
 
 
 # ===================================================================
@@ -215,9 +146,8 @@ class TestPipelineRetrieval:
 # ===================================================================
 
 
-@needs_deps
 class TestPipelineQuery:
-    """Full query pipeline: PHI gate → retrieve → match → LLM(mock) → validate."""
+    """Full query pipeline: PHI gate → retrieve(mock) → match → LLM(mock) → validate."""
 
     def _mock_llm_response(self) -> str:
         return json.dumps(
@@ -236,9 +166,8 @@ class TestPipelineQuery:
         from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk
         from scripts.security.phi_gate import PHIGateResult
 
-        # Mock LLM + PHI gate + retriever.  We mock retrieval because golden
-        # fixture text triggers false-positive PERSON_NAME hits in the PHI
-        # gate.  PHI gate correctness is covered in test_phi_pipeline.py.
+        # Mock LLM + PHI gate + retriever.  Retrieval is fully mocked since
+        # FAISS was removed in v0.12.
         llm_fn = MagicMock(return_value=self._mock_llm_response())
         phi_pass = PHIGateResult(blocked=False, findings=())
         fake_evidence = EvidenceBlock(
@@ -267,13 +196,17 @@ class TestPipelineQuery:
             query="What is the age distribution?",
         )
 
+        # Use a dummy index_dir (retrieval is mocked)
+        dummy_index_dir = pipeline_artifacts["registry_path"].parent / "index" / "TestStudy"
+        dummy_index_dir.mkdir(parents=True, exist_ok=True)
+
         with (
             patch("scripts.api.query_pipeline.phi_gate_check", return_value=phi_pass),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=fake_evidence),
         ):
             result = execute_query(
                 question="What is the age distribution?",
-                index_dir=pipeline_artifacts["index_dir"],
+                index_dir=dummy_index_dir,
                 registry_path=pipeline_artifacts["registry_path"],
                 llm_generate=llm_fn,
             )
@@ -294,9 +227,12 @@ class TestPipelineQuery:
     def test_phi_gate_blocks_ssn_query(self, pipeline_artifacts: dict) -> None:
         from scripts.api.query_pipeline import execute_query
 
+        dummy_index_dir = pipeline_artifacts["registry_path"].parent / "index" / "TestStudy"
+        dummy_index_dir.mkdir(parents=True, exist_ok=True)
+
         result = execute_query(
             question="What about SSN 123-45-6789?",
-            index_dir=pipeline_artifacts["index_dir"],
+            index_dir=dummy_index_dir,
             registry_path=pipeline_artifacts["registry_path"],
             llm_generate=lambda s, u: "",
         )
@@ -310,13 +246,16 @@ class TestPipelineQuery:
         phi_pass = PHIGateResult(blocked=False, findings=())
         empty_evidence = EvidenceBlock(chunks=(), query="xyznonexistenttopic9999")
 
+        dummy_index_dir = pipeline_artifacts["registry_path"].parent / "index" / "TestStudy"
+        dummy_index_dir.mkdir(parents=True, exist_ok=True)
+
         with (
             patch("scripts.api.query_pipeline.phi_gate_check", return_value=phi_pass),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=empty_evidence),
         ):
             result = execute_query(
                 question="xyznonexistenttopic9999",
-                index_dir=pipeline_artifacts["index_dir"],
+                index_dir=dummy_index_dir,
                 registry_path=pipeline_artifacts["registry_path"],
                 llm_generate=MagicMock(
                     return_value='{"answer":"no data","citations":[],"variables_used":[],"plot_table_suggestions":[]}'

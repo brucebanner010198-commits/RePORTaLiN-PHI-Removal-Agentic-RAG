@@ -160,8 +160,7 @@ NL conversion options (json_to_natural_language):
 - entity_id_fields: Custom ID field priority list (default: auto-detect)
 
 See Also:
-    faiss_backend.py: FAISS-based vector storage for chunks
-    embeddings.py: Embedding generation for chunks
+    clean_chunker.py: Clean JSONL chunking for indexing
 
 Note:
     tiktoken required for token counting—raises RuntimeError if unavailable.
@@ -253,8 +252,8 @@ class TextChunk:
         """Convert chunk to dictionary for JSON serialization and vector database storage.
 
         Serializes all TextChunk attributes to a flat dictionary suitable for
-        JSON serialization. Used by vector database ingestion pipeline for
-        metadata storage alongside embeddings.
+        JSON serialization. Used by downstream indexing pipeline for
+        metadata storage.
 
         Returns:
             Dict[str, Any]: Dictionary with all chunk attributes:

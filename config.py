@@ -35,7 +35,7 @@ Directory Structure:
         │   │   ├── audit/                 # PHI audit reports
         │   │   └── variables/             # Variable registry + form schemas
         │   ├── index/
-        │   │   └── {STUDY_NAME}/          # FAISS index (built from clean only)
+        │   │   └── {STUDY_NAME}/          # Search index (reserved for future use)
         │   ├── keyvault/
         │   │   └── {STUDY_NAME}/          # Encrypted mappings (never in LLM path)
         │   ├── session_tmp/               # Ephemeral session data
@@ -46,7 +46,6 @@ Directory Structure:
         │   │   │   └── cleaned/           # Validated/cleaned records
         │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
         │   ├── deidentified/              # De-identified datasets (optional)
-        │   └── vector_db/                 # FAISS + BM25 index storage
         ├── .logs/                         # Application logs
         └── tmp/                           # Temporary/scratch files
 
@@ -58,14 +57,15 @@ Study Detection Algorithm:
     5. Fall back to `DEFAULT_DATASET_NAME` ("Indo-VAP") if none found
 
 Vector Database Integration:
-    Uses FAISS as the primary vector backend (file-based, portable to HPC).
+    FAISS, sentence-transformers, and BM25 were removed in v0.12.
+    Chunking utilities remain for future indexing integrations.
 
 Configuration Categories:
     - **Base Paths**: Project root, data, output, logs, temp directories
     - **Study Configuration**: Auto-detected study name and study-specific paths
     - **Study Data Directories**: Datasets, PDFs, data dictionary locations
     - **Output Directories**: Processed data and vector database storage
-    - **Vector DB Settings**: Chunking, embeddings, collection names, search params
+    - **Vector DB Settings**: Chunking, collection names, search params
     - **Logging**: Log levels, logger names, file paths
 
 Module Attributes:
@@ -74,7 +74,6 @@ Module Attributes:
     OUTPUT_DIR (str): Base directory for all pipeline outputs
     STUDY_NAME (str): Auto-detected current study name (e.g., "Indo-VAP")
     DATASETS_DIR (str): Directory containing Excel/CSV dataset files
-    FAISS_EMBEDDING_MODEL (str): Embedding model for FAISS dense retrieval (BAAI/bge-m3)
 
     See `__all__` for complete list of exported symbols.
 
@@ -157,7 +156,7 @@ __all__ = [
     "DICTIONARY_JSON_OUTPUT_DIR",
     "DATASET_EXTRACTIONS_DIR",
     "PDF_EXTRACTIONS_DIR",
-    # Vector database configuration
+    # Vector database configuration (legacy — retained for directory layout)
     "VECTOR_DB_DIR",
     "CHUNK_SIZE",
     "CHUNK_OVERLAP",
@@ -168,23 +167,6 @@ __all__ = [
     "JSONL_COLLECTION_CLEANED",
     "JSONL_COLLECTION_ORIGINAL",
     "DEFAULT_SEARCH_LIMIT",
-    # FAISS/BM25 Hybrid Search configuration (v2.0)
-    "FAISS_INDEX_DIR",
-    "FAISS_GLOBAL_INDEX",
-    "FAISS_SESSION_INDEX_DIR",
-    "FAISS_EMBEDDING_MODEL",
-    "FAISS_EMBEDDING_DIM",
-    "FAISS_USE_GPU",
-    "BM25_INDEX_DIR",
-    "BM25_GLOBAL_INDEX",
-    "BM25_TOKENIZER",
-    "RERANKER_MODEL",
-    "RERANKER_TOP_K",
-    "RRF_K",
-    "DENSE_WEIGHT",
-    "SPARSE_WEIGHT",
-    "RETRIEVAL_TOP_K",
-    "FINAL_TOP_K",
     # Local LLM configuration (v2.0)
     "MODELS_DIR",
     "GGUF_MODEL_PATH",
@@ -224,6 +206,10 @@ __all__ = [
     "LOG_LEVEL",
     "LOG_NAME",
     "DEFAULT_DATASET_NAME",
+    # Security / PHI configuration
+    "PHI_JURISDICTION",
+    "PHI_PRESIDIO_ENABLED",
+    "PHI_PRESIDIO_THRESHOLD",
     # Public functions
     "ensure_directories",
     "validate_config",
@@ -271,7 +257,7 @@ CLEAN_VARIABLES_DIR = os.path.join(CLEAN_DIR, "variables")
 """Variable registry artifacts."""
 
 INDEX_DIR = os.path.join(OUTPUT_DIR, "index")
-"""Index Zone root: FAISS indexes and metadata. Built from CLEAN only."""
+"""Index Zone root: search indexes and metadata. Built from CLEAN only."""
 
 KEYVAULT_DIR = os.path.join(OUTPUT_DIR, "keyvault")
 """Key Vault root: encrypted mapping artifacts. Never mount into LLM runtime."""
@@ -398,7 +384,7 @@ STUDY_CLEAN_VARIABLES_DIR = study_zone_path(CLEAN_VARIABLES_DIR)
 """output/clean/variables/{STUDY_NAME}/ — variable registry for the active study."""
 
 STUDY_INDEX_DIR = study_zone_path(INDEX_DIR)
-"""output/index/{STUDY_NAME}/ — FAISS artifacts for the active study."""
+"""output/index/{STUDY_NAME}/ — index artifacts for the active study."""
 
 STUDY_KEYVAULT_DIR = study_zone_path(KEYVAULT_DIR)
 """output/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
@@ -451,64 +437,10 @@ VECTOR_DB_DIR = os.path.join(OUTPUT_DIR, "vector_db")
 """Base directory for vector database storage."""
 
 # ============================================================================
-# FAISS/BM25 HYBRID SEARCH CONFIGURATION (v2.0)
+# NOTE: FAISS indexing / embedding configuration removed in v0.12.
+# Legacy BM25/hybrid/reranker modules were removed earlier.
+# Chunking parameters retained for any future indexing integration.
 # ============================================================================
-# Added: December 8, 2025
-# Purpose: Phase 1 hybrid search infrastructure for RePORTaLiN v2.0
-
-FAISS_INDEX_DIR = os.path.join(VECTOR_DB_DIR, "faiss")
-"""Directory for FAISS index files."""
-
-FAISS_GLOBAL_INDEX = os.path.join(FAISS_INDEX_DIR, "global_index")
-"""Path to the global FAISS index (pre-computed, read-only)."""
-
-FAISS_SESSION_INDEX_DIR = os.path.join(TMP_DIR, "session_indexes")
-"""Directory for ephemeral session FAISS indexes."""
-
-# BM25 Index Configuration
-BM25_INDEX_DIR = os.path.join(VECTOR_DB_DIR, "bm25")
-"""Directory for BM25 index files."""
-
-BM25_GLOBAL_INDEX = os.path.join(BM25_INDEX_DIR, "global_bm25")
-"""Path to the global BM25 index (pre-computed, read-only)."""
-
-# Hybrid Search Embedding Model
-FAISS_EMBEDDING_MODEL = "BAAI/bge-m3"
-"""Embedding model for FAISS dense retrieval (1024 dimensions)."""
-
-FAISS_EMBEDDING_DIM = 1024
-"""Dimension of bge-m3 embeddings."""
-
-FAISS_USE_GPU = False
-"""Whether to use GPU for FAISS operations (requires faiss-gpu package)."""
-
-# BM25 Tokenizer Configuration
-BM25_TOKENIZER = "medical"
-"""Tokenizer type for BM25: 'medical', 'word_punct', or 'simple'."""
-
-# Cross-Encoder Reranker Configuration
-RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-"""Cross-Encoder model for re-ranking retrieved documents."""
-
-RERANKER_TOP_K = 5
-"""Number of documents to keep after re-ranking."""
-
-# Reciprocal Rank Fusion Configuration
-RRF_K = 60
-"""RRF constant k (standard value for balanced fusion)."""
-
-DENSE_WEIGHT = 0.5
-"""Weight for dense (FAISS) retrieval in hybrid search."""
-
-SPARSE_WEIGHT = 0.5
-"""Weight for sparse (BM25) retrieval in hybrid search."""
-
-# Retrieval Parameters
-RETRIEVAL_TOP_K = 20
-"""Number of candidates to retrieve before re-ranking."""
-
-FINAL_TOP_K = 5
-"""Number of final results to return after re-ranking."""
 
 # Chunking parameters (based on Pinecone best practices for document chunking)
 CHUNK_SIZE = 1024
@@ -520,11 +452,8 @@ CHUNK_OVERLAP = 150
 CHUNK_STRATEGY = "document_structure"
 """Chunking strategy: 'document_structure' for structure-based chunking."""
 
-# Legacy EMBEDDING_MODEL / EMBEDDING_DIM removed — use FAISS_EMBEDDING_MODEL
-# and FAISS_EMBEDDING_DIM (BAAI/bge-m3, 1024d) for all embedding operations.
-
 BATCH_SIZE = 32
-"""Batch size for embedding generation."""
+"""Batch size for chunking operations."""
 
 # Collection names for two-collection architecture
 # Format: {STUDY_NAME}_{dataset_type} - preserves hierarchical study-based naming
@@ -713,6 +642,25 @@ LOG_NAME = "reportalin"
 
 
 # ============================================================================
+# SECURITY / PHI CONFIGURATION
+# ============================================================================
+
+PHI_JURISDICTION = os.environ.get("PHI_JURISDICTION", "IN").upper()
+"""ISO 3166-1 alpha-2 jurisdiction code for PHI pattern selection.
+
+Supported values: 'IN' (India / DPDPA 2023), 'US' (United States / HIPAA).
+Override via ``PHI_JURISDICTION`` environment variable or ``config.yaml``
+``security.phi.jurisdiction``.
+"""
+
+PHI_PRESIDIO_ENABLED = os.environ.get("PHI_PRESIDIO_ENABLED", "true").lower() == "true"
+"""Whether to use Presidio NER as a supporting PHI detection layer."""
+
+PHI_PRESIDIO_THRESHOLD = float(os.environ.get("PHI_PRESIDIO_THRESHOLD", "0.6"))
+"""Minimum Presidio confidence score to accept a finding (0.0–1.0)."""
+
+
+# ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
 
@@ -733,7 +681,7 @@ def ensure_directories() -> None:
         - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/vector_db/`: Vector database storage base
         - `output/clean/`: De-identified JSONL, audit reports, variable registry
-        - `output/index/`: FAISS indexes per study
+        - `output/index/`: Search indexes per study
         - `output/keyvault/`: Encrypted mapping artifacts
         - `output/session_tmp/`: Ephemeral session data
 
@@ -776,10 +724,6 @@ def ensure_directories() -> None:
         PDF_EXTRACTIONS_DIR,
         DATASET_EXTRACTIONS_DIR,
         VECTOR_DB_DIR,
-        # FAISS/BM25 directories (v2.0)
-        FAISS_INDEX_DIR,
-        FAISS_SESSION_INDEX_DIR,
-        BM25_INDEX_DIR,
         # Canonical data zones (Phase 2)
         CLEAN_JSONL_DIR,
         CLEAN_AUDIT_DIR,

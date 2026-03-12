@@ -73,7 +73,7 @@ From: python:3.11-slim
     chmod 1777 /tmp/reportalin_sessions
 
     # Verify installation
-    uv run python -c "import streamlit; import faiss; import langchain; print('Core imports OK')"
+    uv run python -c "import streamlit; import langchain; print('Core imports OK')"
 
 %runscript
     #!/bin/bash
@@ -88,7 +88,6 @@ From: python:3.11-slim
     uv run python --version
     uv run python -c "import sys; assert sys.version_info >= (3, 10), 'Python 3.10+ required'"
     uv run python -c "import streamlit; print(f'Streamlit version: {streamlit.__version__}')"
-    uv run python -c "import faiss; print('FAISS OK')"
     uv run python -c "from cryptography.hazmat.primitives import hashes; print('Cryptography OK')"
     echo "All container tests passed!"
 

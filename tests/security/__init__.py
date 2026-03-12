@@ -1,5 +1,5 @@
 """
 Security Module Tests
 
-Tests for encrypted logging, nuclear clean, and RBAC.
+Tests for PHI sanitization, PHI gate, prompt injection, and zone guard.
 """

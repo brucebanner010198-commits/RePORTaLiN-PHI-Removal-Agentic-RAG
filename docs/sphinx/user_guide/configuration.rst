@@ -70,25 +70,26 @@ Example:
    LLM_TEMPERATURE = 0.0
    LLM_MAX_TOKENS = 4096
 
-Vector Search Configuration
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Chunking Configuration
+~~~~~~~~~~~~~~~~~~~~~~
 
-Configure FAISS vector search index settings:
+Configure text chunking settings (vector search backend was removed in v0.12):
 
-* ``STUDY_INDEX_DIR``: Directory for the FAISS index
-* ``FAISS_EMBEDDING_MODEL``: Embedding model for dense retrieval (default: BAAI/bge-m3)
-* ``CHUNK_SIZE``: Size of text chunks for embedding
+* ``CHUNK_SIZE``: Size of text chunks for downstream processing
 * ``CHUNK_OVERLAP``: Overlap between chunks
 
 Example:
 
 .. code-block:: python
 
-   STUDY_INDEX_DIR = "output/index/Indo-VAP"
-   FAISS_EMBEDDING_MODEL = "BAAI/bge-m3"
-   FAISS_EMBEDDING_DIM = 1024
    CHUNK_SIZE = 512
    CHUNK_OVERLAP = 64
+
+.. note::
+
+   FAISS, sentence-transformers, and BM25 were removed in v0.12.
+   The pipeline now produces chunked JSONL only. To add a search backend,
+   see the developer guide.
 
 De-identification Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -145,21 +146,20 @@ Add custom validation rules for specific fields:
 
    add_custom_validator("tb_status", validate_tb_status)
 
-Custom De-identification Rules
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Custom PHI Detection Patterns
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Add custom PII detection patterns:
+PHI detection rules are managed centrally in
+``scripts/security/phi_rules.py``, which provides a jurisdiction-aware
+registry of field-name patterns, regex patterns, and Presidio entity types
+for each supported jurisdiction (e.g. ``IN``, ``US``).
 
-.. code-block:: python
+The sanitizer (``scripts/security/phi_sanitizer.py``) uses a two-layer approach:
 
-   from scripts.deidentify import add_custom_pattern
+* **Layer 1** — Field-name-aware detection (authoritative for structured data)
+* **Layer 2** — Regex + Presidio sweep (for remaining free-text PHI)
 
-   # Add pattern for hospital ID format
-   add_custom_pattern(
-       name="hospital_id",
-       pattern=r"HID-\\d{6}",
-       replacement="[HOSPITAL_ID]"
-   )
+To add a new jurisdiction or custom patterns, see :doc:`/phi_jurisdiction`.
 
 Environment-Specific Configuration
 -----------------------------------
@@ -223,8 +223,8 @@ Error: "Input directory not found"
 
 Solution: Ensure all paths in `config.py` exist and are accessible
 
-**Index Build Errors**
+**Chunk Output Issues**
 
-Error: "FAISS index directory not found"
+Error: "No chunked output produced"
 
-Solution: Run ``make build-index`` and check ``STUDY_INDEX_DIR`` path and permissions
+Solution: Run ``make pipeline`` and check ``CHUNK_SIZE`` / ``CHUNK_OVERLAP`` values

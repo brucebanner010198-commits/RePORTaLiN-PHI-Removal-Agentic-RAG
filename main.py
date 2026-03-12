@@ -3,22 +3,23 @@
 
 This module provides the main entry point for the RePORTaLiN (Report India)
 clinical study data processing pipeline. It orchestrates a multi-step workflow
-that transforms raw Excel datasets into clean, structured, and optionally
-de-identified JSONL records suitable for analysis and vector database ingestion.
+that transforms raw Excel datasets into clean, structured, de-identified JSONL
+records suitable for analysis and vector database ingestion.
 
 The pipeline consists of the following stages:
     1. **Dictionary Loading (Step 0):** Parse and validate the data dictionary
        Excel file to understand field definitions, types, and constraints.
-    2. **Data Extraction (Step 1):** Convert Excel datasets to JSONL format,
+    2. **PDF Extraction (Step 1b):** Extract annotated PDFs to structured JSONL.
+    3. **Data Extraction (Step 1):** Convert Excel datasets to JSONL format,
        applying validation rules and creating both original and cleaned outputs.
-    3. **De-identification (Step 2):** Optional PHI/PII removal using country-
-       specific regex patterns, encryption, and date-shifting techniques.
-    4. **PHI Sanitization (Step 3):** Offline sanitization of raw JSONL to
-       produce clean-zone JSONL (no PHI).
+    4. **PHI Sanitization (Step 3):** Offline two-layer sanitization of raw
+       dataset JSONL to produce clean-zone JSONL (no PHI). Uses field-name-aware
+       detection (Layer 1) and regex/Presidio sweep (Layer 2). Mappings encrypted
+       via AES-256-GCM keyvault.
     5. **Variable Registry & Schemas (Step 4):** Build variable registry and
        per-form schemas from clean Trio sources.
-    6. **FAISS Indexing (Step 5):** Chunk clean JSONL and build FAISS vector
-       index for semantic search.
+    6. **Chunking (Step 5):** Chunk clean JSONL for downstream indexing.
+       (FAISS/embedding backend removed in v0.12; chunks produced only.)
 
 Architecture:
     The pipeline follows a fail-fast philosophy. Each step is wrapped in error
@@ -27,20 +28,20 @@ Architecture:
     are logged to both console and `.logs/` directory.
 
 Security:
-    - De-identification uses Fernet encryption (AES-128) for mapping storage
-    - Date shifting applies consistent random offsets per patient
-    - Country-specific patterns (Aadhaar, SSN, etc.) are validated via regex
-    - All encryption keys are managed securely in `config.py`
+    - PHI sanitization uses two-layer approach (field-name-aware + regex/Presidio)
+    - Mapping artifacts encrypted with AES-256-GCM via keyvault
+    - Zone guards enforce data/output separation at runtime
+    - All encryption keys managed in ``output/keyvault/`` (never in LLM path)
 
 Usage:
     Run the complete pipeline:
-        $ python main.py
+        $ python main.py --pipeline
 
-    Skip dictionary loading and enable de-identification:
-        $ python main.py --skip-dictionary --enable-deidentification
+    Skip dictionary loading:
+        $ python main.py --skip-dictionary
 
-    Process multiple countries with verbose logging:
-        $ python main.py -c IN US BR --verbose
+    Verbose logging:
+        $ python main.py --pipeline --verbose
 
 Example:
     >>> # Basic pipeline execution (requires data setup)
@@ -59,7 +60,7 @@ See Also:
     config.py: Central configuration and path management
     scripts.load_dictionary: Data dictionary parsing logic
     scripts.extract_data: Excel to JSONL conversion
-    scripts.deidentify: PHI/PII de-identification engine
+    scripts.security.phi_sanitizer: Canonical PHI sanitization (Phase 6)
 """
 
 import argparse
@@ -70,7 +71,6 @@ from pathlib import Path
 from typing import Any
 
 import config
-from scripts.deidentify import DeidentificationConfig, deidentify_dataset
 from scripts.extract_data import extract_excel_to_jsonl
 from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 from scripts.load_dictionary import load_study_dictionary
@@ -81,9 +81,8 @@ from scripts.utils import logging_system as log
 from scripts.variables.form_schema_builder import build_form_schemas
 from scripts.variables.registry_builder import build_variable_registry
 
-# Phase 5: FAISS indexing modules
+# Phase 5: Chunking modules (FAISS indexer removed in v0.12)
 from scripts.vector_db.clean_chunker import chunk_clean_jsonl
-from scripts.vector_db.faiss_indexer import build_faiss_index
 
 try:
     import argcomplete
@@ -188,7 +187,7 @@ def main() -> None:
     This is the main entry point for the RePORTaLiN pipeline. It parses command-
     line arguments, configures logging, validates the environment, and executes
     the multi-step workflow to process clinical study data from raw Excel files
-    to clean, structured, and optionally de-identified JSONL records.
+    to clean, structured, de-identified JSONL records.
 
     The function implements a sequential pipeline with optional step skipping:
 
@@ -202,10 +201,10 @@ def main() -> None:
         and creating both 'original/' (raw) and 'cleaned/' (validated) outputs.
         (Skip with `--skip-extraction`)
 
-    **Step 2 - De-identification (Optional):**
-        Removes PHI/PII using country-specific regex patterns, applies date
-        shifting, and encrypts mapping files. Enabled with
-        `--enable-deidentification` flag. (Skip with `--skip-deidentification`)
+    **Step 3 - PHI Sanitization:**
+        Two-layer offline sanitization of dataset JSONL. Field-name-aware
+        detection (Layer 1) + regex/Presidio sweep (Layer 2). Encrypted
+        mappings stored in keyvault (AES-256-GCM).
 
     Configuration and Validation:
         - All paths, study names, and settings are loaded from `config.py`
@@ -219,13 +218,7 @@ def main() -> None:
         **Workflow Control:**
             --skip-dictionary           Skip Step 0
             --skip-extraction           Skip Step 1
-            --skip-deidentification     Skip Step 2
-            --enable-deidentification   Enable PHI/PII de-identification
-
-        **De-identification Options:**
-            -c, --countries CODE [CODE ...]  Process specific countries (IN US BR)
-                                             or ALL for all patterns
-            --no-encryption             Disable mapping encryption (testing only)
+            --pipeline                  Run full pipeline: Extract → Sanitize → Registry → Index
 
         **Logging:**
             -v, --verbose               Enable DEBUG logging with full output
@@ -259,14 +252,13 @@ def main() -> None:
         - Verbose mode (`-v`): DEBUG level with full context and stack traces
         - All operations are logged to `.logs/<LOG_NAME>.log`
         - Shell completion available if `argcomplete` package is installed
-        - De-identification is opt-in and disabled by default for safety
 
     See Also:
         run_step: Wrapper for individual pipeline steps with error handling
         config.validate_config: Validates directory structure and settings
         scripts.load_dictionary.load_study_dictionary: Step 0 implementation
         scripts.extract_data.extract_excel_to_jsonl: Step 1 implementation
-        scripts.deidentify.deidentify_dataset: Step 2 implementation
+        scripts.security.phi_sanitizer.sanitize_raw_jsonl: Step 3 implementation
     """
     parser = argparse.ArgumentParser(
         prog="RePORTaLiN",
@@ -275,8 +267,7 @@ def main() -> None:
 Usage:
   %(prog)s                              # Run complete pipeline
   %(prog)s --skip-dictionary            # Skip dictionary, run extraction
-  %(prog)s --enable-deidentification    # Run pipeline with de-identification
-  %(prog)s -c IN US --verbose           # Multi-country with debug logging
+  %(prog)s --pipeline                   # Full pipeline: Extract → Sanitize → Registry → Index
 
 For detailed documentation, see the Sphinx docs or README.md
         """,
@@ -293,28 +284,6 @@ For detailed documentation, see the Sphinx docs or README.md
     )
     parser.add_argument(
         "--skip-extraction", action="store_true", help="Skip data extraction (Step 1)"
-    )
-    parser.add_argument(
-        "--skip-deidentification",
-        action="store_true",
-        help="Skip de-identification of extracted data (Step 2)",
-    )
-    parser.add_argument(
-        "--enable-deidentification",
-        action="store_true",
-        help="Enable PHI/PII de-identification with encryption",
-    )
-    parser.add_argument(
-        "--no-encryption",
-        action="store_true",
-        help="Disable encryption for mappings (testing only)",
-    )
-    parser.add_argument(
-        "-c",
-        "--countries",
-        nargs="+",
-        metavar="CODE",
-        help="Country codes (IN US ID BR etc.) or ALL. Default: IN",
     )
     parser.add_argument(
         "-v",
@@ -343,7 +312,7 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-index",
         action="store_true",
-        help="Chunk clean JSONL and build FAISS index in output/index/",
+        help="Chunk clean JSONL (indexing backend removed in v0.12; chunks only)",
     )
     parser.add_argument(
         "--pipeline",
@@ -430,72 +399,6 @@ For detailed documentation, see the Sphinx docs or README.md
     if args.extract_pdfs:
         run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
 
-    # De-identification step (opt-in for now)
-    if args.enable_deidentification and not args.skip_deidentification:
-
-        def run_deidentification():
-            # Input directory contains original/ and cleaned/ subdirectories
-            clean_dataset_dir = Path(config.DATASET_EXTRACTIONS_DIR)
-            # Process the parent directory to include both original/ and cleaned/
-            input_dir = clean_dataset_dir
-
-            # Output to dedicated deidentified directory within output
-            output_dir = Path(config.OUTPUT_DIR) / "deidentified" / config.STUDY_NAME
-
-            log.info(f"De-identifying dataset: {input_dir} -> {output_dir}")
-            log.info("Processing both 'original/' and 'cleaned/' subdirectories...")
-
-            # Parse countries argument
-            countries = None
-            if args.countries:
-                if "ALL" in [c.upper() for c in args.countries]:
-                    countries = ["ALL"]
-                else:
-                    countries = [c.upper() for c in args.countries]
-
-            # Configure de-identification
-            deid_config = DeidentificationConfig(
-                enable_encryption=not args.no_encryption,
-                enable_date_shifting=True,
-                enable_validation=True,
-                log_level=config.LOG_LEVEL,
-                countries=countries,
-                enable_country_patterns=True,
-            )
-
-            # Log configuration
-            country_display = countries or ["IN (default)"]
-            log.info(f"Countries: {', '.join(country_display)}")
-
-            # Run de-identification (will process subdirectories recursively)
-            stats = deidentify_dataset(
-                input_dir=input_dir,
-                output_dir=output_dir,
-                config=deid_config,
-                process_subdirs=True,  # Enable recursive processing
-            )
-
-            # Build consolidated completion message
-            completion_msg = (
-                f"De-identification complete:\n"
-                f"  Texts processed: {stats.get('texts_processed', 0)}\n"
-                f"  Total detections: {stats.get('total_detections', 0)}\n"
-                f"  Countries: {', '.join(stats.get('countries', ['N/A']))}\n"
-                f"  Unique mappings: {stats.get('total_mappings', 0)}\n"
-                f"  Output structure:\n"
-                f"    - {output_dir}/original/  (de-identified original files)\n"
-                f"    - {output_dir}/cleaned/   (de-identified cleaned files)"
-            )
-            log.info(completion_msg)
-
-            return stats
-
-        run_step("Step 2: De-identifying PHI/PII", run_deidentification)
-    elif args.skip_deidentification:
-        log.info("--- Skipping Step 2: De-identification ---")
-    else:
-        log.info("--- De-identification disabled (use --enable-deidentification to enable) ---")
-
     # Phase 3: Offline PHI sanitization (raw → clean dataset JSONL)
     if args.sanitize:
 
@@ -538,7 +441,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
 
-    # Phase 5: Chunk clean JSONL → FAISS index
+    # Phase 5: Chunk clean JSONL (FAISS indexer removed in v0.12)
     if args.build_index:
 
         def run_indexing():
@@ -546,12 +449,14 @@ For detailed documentation, see the Sphinx docs or README.md
             idx_dir = Path(config.STUDY_INDEX_DIR)
             log.info(f"Chunking: {clean_jsonl}")
             chunks = chunk_clean_jsonl(clean_jsonl)
-            log.info(f"Produced {len(chunks)} chunks → indexing into {idx_dir}")
-            result = build_faiss_index(chunks, idx_dir)
-            log.info(f"Index: {result.num_chunks} vectors, dim={result.embedding_dim}")
-            return result
+            log.info(f"Produced {len(chunks)} chunks (index dir: {idx_dir})")
+            log.warning(
+                "FAISS indexer removed in v0.12. Chunks produced but not indexed. "
+                "Integrate a replacement search backend to restore indexing."
+            )
+            return chunks
 
-        run_step("Step 5: Building FAISS Index", run_indexing)
+        run_step("Step 5: Chunking Clean JSONL", run_indexing)
 
     log.info("RePORTaLiN pipeline finished.")
 

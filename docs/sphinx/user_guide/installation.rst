@@ -56,9 +56,8 @@ The main dependencies include:
 
 * **pandas**: Data manipulation and analysis
 * **openpyxl**: Excel file reading/writing
-* **faiss-cpu**: Vector database for semantic search
-* **sentence-transformers**: Text embeddings
 * **pypdf/pdfplumber**: PDF processing
+* **cryptography**: AES-256-GCM keyvault encryption
 * **streamlit**: Web interface
 
 Optional Dependencies

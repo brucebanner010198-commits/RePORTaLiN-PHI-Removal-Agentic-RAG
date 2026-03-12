@@ -20,8 +20,6 @@ VERSIONS: dict[str, str] = {
     "variable_registry_schema": "1.0.0",  # Structure of variables.jsonl records
     # --- Pipeline strategies ---
     "chunking_strategy": "1.0.0",  # clean_chunker.py chunk logic + chunk_id hash
-    "embedding_model": "BAAI/bge-m3",  # Model used for FAISS dense embeddings
-    "faiss_index_format": "1.0.0",  # Index type + sidecar metadata layout
     # --- LLM interface ---
     "prompt_pack": "1.0.0",  # System/user prompt templates in prompt_pack.py
     # --- API ---

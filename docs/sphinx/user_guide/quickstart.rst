@@ -69,57 +69,56 @@ The extraction process:
 * Validates against the data dictionary
 * Saves extracted data in the specified format
 
-De-identify Extracted Data
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Sanitize Extracted Data (PHI Removal)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Remove personally identifiable information:
+Remove PHI from dataset JSONL using the canonical two-layer sanitizer:
 
 .. code-block:: bash
 
-   python scripts/deidentify.py
+   python main.py --pipeline
 
-De-identification includes:
+PHI sanitization includes:
 
-* Date shifting
-* Name removal/pseudonymization
-* Location generalization
-* Identifier hashing
+* Field-name-aware detection (Layer 1)
+* Regex + Presidio sweep (Layer 2)
+* Encrypted keyvault mapping storage
+* Audit report generation
 
-Working with Vector Database
+Working with Chunked Output
 -----------------------------
 
-Build FAISS Index
+Chunk Clean JSONL
 ~~~~~~~~~~~~~~~~~
 
-Build a vector index from clean JSONL:
+The pipeline produces chunked JSONL from clean data:
 
 .. code-block:: bash
 
-   # Build the full pipeline (extract → sanitize → index)
+   # Build the full pipeline (extract → sanitize → chunk)
    make pipeline STUDY=Indo-VAP
 
-   # Or build just the FAISS index
+   # Or chunk existing clean JSONL only
    make build-index STUDY=Indo-VAP
 
-Query the Index
-~~~~~~~~~~~~~~~
+.. note::
 
-Search for relevant information via the API:
+   FAISS indexing and sentence-transformers were removed in v0.12.
+   ``make build-index`` now produces chunked JSONL without indexing.
+   To integrate a search backend, see the developer guide.
+
+Use the API (Retrieval Stub)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The evidence retriever interface is preserved but raises
+``NotImplementedError`` since the FAISS backend was removed in v0.12.
+Query the LLM directly via the API instead:
 
 .. code-block:: python
 
-   from scripts.rag.evidence_retriever import retrieve_evidence
+   from scripts.api.query_pipeline import run_query
 
-   # Retrieve evidence for a question
-   evidence = retrieve_evidence(
-       query="tuberculosis screening criteria",
-       index_dir="output/index/Indo-VAP",
-       top_k=5,
-   )
-
-   for block in evidence.chunks:
-       print(f"Source: {block.source}")
-       print(f"Content: {block.text}")
+   result = run_query("tuberculosis screening criteria")
 
 Common Tasks
 ------------
@@ -151,10 +150,10 @@ Use the Makefile for common tasks:
 
 .. code-block:: bash
 
-   # Full pipeline: extract → sanitize → registry → FAISS index
+   # Full pipeline: extract → sanitize → registry → chunk
    make pipeline
 
-   # Rebuild FAISS index only
+   # Chunk existing clean JSONL only
    make build-index
 
    # Run tests

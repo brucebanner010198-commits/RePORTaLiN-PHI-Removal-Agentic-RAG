@@ -64,18 +64,15 @@ Directory Structure
    ├── __init__.py
    ├── conftest.py                    # Shared fixtures
    ├── fixtures/                      # Test data
-   │   ├── pdfs/
-   │   ├── excel/
-   │   └── dictionaries/
-   ├── unit/                          # Unit tests
-   │   ├── test_load_dictionary.py
-   │   ├── test_extract_data.py
-   │   └── test_deidentify.py
-   ├── integration/                   # Integration tests
-   │   ├── test_pipeline_integration.py
-   │   └── test_vector_db_integration.py
-   └── e2e/                           # End-to-end tests
-       └── test_full_pipeline.py
+   │   ├── golden/
+   │   └── trio_min/
+   ├── api/                           # API endpoint tests
+   ├── app/                           # Streamlit UI tests
+   ├── llm/                           # LLM client tests
+   ├── rag/                           # Evidence retriever tests
+   ├── security/                      # PHI, zone guard, prompt injection tests
+   ├── variables/                     # Variable registry/matcher tests
+   └── vector_db/                     # Indexing pipeline tests
 
 Naming Conventions
 ~~~~~~~~~~~~~~~~~~

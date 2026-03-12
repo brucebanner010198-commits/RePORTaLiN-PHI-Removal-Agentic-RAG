@@ -53,13 +53,14 @@ RePORTaLiN is a comprehensive data processing system designed for handling sensi
 - **Duplicate detection** and intelligent column handling
 - **Type conversion** with validation and error handling
 
-### 🔍 Vector Database & Semantic Search
-- **FAISS indexing**: Build local vector index from clean-zone JSONL
+### 🔍 Document Chunking
 - **PDF chunking**: Structure-aware chunking for annotated clinical forms
-- **JSONL chunking**: Convert clinical records to natural language for semantic search
+- **JSONL chunking**: Convert clinical records to natural language for retrieval
 - **Dynamic chunking**: Context-aware chunking with automatic document structure detection
-- **BAAI/bge-m3 embeddings**: 1024-dim multilingual embeddings for clinical text
-- **Batch processing**: Efficient indexing with progress tracking and error recovery
+- **Batch processing**: Efficient chunking with progress tracking and error recovery
+
+> **Note**: FAISS, sentence-transformers, and BM25 were removed in v0.12.
+> Chunking utilities remain for integration with external search backends.
 
 ### 🔧 Robust Configuration
 - **Enhanced error handling** - Gracefully handles missing directories and files
@@ -103,8 +104,8 @@ make quickstart
 make quickstart    — Sync deps → full pipeline → launch local stack
 make local         — Launch FastAPI + Streamlit (index must exist)
 
-make pipeline      — Extract → Sanitize → Registry → FAISS index
-make build-index   — Rebuild FAISS index only
+make pipeline      — Extract → Sanitize → Registry → Chunk
+make build-index   — Chunk clean JSONL only
 
 make serve         — FastAPI only  (port 8000)
 make app           — Streamlit only (port 8501)
@@ -125,34 +126,21 @@ VERBOSE=1 make <target>  — Run any target with --verbose
 
 > **LLM provider** is configured via `config/config.yaml` (`llm.provider`) and
 > the corresponding `*_API_KEY` environment variable.
->
-> **Embedding model**: The FAISS index uses `BAAI/bge-m3` (1024-dim) by default.
-> Rebuild after changing: `make nuke && make quickstart`
 
-> ⚠️ **Embedding Model Note**: The pre-built index shipped with the repo was
-> created with `all-MiniLM-L6-v2` (384-dim, 256-token limit). The system
-> auto-detects this at query time so searches still work, but retrieval quality
-> is **significantly better** with `BAAI/bge-m3` (1024-dim, 8192-token context,
-> multilingual). Rebuild for production use:
->
-> ```bash
-> make nuke && make quickstart
-> ```
+#### Document Chunking
 
-#### FAISS Indexing
-
-Build a FAISS index from clean-zone JSONL (the only supported indexing path):
+Chunk clean-zone JSONL for downstream retrieval:
 
 ```bash
-# Full pipeline: extract → sanitize → registry → index
+# Full pipeline: extract → sanitize → registry → chunk
 make pipeline
 
-# Index-only step (if clean JSONL already exists)
+# Chunk-only step (if clean JSONL already exists)
 make build-index
 ```
 
 **Input:** `output/clean/jsonl/{study}/datasets/cleaned/*.jsonl`
-**Output:** `output/index/{study}/`
+**Output:** Chunks ready for indexing by an external search backend
 
 #### Architecture Overview
 
@@ -162,20 +150,14 @@ make build-index
 └──────────────────┘      └────────┬─────────┘
                                    │
                                    ▼
-                          ┌──────────────────┐
-                          │   Embeddings     │
-                          │  (BAAI/bge-m3)   │
-                          └────────┬─────────┘
-                                   │
-                                   ▼
 ┌──────────────────┐      ┌──────────────────┐
-│  Clean JSONL     │─────▶│  JSONL Chunking  │──▶ FAISS Index
+│  Clean JSONL     │─────▶│  JSONL Chunking  │──▶ Chunks (for external index)
 └──────────────────┘      └──────────────────┘
 ```
 
 #### Requirements
 
-The vector database requires these additional dependencies (already included in `pyproject.toml`):
+Chunking dependencies are already included in `pyproject.toml`:
 
 ```bash
 # Dependencies are automatically installed with:
@@ -213,11 +195,15 @@ RePORTaLiN/
 │   ├── __init__.py
 │   ├── load_dictionary.py          # Data dictionary processor
 │   ├── extract_data.py             # Excel to JSONL extraction
+│   ├── extract_pdf_data.py         # Annotated PDF to JSONL extraction
+│   ├── security/                   # PHI sanitizer, PHI gate, zone guard, keyvault
+│   ├── variables/                  # Variable registry, form schemas, matcher
+│   ├── vector_db/                  # Chunking modules (JSONL + PDF)
+│   ├── llm/                        # Multi-provider LLM adapters
+│   ├── api/                        # FastAPI query pipeline
 │   └── utils/                      # Utility modules
 │       ├── __init__.py
-│       ├── country_regulations.py  # Country-specific privacy rules
-│       ├── deidentify.py          # De-identification engine
-│       └── logging.py              # Logging utilities
+│       └── logging_system.py       # Centralized logging
 ├── data/                           # Raw study data ONLY
 │   └── raw/                       # Raw Trio files (contains PHI)
 │       └── {STUDY}/
@@ -226,11 +212,10 @@ RePORTaLiN/
 │           └── data_dictionary/   # Field definitions
 ├── output/                         # ALL processed artifacts
 │   ├── clean/                     # De-identified JSONL + audit + variables
-│   ├── index/                     # FAISS indexes
+│   ├── chunks/                    # Chunked JSONL output
 │   ├── keyvault/                  # Encrypted mappings
 │   ├── data_dictionary_mappings/  # Processed dictionaries
-│   ├── {STUDY}/                   # Extracted JSONL records
-│   └── vector_db/                 # FAISS + BM25 storage
+│   └── {STUDY}/                   # Extracted JSONL records
 └── docs/                          # Documentation
     └── sphinx/                    # Sphinx documentation
         ├── conf.py
@@ -252,7 +237,7 @@ open _build/html/index.html  # macOS/Linux: xdg-open, Windows: start
 ### Pipeline Execution
 
 ```bash
-# Full pipeline (extract → sanitize → registry → FAISS index)
+# Full pipeline (extract → sanitize → registry → chunk)
 make pipeline
 
 # Or run directly via Python:
@@ -262,7 +247,7 @@ uv run python main.py --pipeline
 uv run python main.py --skip-dictionary
 uv run python main.py --skip-extraction
 
-# Rebuild FAISS index only (from existing clean JSONL)
+# Chunk existing clean JSONL only
 make build-index
 
 # De-identification (runs as part of the pipeline sanitization step)
@@ -417,20 +402,15 @@ This ensures version consistency across:
 - Documentation builds
 - All import statements
 
-### De-identification Module
+### PHI Sanitization
 
-De-identification runs as part of the full pipeline (`make pipeline`). For standalone use:
+PHI sanitization runs as part of the full pipeline (`make pipeline`). It uses the
+canonical two-layer approach in `scripts/security/phi_sanitizer.py`:
 
-```bash
-# List supported countries
-uv run python -m scripts.deidentify --list-countries
+- **Layer 1**: Field-name-aware detection (authoritative for structured data)
+- **Layer 2**: Regex + Presidio sweep for remaining free-text PHI
 
-# Direct de-identification
-uv run python -m scripts.deidentify \
-  --countries IN US \
-  --input-dir output/dataset/Indo-vap/cleaned \
-  --output-dir output/deidentified/Indo-vap
-```
+Mapping artifacts are encrypted via AES-256-GCM and stored under `output/keyvault/`.
 
 ## Troubleshooting
 
@@ -480,8 +460,6 @@ Falls back to [DATE-HASH] placeholders only when all format parsing attempts fai
 - `numpy` (>=2.0.0) - Numerical operations
 - `tqdm` (>=4.66.0) - Progress bars
 - `cryptography` (>=41.0.0) - Encryption
-- `faiss-cpu` (>=1.8.0) - Vector search
-- `sentence-transformers` (>=3.0.0) - Embeddings
 - `streamlit` (>=1.32.0) - Web interface
 
 See `pyproject.toml` for complete list with version constraints.
@@ -501,9 +479,9 @@ We welcome contributions! To contribute:
 
 > 📖 **Detailed contributing guidelines**: See [Contributing Guide](docs/sphinx/developer_guide/contributing.rst)
 
-### Quick: Adding a New Country
+### Quick: Adding PHI Patterns
 
-Edit `scripts/utils/country_regulations.py` to add country-specific regulations. See the [Extending Guide](docs/sphinx/developer_guide/extending.rst) for details.
+Add new PHI detection patterns to `scripts/security/phi_sanitizer.py`. See the [Contributing Guide](docs/sphinx/developer_guide/contributing.rst) for details.
 
 ## License
 

@@ -25,14 +25,19 @@ RePORTaLiN follows a three-stage data processing pipeline:
 2. **Data Extraction**: Extract data from PDF forms using LLM-based extraction
 3. **De-identification**: Remove PII according to regulatory requirements
 
-Vector Database Integration
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Text Chunking
+~~~~~~~~~~~~~~
 
-The toolkit includes a sophisticated vector database system for:
+The toolkit includes a text chunking system for:
 
-* Semantic search across extracted data
-* PDF document chunking and embedding
-* Adaptive embedding strategies for optimal retrieval
+* Breaking extracted data into processable text chunks
+* PDF document chunking with section awareness
+* Producing JSONL output for downstream search or LLM ingestion
+
+.. note::
+
+   FAISS indexing and embedding were removed in v0.12. The pipeline now
+   produces chunked JSONL only.
 
 LLM Integration
 ~~~~~~~~~~~~~~~

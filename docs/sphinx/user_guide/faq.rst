@@ -81,7 +81,6 @@ Or run individual stages:
 
    python scripts/load_dictionary.py
    python scripts/extract_data.py
-   python scripts/deidentify.py
 
 Can I run only part of the pipeline?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -92,7 +91,7 @@ Yes! Each stage can be run independently. Use the Makefile for convenience:
 
    make load-dict    # Load dictionary only
    make extract      # Extract data only
-   make deidentify   # De-identify only
+   make pipeline     # Full pipeline (extract → sanitize → index)
 
 How long does processing take?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -107,7 +106,7 @@ Typical processing rates:
 
 * Dictionary loading: <1 minute for most studies
 * Data extraction: 1-5 seconds per PDF page
-* De-identification: <1 second per record
+* De-identification: <1 second per record (PHI sanitizer)
 
 Data Extraction
 ---------------
@@ -182,20 +181,14 @@ Quasi-identifiers:
 * Ages (binned)
 * Detailed locations (generalized)
 
-Can I customize de-identification rules?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Can I customize PHI detection patterns?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes! Add custom patterns:
+Yes! Add custom patterns in ``scripts/security/phi_sanitizer.py``.
+The sanitizer uses a two-layer approach:
 
-.. code-block:: python
-
-   from scripts.deidentify import add_custom_pattern
-
-   add_custom_pattern(
-       name="custom_id",
-       pattern=r"ID-\\d{6}",
-       replacement="[REDACTED]"
-   )
+* **Layer 1** — Field-name-aware detection (authoritative for structured data)
+* **Layer 2** — Regex + Presidio sweep (for remaining free-text PHI)
 
 Is de-identification reversible?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -205,49 +198,37 @@ No, by design. De-identification is one-way to ensure privacy. The mapping betwe
 Vector Database
 ---------------
 
-What is the vector database used for?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+What is the chunking pipeline used for?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Semantic search across documents
-* Finding relevant CRF sections
-* Similarity-based retrieval
-* Context for LLM extraction
+* Breaking extracted data into text chunks for downstream processing
+* Producing JSONL suitable for ingestion by an external search backend
+* Providing context windows for LLM extraction
 
-How do I build the FAISS index?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. note::
+
+   FAISS, sentence-transformers, and BM25 were removed in v0.12.
+   The pipeline now produces chunked JSONL only. To integrate an external
+   search backend, see the developer guide.
+
+How do I chunk clean JSONL?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
-   # Full pipeline (extract → sanitize → chunk → index)
+   # Full pipeline (extract → sanitize → chunk)
    make pipeline STUDY=Indo-VAP
 
-   # Just the index
+   # Just the chunking step
    make build-index STUDY=Indo-VAP
 
-How do I query the index?
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+How do I add a custom search backend?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. code-block:: python
-
-   from scripts.rag.evidence_retriever import retrieve_evidence
-
-   evidence = retrieve_evidence(
-       query="tuberculosis screening",
-       index_dir="output/index/Indo-VAP",
-       top_k=5,
-   )
-
-Can I use custom embeddings?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The FAISS pipeline uses ``BAAI/bge-m3`` (1024-dim) by default.
-Configure the embedding model in ``config/config.yaml``:
-
-.. code-block:: yaml
-
-   faiss:
-     embedding_model: "BAAI/bge-m3"
-     embedding_dim: 1024
+The ``retrieve_evidence`` function in ``scripts/rag/evidence_retriever.py``
+currently raises ``NotImplementedError``. To add a new backend, implement
+a retrieval adapter and wire it into the evidence retriever. See the
+developer guide for architecture details.
 
 Troubleshooting
 ---------------

@@ -55,7 +55,6 @@ def init_session_state():
         "artifacts": [],
         "exports": [],
         # RAG components (lazy loaded)
-        "rag_graph": None,
         "retriever": None,
         "llm_adapter": None,
     }
@@ -171,7 +170,7 @@ def render_welcome():
 
     #### Key Features
 
-    - 🔍 **Hybrid Search**: FAISS dense vectors + BM25 sparse keywords
+    - 🔍 **Semantic Search**: Chunked clinical documents for retrieval
     - 🤖 **Agentic RAG**: Self-correcting answers with hallucination detection
     - 🔐 **Secure by Design**: Role-based access, encrypted logs, nuclear clean
     - 📊 **Data Analysis**: Built-in analyst agent for visualizations
@@ -191,10 +190,12 @@ def render_welcome():
         st.metric("Supported LLMs", "5", help="OpenAI, Anthropic, Google, Ollama, LlamaCpp")
 
     with col2:
-        st.metric("Search Types", "Hybrid", help="FAISS + BM25 with Cross-Encoder reranking")
+        st.metric("Search Types", "Chunked", help="Document chunking for retrieval")
 
     with col3:
-        st.metric("Security Level", "High", help="RBAC, encryption, nuclear clean")
+        st.metric(
+            "Security Level", "High", help="PHI sanitization, zone guards, keyvault encryption"
+        )
 
 
 if __name__ == "__main__":

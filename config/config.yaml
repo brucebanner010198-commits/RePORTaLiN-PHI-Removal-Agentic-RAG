@@ -70,47 +70,9 @@ llm:
     # Set CUSTOM_LLM_API_KEY env var for authentication
 
 # ============================================================
-# Embedding Model Configuration
+# NOTE: Embedding/FAISS/BM25 configuration removed in v0.12.
+# Chunking utilities remain; vector search is no longer bundled.
 # ============================================================
-embeddings:
-  provider: sentence-transformers
-  model: BAAI/bge-m3
-  dimension: 1024
-  batch_size: 32
-  normalize: true
-
-# ============================================================
-# Search & Retrieval Configuration
-# ============================================================
-search:
-  # Hybrid search settings
-  hybrid:
-    enabled: true
-    dense_weight: 0.7  # Weight for FAISS dense search
-    sparse_weight: 0.3  # Weight for BM25 sparse search
-
-  # FAISS settings
-  faiss:
-    index_type: IVFFlat  # Flat | IVFFlat | IVFPQ | HNSW
-    nlist: 100  # Number of clusters for IVF
-    nprobe: 10  # Number of clusters to search
-    use_gpu: false
-
-  # BM25 settings
-  bm25:
-    k1: 1.5
-    b: 0.75
-
-  # Reranking settings
-  reranker:
-    enabled: true
-    model: cross-encoder/ms-marco-MiniLM-L-6-v2
-    top_k: 10  # Number of results to rerank
-
-  # Retrieval settings
-  retrieval:
-    top_k: 10  # Number of results to return
-    min_score: 0.3  # Minimum similarity score
 
 # ============================================================
 # RAG Pipeline Configuration
@@ -217,6 +179,16 @@ security:
     enabled: true
     log_file: logs/audit.log
 
+  # PHI de-identification settings
+  phi:
+    # Jurisdiction for PHI pattern selection (ISO 3166-1 alpha-2)
+    # "IN" = India (DPDPA 2023), "US" = United States (HIPAA Safe Harbor)
+    jurisdiction: IN
+    # Enable Presidio NER as a supporting detection layer
+    presidio_enabled: true
+    # Minimum Presidio confidence score to accept a finding
+    presidio_threshold: 0.6
+
 # ============================================================
 # Data Paths Configuration
 # ============================================================
@@ -226,10 +198,6 @@ paths:
   cache_dir: cache/
   output_dir: output/
   logs_dir: logs/
-
-  # Index paths
-  faiss_index: cache/global_index/faiss_index.bin
-  bm25_index: cache/global_index/bm25_index.pkl
 
   # Model paths
   models_dir: models/

@@ -3,7 +3,7 @@
 # ============================================================================
 # Package manager: uv (required)
 # Python: 3.11+ (3.13 recommended)
-# Last Updated: December 9, 2025
+# Last Updated: March 12, 2026
 #
 # Installation:
 #   uv sync                    # Install all dependencies
@@ -33,7 +33,6 @@ keywords = [
     "phi-removal",
     "tuberculosis",
     "rag",
-    "vector-search",
     "llm",
     "nlp"
 ]
@@ -76,10 +75,9 @@ dependencies = [
     # -------------------------------------------------------------------------
     # Vector Database & Semantic Search
     # -------------------------------------------------------------------------
-    "faiss-cpu>=1.8.0,<2.0.0",
-    "rank-bm25>=0.2.2,<1.0.0",
-    # Embeddings & Text Processing
-    "sentence-transformers>=3.0.0,<4.0.0",
+    # NOTE: FAISS, sentence-transformers, and BM25 removed in v0.12 refactor.
+    # Chunking utilities (clean_chunker, pdf_chunking) remain for future use.
+    # Text Processing (for chunking)
     "nltk>=3.8.1,<4.0.0",
     "tiktoken>=0.12.0,<1.0.0",
     "langchain-text-splitters>=0.0.1,<1.0.0",
@@ -269,13 +267,6 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]  # Allow unused imports in __init__.py
 "tests/*" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, blind except in fixtures
-# Intentional late imports after version-guard blocks
-"scripts/utils/doc_maintenance_toolkit.py" = ["E402"]
-# Availability-check imports (imported to test presence, not used)
-"scripts/vector_db/adaptive_embeddings.py" = ["F401"]
-"scripts/agents/analyst_agent.py" = ["F401"]
-"scripts/deidentify.py" = ["F401", "F402"]  # availability check + loop var shadows import
-"scripts/utils/country_regulations.py" = ["F402"]  # loop var shadows import (field)
 
 [tool.ruff.lint.isort]
 known-first-party = ["scripts", "config"]
@@ -296,9 +287,6 @@ exclude = [
 
 [[tool.mypy.overrides]]
 module = [
-    "sentence_transformers.*",
-    "faiss.*",
-    "rank_bm25.*",
     "langgraph.*",
     "streamlit.*",
     "llama_cpp.*",

@@ -2,7 +2,7 @@
 
 Verifies the exact 9-step execution order from §7.2:
   1. PHI gate on user question → blocks PHI
-  2. Retrieve evidence from FAISS
+  2. Retrieve evidence (mocked — FAISS removed in v0.12)
   3. PHI gate on evidence → blocks PHI
   4. Compute ALLOWED_VARIABLES
   5. Call LLM with Prompt Pack
@@ -69,7 +69,7 @@ class TestValidateVariables:
 
 
 class TestExecuteQuery:
-    """Test the full pipeline with mocked FAISS/LLM."""
+    """Test the full pipeline with mocked retrieval/LLM."""
 
     @pytest.fixture()
     def mock_env(self, tmp_path: Path):

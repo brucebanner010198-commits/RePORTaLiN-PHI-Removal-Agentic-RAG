@@ -130,36 +130,28 @@ Data Extraction
 * **LLM-based**: For variable layouts
 * **Hybrid**: Combine both approaches
 
-De-identification
-~~~~~~~~~~~~~~~~~
+De-identification (PHI Sanitization)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/deidentify.py``
+**Location:** ``scripts/security/phi_sanitizer.py``
 
-**Purpose:** Remove or pseudonymize PII
+**Purpose:** Remove or pseudonymize PHI from dataset JSONL
 
 **Key Components:**
 
-* **PII Detector**: Identify PII fields and patterns
-* **Transformers**: Apply de-identification methods
-* **Validator**: Verify PII removal
-* **Auditor**: Generate audit trail
-
-**De-identification Methods:**
-
-* Date shifting with random offsets
-* Name removal/pseudonymization
-* Location generalization
-* Identifier hashing with secure salt
-* Free-text redaction using NER
+* **Layer 1 — Field-name-aware**: Authoritative for structured data
+* **Layer 2 — Regex + Presidio**: Sweep for remaining free-text PHI
+* **Keyvault**: Encrypted mapping storage (AES-256-GCM)
+* **Audit**: Generate PHI audit trail
 
 **Data Flow:**
 
-1. Identify PII fields from dictionary
-2. Apply transformations by field type
-3. Scan free text for PII patterns
-4. Generate de-identification map (secure storage)
-5. Validate no PII remains
-6. Generate audit report
+1. Identify PHI fields from field names (Layer 1)
+2. Sweep free text for remaining PHI patterns (Layer 2)
+3. Pseudonymize or sanitize as required
+4. Store encrypted mappings in keyvault
+5. Generate audit report
+6. Output clean dataset JSONL
 
 Supporting Services
 -------------------
@@ -169,17 +161,17 @@ Vector Database Service
 
 **Location:** ``scripts/vector_db/``
 
-**Purpose:** Semantic search and document retrieval
+**Purpose:** Document chunking for retrieval
+
+.. note::
+   FAISS, sentence-transformers, and BM25 were removed in v0.12.
+   Only chunking utilities remain.
 
 **Key Modules:**
 
-* ``faiss_backend.py``: FAISS-based vector storage and retrieval
-* ``faiss_indexer.py``: FAISS index builder from clean chunks
 * ``clean_chunker.py``: Clean JSONL chunking for indexing
-* ``embeddings.py``: Text embedding generation
-* ``adaptive_embeddings.py``: Context-aware embeddings
-* ``pdf_chunking.py``: PDF text chunking
-* ``jsonl_chunking_nl.py``: JSONL chunking
+* ``pdf_chunking.py``: PDF text chunking with structure awareness
+* ``jsonl_chunking_nl.py``: NL text extraction and chunking (used by pdf_chunking)
 
 **Architecture:**
 
@@ -196,13 +188,8 @@ Vector Database Service
           │
           ▼
    ┌─────────────┐
-   │  Embeddings │
-   └──────┬──────┘
-          │
-          ▼
-   ┌─────────────┐
-   │    FAISS    │
-   │    Index    │
+   │   Chunks    │
+   │  (output)   │
    └─────────────┘
 
 LLM Adapters
@@ -230,54 +217,17 @@ LLM Adapters
 Cache Service
 ~~~~~~~~~~~~~
 
-**Location:** ``scripts/cache/``
-
-**Purpose:** Cache expensive operations
-
-**Use Cases:**
-
-* LLM responses (avoid re-extraction)
-* Parsed PDF content
-* Validation results
-* Embedding vectors
+(Removed — not part of Phase 1–8 pipeline.)
 
 Utilities
 ---------
 
-Country Regulations
-~~~~~~~~~~~~~~~~~~~
+Logging System
+~~~~~~~~~~~~~~
 
-**Location:** ``scripts/utils/country_regulations.py``
+**Location:** ``scripts/utils/logging_system.py``
 
-**Purpose:** Manage regulatory requirements by region
-
-**Key Functions:**
-
-* ``get_pii_fields(region)``: Get PII fields for region
-* ``get_date_shift_rules(region)``: Get date shifting rules
-* ``validate_compliance(data, region)``: Check compliance
-
-Document Maintenance Toolkit
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/utils/doc_maintenance_toolkit.py``
-
-**Purpose:** Maintain documentation quality
-
-**Key Functions:**
-
-* ``check_docstrings(filepath)``: Verify docstring presence
-* ``generate_docstring_template(func)``: Generate templates
-* ``validate_examples(docstring)``: Test docstring examples
-
-Data Structure Migration
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/utils/migrate_data_structure.py``
-
-**Purpose:** Migrate data between schema versions
-
-**Key Functions:**
+**Purpose:** Centralized logging with dual output, color-coded severity, configurable verbosity
 
 * ``migrate_to_version(data, target_version)``: Version migration
 * ``validate_schema(data, schema)``: Schema validation
@@ -385,12 +335,14 @@ LLM Integration
 * **Anthropic API**: Claude models (future)
 * **Langchain**: LLM orchestration (future)
 
-Vector Database
-~~~~~~~~~~~~~~~
+Document Chunking
+~~~~~~~~~~~~~~~~~
 
-* **FAISS**: Vector storage and similarity search
-* **sentence-transformers**: Text embeddings (BAAI/bge-m3)
-* **HuggingFace**: Embedding models
+* **NLTK/tiktoken**: Tokenization and text processing
+* **langchain-text-splitters**: Document splitting
+
+.. note::
+   FAISS, sentence-transformers, and BM25 were removed in v0.12.
 
 Development Tools
 ~~~~~~~~~~~~~~~~~

@@ -2,8 +2,8 @@
 
 This package provides the core data processing functionality for the RePORTaLiN
 (Report India) clinical study pipeline. It contains modules for loading data
-dictionaries, extracting raw data from Excel files, de-identifying PHI/PII,
-and ingesting data into vector databases for semantic search.
+dictionaries, extracting raw data from Excel files, sanitizing PHI, building
+variable registries, and ingesting data into vector databases for semantic search.
 
 Package Architecture:
     The scripts package is organized into functional subpackages:
@@ -12,19 +12,17 @@ Package Architecture:
         - load_dictionary: Parse and validate data dictionary Excel files
         - extract_data: Convert Excel datasets to JSONL format
         - extract_pdf_data: Convert annotated PDFs to JSONL format
-        - deidentify: Remove PHI/PII using country-specific patterns
 
     **Utility Subpackages**:
-        - utils/: Logging, country regulations, migration tools
-        - vector_db/: Vector database ingestion and search
-        - llm/: Large language model adapters
-        - session/: Session management
-        - cache/: Multi-level caching
-        - agents/: Analyst agent and sandbox executor
-        - security/: Encrypted logging, RBAC, nuclear clean
+        - utils/: Logging system
+        - vector_db/: Document chunking (JSONL + PDF)
+        - llm/: Multi-provider LLM adapters
+        - security/: PHI sanitizer, PHI gate, zone guard, keyvault
+        - variables/: Variable registry, form schema builder, variable matcher
+        - api/: FastAPI query pipeline and models
 
 Public API:
-    The package exposes two primary functions for the main pipeline:
+    The package exposes primary functions for the main pipeline:
 
     - load_study_dictionary: Parse data dictionary Excel → JSON
     - extract_excel_to_jsonl: Convert Excel datasets → JSONL records
@@ -49,15 +47,15 @@ Example:
 
 Notes:
     - This __init__.py establishes the public API for the scripts package
-    - Only load_dictionary and extract_data are exposed at the top level
-    - Other modules (deidentify, vector_db, etc.) must be imported explicitly
+    - Only load_dictionary, extract_data, and extract_pdf_data are exposed at the top level
+    - Other modules (vector_db, security, etc.) must be imported explicitly
     - Version is imported from root __version__.py for consistency
-    - Data processing imports are lazy to allow importing security/agents without pandas
+    - Data processing imports are lazy to allow importing subpackages without pandas
 
 See Also:
     main.py: Orchestrates the pipeline using these functions
     config.py: Provides configuration for all scripts
-    scripts.deidentify: PHI/PII de-identification (not in __all__)
+    scripts.security.phi_sanitizer: Canonical PHI sanitization (Phase 6)
     scripts.vector_db: Vector database ingestion (subpackage)
 """
 

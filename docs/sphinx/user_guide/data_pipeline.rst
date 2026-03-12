@@ -218,31 +218,26 @@ Process
 Output
 ~~~~~~
 
-* De-identified dataset
-* De-identification mapping (secure storage)
-* Audit trail
+* Clean dataset JSONL (no PHI)
+* Encrypted mapping artifacts (keyvault)
+* PHI audit report
 
 Example Usage
 ~~~~~~~~~~~~~
 
+PHI sanitization runs as part of the main pipeline:
+
 .. code-block:: python
 
-   from scripts.deidentify import deidentify_dataset
+   from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 
-   # De-identify extracted data
-   deidentified_data = deidentify_dataset(
-       data=extracted_data,
-       compliance_region="USA",  # HIPAA compliance
-       date_shift_days=365
-   )
-
-   # Verify de-identification
-   print(f"Removed {deidentified_data.pii_removed_count} PII fields")
+   # Sanitize raw dataset JSONL
+   result = sanitize_raw_jsonl()
 
 Configuration Options
 ~~~~~~~~~~~~~~~~~~~~~
 
-* ``DEIDENTIFY_ENABLED``: Enable/disable de-identification
+* PHI sanitization is mandatory and runs automatically in the pipeline
 * ``COMPLIANCE_REGION``: "USA" (HIPAA), "EU" (GDPR), "Singapore" (PDPA)
 * ``DATE_SHIFT_DAYS``: Days to shift dates (random offset)
 * ``HASH_SALT``: Salt for identifier hashing
@@ -299,8 +294,8 @@ Run each stage individually:
    # Stage 2: Extract data
    python scripts/extract_data.py
 
-   # Stage 3: De-identify
-   python scripts/deidentify.py
+   # Stage 3: PHI sanitization (runs as part of full pipeline)
+   python main.py --pipeline
 
 Pipeline Monitoring
 -------------------

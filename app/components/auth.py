@@ -3,7 +3,7 @@ Authentication Component
 
 Config-driven local authentication for RePORTaLiN.
 Users are defined in ``config/users.json`` (SHA-256 hashed passwords).
-Supports role-based access control aligned with ``scripts.security.rbac``.
+Supports role-based access control.
 """
 
 import hashlib
@@ -14,10 +14,10 @@ from typing import Any
 
 import streamlit as st
 
-# Default path to the user store referenced by config.yaml → security.rbac.users_file
+# Default path to the user store referenced by config/users.json
 _USERS_FILE = Path(__file__).parent.parent.parent / "config" / "users.json"
 
-# ── Role definitions (aligned with scripts.security.rbac.Role values) ─────
+# ── Role definitions ─────
 
 ROLES: dict[str, dict[str, Any]] = {
     "admin": {

@@ -186,23 +186,8 @@ def render_data_config_step():
 
     # Check if global index exists
     if global_index_path and Path(global_index_path).exists():
-        st.success("✅ Global index found")
-
-        # Show index info
-        faiss_path = Path(global_index_path) / "faiss.index"
-        bm25_path = Path(global_index_path) / "bm25.pkl"
-
-        col1, col2 = st.columns(2)
-        with col1:
-            if faiss_path.exists():
-                st.caption(f"FAISS: {faiss_path.stat().st_size / 1024:.1f} KB")
-            else:
-                st.caption("FAISS: Not found")
-        with col2:
-            if bm25_path.exists():
-                st.caption(f"BM25: {bm25_path.stat().st_size / 1024:.1f} KB")
-            else:
-                st.caption("BM25: Not found")
+        st.success("✅ Global index directory found")
+        st.caption(f"Path: {global_index_path}")
     elif global_index_path:
         st.warning("⚠️ Global index not found at this path")
 

@@ -109,6 +109,9 @@ __all__ = [
     "log_errors",
     "log_time",
     "log_execution_time",
+    # PHI audit logging
+    "get_phi_audit_logger",
+    "phi_audit_event",
     # Constants
     "SUCCESS",
     "MODULE_CATEGORY_MAP",
@@ -132,12 +135,11 @@ MODULE_CATEGORY_MAP = {
     # Data Cleaning and Processing
     "scripts.extract_data": "data_cleaning_and_processing",
     "scripts.load_dictionary": "data_cleaning_and_processing",
-    "scripts.deidentify": "data_cleaning_and_processing",
+    "scripts.security.phi_sanitizer": "data_cleaning_and_processing",
     # RAG - Data Ingestion
     "scripts.vector_db.pdf_chunking": "RAG/data_ingestion",
     "scripts.vector_db.jsonl_chunking_nl": "RAG/data_ingestion",
-    "scripts.vector_db.embeddings": "RAG/data_ingestion",
-    "scripts.vector_db.adaptive_embeddings": "RAG/data_ingestion",
+    "scripts.vector_db.clean_chunker": "RAG/data_ingestion",
     # Main application
     "__main__": "main",
     "main": "main",
@@ -291,12 +293,12 @@ def _get_log_category(module_name: str) -> str:
 
     Category Structure:
         - data_cleaning_and_processing: Data extraction, loading, deidentification
-        - RAG/data_ingestion: Vector database, embeddings, PDF/JSONL ingestion
+        - RAG/data_ingestion: Document chunking, PDF/JSONL ingestion
         - main: Main application and unmapped modules
 
     Args:
         module_name: The full module name (e.g., 'scripts.extract_data',
-            'scripts.vector_db.embeddings', '__main__').
+            'scripts.vector_db.clean_chunker', '__main__').
 
     Returns:
         The log category string corresponding to the module. Returns 'main'
@@ -305,7 +307,7 @@ def _get_log_category(module_name: str) -> str:
     Example:
         >>> _get_log_category('scripts.extract_data')
         'data_cleaning_and_processing'
-        >>> _get_log_category('scripts.vector_db.embeddings')
+        >>> _get_log_category('scripts.vector_db.clean_chunker')
         'RAG/data_ingestion'
         >>> _get_log_category('unknown_module')
         'main'
@@ -459,12 +461,12 @@ def setup_logging(
         Verbose mode with JSON output::
 
             logger = setup_logging(
-                module_name='scripts.vector_db.embeddings',
+                module_name='scripts.vector_db.clean_chunker',
                 log_level='DEBUG',
                 verbose=True,
                 json_format=True
             )
-            # Creates .logs/RePORTaLiN/RAG/data_ingestion/embeddings_20240115_103000.log
+            # Creates .logs/RePORTaLiN/RAG/data_ingestion/clean_chunker_20240115_103000.log
 
         Using environment variables::
 
@@ -742,6 +744,172 @@ def get_log_file_path() -> str | None:
         analysis.
     """
     return _log_file_path
+
+
+# ---------------------------------------------------------------------------
+# PHI Audit Logger — dedicated structured logging for PHI events
+# ---------------------------------------------------------------------------
+
+_phi_audit_logger: logging.Logger | None = None
+_phi_audit_lock = threading.Lock()
+
+
+def get_phi_audit_logger(
+    *,
+    log_dir: str | None = None,
+    verbose: bool | None = None,
+) -> logging.Logger:
+    """Return a dedicated PHI audit logger (separate from the main logger).
+
+    The PHI audit logger writes structured JSON entries for every PHI-related
+    event: sanitization runs, gate checks, pattern matches, and jurisdiction
+    changes.  It writes to a dedicated ``phi_audit.log`` file to keep PHI
+    events easily searchable and auditable without mixing into the normal
+    application log stream.
+
+    Logging modes are preserved:
+      * **Default mode**: PHI events go only to the audit log file (JSON).
+      * **Verbose/debug mode**: PHI events also appear on the console with
+        full structured detail (same as the main verbose logger behaviour).
+
+    The logger is safe to call before :func:`setup_logging` — it creates its
+    own handler lazily on first use.
+
+    Args:
+        log_dir: Base directory for the PHI audit log. Defaults to
+            ``LOG_DIR`` env var or ``.logs/RePORTaLiN/security``.
+        verbose: If *True*, also emit PHI audit events to the console at
+            DEBUG level (mirrors the main logger's verbose mode). If *None*,
+            auto-detects from ``LOG_VERBOSE`` env var.
+
+    Returns:
+        A :class:`logging.Logger` configured for PHI audit output.
+
+    Example:
+        >>> phi_log = get_phi_audit_logger()
+        >>> phi_log.info("PHI gate check", extra={"event": "phi_gate",
+        ...     "jurisdiction": "IN", "blocked": True, "findings": ["AADHAAR"]})
+    """
+    global _phi_audit_logger
+
+    if _phi_audit_logger is not None:
+        return _phi_audit_logger
+
+    with _phi_audit_lock:
+        if _phi_audit_logger is not None:
+            return _phi_audit_logger
+
+        # Resolve verbose from env if not explicitly passed
+        if verbose is None:
+            verbose = os.getenv("LOG_VERBOSE", "").lower() == "true"
+
+        # Create a separate logger that does NOT propagate to root
+        logger = logging.getLogger("reportalin.phi_audit")
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        logger.handlers.clear()
+
+        # --- File handler: always JSON, always DEBUG ---
+        logs_root = log_dir or os.getenv("LOG_DIR", ".logs")
+        audit_dir = Path(logs_root) / "RePORTaLiN" / "security"
+        audit_dir.mkdir(parents=True, exist_ok=True)
+        audit_file = audit_dir / "phi_audit.log"
+
+        file_handler = logging.handlers.RotatingFileHandler(
+            audit_file,
+            maxBytes=10 * 1024 * 1024,
+            backupCount=10,
+            encoding="utf-8",
+        )
+        file_handler.setLevel(logging.DEBUG)
+        file_handler.setFormatter(JSONFormatter())
+        logger.addHandler(file_handler)
+
+        # --- Console handler: only in verbose/debug mode ---
+        if verbose:
+            console = logging.StreamHandler(sys.stdout)
+            console.setLevel(logging.DEBUG)
+            console.setFormatter(
+                CustomFormatter(
+                    "%(asctime)s [PHI-AUDIT] %(levelname)s: %(message)s",
+                    datefmt="%H:%M:%S",
+                )
+            )
+            logger.addHandler(console)
+
+        _phi_audit_logger = logger
+
+    return _phi_audit_logger
+
+
+def phi_audit_event(
+    event_type: str,
+    *,
+    jurisdiction: str = "",
+    blocked: bool | None = None,
+    findings: list[str] | tuple[str, ...] | None = None,
+    redactions: int | None = None,
+    file: str = "",
+    detail: str = "",
+) -> None:
+    """Convenience function to emit a structured PHI audit event.
+
+    This writes a single structured event to the PHI audit log.  It respects
+    the logging mode: in normal mode only the file receives the event; in
+    verbose/debug mode it also shows on the console.
+
+    Args:
+        event_type: Short label for the event (e.g. ``"sanitize_run"``,
+            ``"gate_check"``, ``"gate_block"``).
+        jurisdiction: ISO 3166-1 alpha-2 jurisdiction code.
+        blocked: Whether a gate check resulted in blocking.
+        findings: List of PHI category labels detected.
+        redactions: Number of redactions performed (for sanitize events).
+        file: Source file path associated with the event (if any).
+        detail: Free-text detail (must NOT contain raw PHI).
+
+    Example:
+        >>> phi_audit_event(
+        ...     "gate_block",
+        ...     jurisdiction="IN",
+        ...     blocked=True,
+        ...     findings=["AADHAAR", "EMAIL"],
+        ... )
+    """
+    audit_log = get_phi_audit_logger()
+    extra: dict[str, Any] = {
+        "event": event_type,
+        "jurisdiction": jurisdiction,
+    }
+    if blocked is not None:
+        extra["blocked"] = blocked
+    if findings:
+        extra["findings"] = list(findings)
+    if redactions is not None:
+        extra["redactions"] = redactions
+    if file:
+        extra["file"] = file
+    if detail:
+        extra["detail"] = detail
+
+    # Choose log level based on whether something was blocked
+    if blocked:
+        audit_log.warning(
+            "PHI %s: jurisdiction=%s blocked=%s findings=%s",
+            event_type,
+            jurisdiction,
+            blocked,
+            findings or [],
+            extra={"extra": extra},
+        )
+    else:
+        audit_log.info(
+            "PHI %s: jurisdiction=%s findings=%s",
+            event_type,
+            jurisdiction,
+            findings or [],
+            extra={"extra": extra},
+        )
 
 
 def cleanup_old_logs(

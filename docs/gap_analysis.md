@@ -19,24 +19,24 @@
 | Variable matcher | ✅ Working | 20+ tests | `scripts/variables/variable_matcher.py` |
 | Form schema builder | ✅ Working | Untested separately | `scripts/variables/form_schema_builder.py` |
 | Clean chunker | ✅ Working | Pipeline E2E | `scripts/vector_db/clean_chunker.py` |
-| FAISS indexer | ✅ Working | Pipeline E2E | `scripts/vector_db/faiss_indexer.py` |
-| Evidence retriever | ✅ Working | E2E tests | `scripts/rag/evidence_retriever.py` |
+| Evidence retriever | ⚠️ Stub | Raises NotImplementedError | `scripts/rag/evidence_retriever.py` |
 | Query pipeline (9-step) | ✅ Working | Mock-LLM tests | `scripts/api/query_pipeline.py` |
 | Prompt pack | ✅ Working | Unit tests | `scripts/llm/prompt_pack.py` |
 | FastAPI endpoints | ✅ Working | HTTP tests | `scripts/api/app.py` |
 | Zone guard | ✅ Working | 10+ tests | `scripts/security/zone_guard.py` |
 | Keyvault (AES-GCM) | ✅ Working | Round-trip tests | `scripts/security/keyvault.py` |
 
-### ✅ Vector DB / Search Infrastructure
+### ✅ Chunking
 
 | Component | Status | Tests | Location |
 |---|---|---|---|
-| FAISS backend | ✅ Working | 25+ tests | `scripts/vector_db/faiss_backend.py` |
-| BM25 backend | ✅ Working | 25+ tests | `scripts/vector_db/bm25_backend.py` |
-| Cross-encoder reranker | ✅ Working | 20+ tests | `scripts/vector_db/cross_encoder_reranker.py` |
-| Hybrid retriever (RRF) | ✅ Working | 20+ tests | `scripts/vector_db/hybrid_retriever.py` |
-| HyDE expansion | ✅ Working | 35+ tests | `scripts/vector_db/hyde_expansion.py` |
-| Adaptive embeddings | ✅ Working | Via pipeline | `scripts/vector_db/adaptive_embeddings.py` |
+| Clean chunker | ✅ Working | Pipeline E2E | `scripts/vector_db/clean_chunker.py` |
+| PDF chunking | ✅ Working | Pipeline E2E | `scripts/vector_db/pdf_chunking.py` |
+| JSONL NL chunking | ✅ Working | Pipeline E2E | `scripts/vector_db/jsonl_chunking_nl.py` |
+
+> **Note:** FAISS indexer, BM25, cross-encoder reranker, HyDE,
+> adaptive embeddings, and faiss_backend were all removed in v0.12.
+> The pipeline now produces chunked JSONL only.
 
 ### ✅ LLM Adapter Layer
 
@@ -88,7 +88,7 @@
 
 **Files:** `scripts/vector_db/ingest_pdfs.py`, `scripts/vector_db/ingest_records.py` — **Deleted.**
 **Status:** Scripts removed. CLI flags `--ingest-pdfs`/`--ingest-records` removed from `main.py`.
-All indexing now uses `--build-index` (FAISS).
+All indexing and FAISS-related code was removed in v0.12. The pipeline now produces chunked JSONL only.
 
 ### ~~3D. No `make verify` target~~ → CLOSED
 

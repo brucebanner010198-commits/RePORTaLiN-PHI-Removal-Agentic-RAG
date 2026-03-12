@@ -452,13 +452,12 @@ Adding LLM Provider Support
 5. Add integration tests
 6. Document in configuration guide
 
-Adding De-identification Rule
+Adding PHI Detection Pattern
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-1. Add pattern to ``scripts/deidentify.py``
-2. Update ``country_regulations.py`` if region-specific
-3. Add test cases
-4. Document in user guide
+1. Add pattern to ``scripts/security/phi_sanitizer.py``
+2. Add test cases
+3. Document in user guide
 
 Issue Tracking
 --------------

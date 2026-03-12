@@ -207,7 +207,6 @@ def init_session_state():
         "artifacts": [],
         "exports": [],
         # RAG components
-        "rag_graph": None,
         "retriever": None,
         # UI state
         "current_page": "login",

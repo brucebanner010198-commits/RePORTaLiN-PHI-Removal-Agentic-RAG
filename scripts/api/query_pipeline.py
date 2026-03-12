@@ -2,7 +2,7 @@
 
 Steps (each must complete before the next):
   1. PHI gate on user question
-  2. Retrieve evidence chunks from FAISS (clean-only)
+  2. Retrieve evidence chunks (clean-only)
   3. PHI gate on evidence chunks
   4. Compute ALLOWED_VARIABLES from registry + evidence
   5. Call LLM using the Prompt Pack
@@ -73,7 +73,7 @@ def execute_query(
 
     Args:
         question: Raw user question.
-        index_dir: Path to FAISS index directory (clean zone).
+        index_dir: Path to index directory (clean zone).
         registry_path: Path to variables.jsonl or its directory.
         llm_generate: Callable that takes (system_prompt, user_prompt) and returns str.
         top_k: Number of evidence chunks to retrieve.
@@ -91,7 +91,7 @@ def execute_query(
             warnings=[f"PHI detected in question: {', '.join(gate_q.findings)}"],
         )
 
-    # ── Step 2: Retrieve evidence from FAISS ──
+    # ── Step 2: Retrieve evidence ──
     evidence: EvidenceBlock = retrieve_evidence(question, index_dir, top_k=top_k)
     if not evidence.chunks:
         return QueryResponse(

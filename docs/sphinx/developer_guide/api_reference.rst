@@ -52,7 +52,31 @@ Data Extraction
 De-identification
 ~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.deidentify
+.. automodule:: scripts.security.phi_sanitizer
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+PHI Gate
+~~~~~~~~
+
+.. automodule:: scripts.security.phi_gate
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Zone Guard
+~~~~~~~~~~
+
+.. automodule:: scripts.security.zone_guard
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Keyvault
+~~~~~~~~
+
+.. automodule:: scripts.security.keyvault
    :members:
    :undoc-members:
    :show-inheritance:
@@ -68,32 +92,8 @@ Logging System
    :undoc-members:
    :show-inheritance:
 
-Country Regulations
-~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.utils.country_regulations
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Document Maintenance Toolkit
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.utils.doc_maintenance_toolkit
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Vector Database
 ---------------
-
-FAISS Backend
-~~~~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.faiss_backend
-   :members:
-   :undoc-members:
-   :show-inheritance:
 
 Clean Chunker
 ~~~~~~~~~~~~~
@@ -103,13 +103,8 @@ Clean Chunker
    :undoc-members:
    :show-inheritance:
 
-FAISS Indexer
-~~~~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.faiss_indexer
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. note::
+   FAISS indexer module was removed in v0.12.
 
 PDF Chunking
 ~~~~~~~~~~~~
