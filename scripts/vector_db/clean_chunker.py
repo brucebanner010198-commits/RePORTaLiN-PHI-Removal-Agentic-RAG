@@ -1,7 +1,7 @@
 """Chunk CLEAN JSONL records into stable, provenance-tagged text chunks.
 
 Phase 5 (Indexing pipeline, §5.1):
-  * Read only CLEAN-zone JSONL (data/clean/jsonl/{study}/**/*.jsonl).
+  * Read only CLEAN-zone JSONL (output/clean/jsonl/{study}/**/*.jsonl).
   * Hard-fail on any data/raw/** input path.
   * Produce deterministic chunk_id via SHA-256(source_file:record_idx:chunk_seq).
   * Each chunk carries provenance: source_file, record_index, source_type, chunk_seq.
@@ -130,7 +130,7 @@ def chunk_clean_jsonl(
     """Read all CLEAN-zone JSONL and return a flat list of :class:`Chunk`.
 
     Args:
-        clean_jsonl_dir: Must be under ``data/clean/``.  Hard-fails otherwise.
+        clean_jsonl_dir: Must be under ``output/clean/``.  Hard-fails otherwise.
         max_tokens: Approximate max whitespace-token count per chunk.
         glob_pattern: Glob for JSONL discovery.
 

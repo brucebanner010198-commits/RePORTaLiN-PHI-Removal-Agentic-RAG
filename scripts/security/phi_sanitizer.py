@@ -3,15 +3,25 @@
 Phase 3.1 / 3.3 (main.instructions.md §3.1, §3.3):
   * Read RAW JSONL records; only transform source_type == "dataset".
   * Use hard-coded PHI rules (authoritative) + Presidio (supporting layer).
+  * Apply **field-name-aware** clinical PHI detection for India DPDPA compliance.
   * Apply deterministic pseudonymization.
-  * Write sanitized JSONL to data/clean/jsonl/ and audit report to data/clean/audit/.
+  * Write sanitized JSONL to output/clean/jsonl/ and audit report to output/clean/audit/.
   * Forward PDF + dictionary JSONL unchanged.
+
+Field-Name-Aware Sanitization:
+  Clinical datasets encode PHI in structured fields whose *names* carry semantics
+  (e.g. IS_BIRTHDAT, SUBJID, IS_INIT, IS_MUNIC).  Pure regex on free text misses
+  these because dates in ``YYYY-MM-DD HH:MM:SS`` format, short initials, and
+  Indian city names don't match US-centric patterns.  The field-name layer
+  pseudonymizes values based on field semantics, **before** the generic regex
+  pass cleans up anything remaining.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import shutil
 from datetime import UTC, datetime
@@ -37,16 +47,73 @@ if _PRESIDIO_READY:
         pass
 
 # ---------------------------------------------------------------------------
-# Deterministic pseudonymiser
+# Field-name-aware PHI rules (India DPDPA clinical datasets)
 # ---------------------------------------------------------------------------
+# Maps field-name patterns → PHI category for deterministic pseudonymization.
+# Matched case-insensitively against the JSON key name.
+# Order: most specific first to prevent over-matching.
 
-_PSEUDO_SALT: str = ""  # set per-run via sanitize_raw_jsonl
+_FIELD_PHI_RULES: list[tuple[re.Pattern[str], str]] = [
+    # Subject / patient identifiers — always pseudonymize
+    (re.compile(r"^SUBJID\d*$", re.I), "SUBJECT_ID"),
+    (re.compile(r"(?:patient|subject|participant)[-_]?(?:id|num|no)", re.I), "SUBJECT_ID"),
+    # Date of birth — CRITICAL under DPDPA / HIPAA
+    (re.compile(r"(?:birth|dob|bday)", re.I), "DOB"),
+    # Initials (typically 2-4 uppercase letters) — identifying
+    (re.compile(r"^(?:IS_)?INIT(?:IALS?)?$", re.I), "INITIALS"),
+    # Municipality / city / location — geographic PHI
+    (
+        re.compile(
+            r"(?:munic|city|district|village|town|locality|taluk|panchayat|mandal|tehsil)", re.I
+        ),
+        "LOCATION",
+    ),
+    # Clinical visit/consent/completion dates — PHI (can re-identify via timeline)
+    (
+        re.compile(
+            r"(?:VISDAT|ICFDT|COMPDAT|TBTXDT|ENRDT|SCRDT|RANDDT|DTHDAT|ONSDT|ENDDT|ADMDT|DISDT|RXSTDT|RXENDT|FOLDT)",
+            re.I,
+        ),
+        "DATE_CLINICAL",
+    ),
+    # Any field ending in DAT or DT containing a date value
+    (re.compile(r"(?:_DAT$|_DT$|DATE$|_date$)", re.I), "DATE_CLINICAL"),
+    # Signature values (could encode identity)
+    (re.compile(r"(?:SIGN|SIGNATURE)", re.I), "SIGNATURE"),
+    # Timestamp fields
+    (re.compile(r"(?:time_?stamp|created_at|updated_at|modified_at)", re.I), "TIMESTAMP"),
+]
+
+# Regex for ISO datetime values: 2014-07-24 00:00:00
+_ISO_DATETIME_RE = re.compile(
+    r"^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    r"(?:\s+\d{2}:\d{2}:\d{2})?$"
+)
+
+# Regex for M/D/Y datetime with time: 07/30/2014 10:10:41 AM
+_MDY_DATETIME_RE = re.compile(
+    r"^\d{1,2}/\d{1,2}/\d{2,4}(?:\s+\d{1,2}:\d{2}:\d{2}(?:\s*[AP]M)?)?$",
+    re.I,
+)
 
 
 def _pseudo(value: str, phi_label: str, salt: str) -> str:
     """SHA-256 hash → 8-char uppercase hex tag, prefixed with label."""
     digest = hashlib.sha256(f"{salt}:{phi_label}:{value}".encode()).hexdigest()[:8].upper()
     return f"[{phi_label}-{digest}]"
+
+
+def _field_is_phi(field_name: str) -> str | None:
+    """Return PHI category if *field_name* matches a known PHI field pattern, else None."""
+    for pattern, category in _FIELD_PHI_RULES:
+        if pattern.search(field_name):
+            return category
+    return None
+
+
+def _value_looks_like_date(value: str) -> bool:
+    """Return True if *value* looks like a date/datetime string."""
+    return bool(_ISO_DATETIME_RE.match(value.strip()) or _MDY_DATETIME_RE.match(value.strip()))
 
 
 def _redact_text(
@@ -120,9 +187,9 @@ def sanitize_raw_jsonl(
 
     Args:
         raw_dir: Path containing raw *.jsonl files (output/{study}/).
-        clean_jsonl_dir: Output directory for clean JSONL (data/clean/jsonl/{study}/).
-        audit_dir: Output directory for PHI audit report (data/clean/audit/{study}/).
-        keyvault_dir: Keyvault directory (data/keyvault/{study}/).
+        clean_jsonl_dir: Output directory for clean JSONL (output/clean/jsonl/{study}/).
+        audit_dir: Output directory for PHI audit report (output/clean/audit/{study}/).
+        keyvault_dir: Keyvault directory (output/keyvault/{study}/).
         salt: Pseudonymization salt. Auto-generated if None.
         presidio: Run Presidio as supporting layer. Default True.
 
@@ -241,19 +308,60 @@ def sanitize_raw_jsonl(
 def _sanitize_record(
     record: dict[str, Any], salt: str, *, presidio: bool = True
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    """Sanitize all string values in a flat record."""
+    """Sanitize all values in a record using field-name-aware + regex layers.
+
+    Layer 1 (field-name-aware):
+      If the field name matches a known PHI pattern (SUBJID, BIRTHDAT, INIT,
+      MUNIC, clinical dates, etc.) the entire value is pseudonymized regardless
+      of its textual format.  This catches structured clinical fields that
+      pure regex cannot handle (e.g. ``"1979-06-16 00:00:00"`` in IS_BIRTHDAT).
+
+    Layer 2 (regex / Presidio):
+      For all other string values, run the existing regex + optional Presidio
+      pattern matching to catch any remaining free-text PHI.
+    """
     all_findings: list[dict[str, str]] = []
     sanitized: dict[str, Any] = {}
+
     for key, val in record.items():
-        if isinstance(val, str):
-            cleaned, findings = _redact_text(val, salt, presidio=presidio)
-            sanitized[key] = cleaned
-            all_findings.extend(findings)
-        elif isinstance(val, dict):
-            # Recurse into nested dicts (e.g., metadata)
+        if isinstance(val, dict):
             inner, findings = _sanitize_record(val, salt, presidio=presidio)
             sanitized[key] = inner
             all_findings.extend(findings)
-        else:
+            continue
+
+        if not isinstance(val, str):
+            # Numerics, booleans, None — pass through
             sanitized[key] = val
+            continue
+
+        # --- Layer 1: field-name-aware PHI detection ---
+        phi_cat = _field_is_phi(key)
+        if phi_cat:
+            # Field name is a known PHI carrier → pseudonymize whole value
+            all_findings.append(
+                {
+                    "category": phi_cat,
+                    "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12],
+                }
+            )
+            sanitized[key] = _pseudo(val, phi_cat, salt)
+            continue
+
+        # Check if value looks like a date even if field name wasn't matched
+        if _value_looks_like_date(val):
+            all_findings.append(
+                {
+                    "category": "DATE_VALUE",
+                    "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12],
+                }
+            )
+            sanitized[key] = _pseudo(val, "DATE_VALUE", salt)
+            continue
+
+        # --- Layer 2: regex + Presidio text-pattern matching ---
+        cleaned, findings = _redact_text(val, salt, presidio=presidio)
+        sanitized[key] = cleaned
+        all_findings.extend(findings)
+
     return sanitized, all_findings

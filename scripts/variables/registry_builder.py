@@ -4,7 +4,7 @@ Phase 4 (main.instructions.md §4):
   * Walk clean-zone Trio JSONL (dictionary, dataset, PDF).
   * For each variable, record: name, label, type, and presence flags
     (in_dictionary, in_dataset, in_pdf).
-  * Output a deterministic variables.jsonl to data/clean/variables/{study}/.
+  * Output a deterministic variables.jsonl to output/clean/variables/{study}/.
   * Deterministic = sorted by variable name, reproducible across runs.
 
 The registry is the single source of truth for what variables exist in
@@ -164,10 +164,10 @@ def build_variable_registry(
 
     Args:
         dictionary_jsonl_dir: Path to clean dictionary JSONL (e.g.,
-            ``data/clean/jsonl/{study}/dictionary/`` or golden fixture dir).
+            ``output/clean/jsonl/{study}/dictionary/`` or golden fixture dir).
         dataset_jsonl_dir: Path to clean dataset JSONL.
         pdf_jsonl_dir: Path to clean PDF JSONL.
-        output_dir: Output directory (``data/clean/variables/{study}/``).
+        output_dir: Output directory (``output/clean/variables/{study}/``).
 
     Returns:
         The registry as a list of dicts (also persisted as variables.jsonl).

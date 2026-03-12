@@ -2,9 +2,9 @@
 
 Phase 5 (Indexing pipeline, §5.2):
   * Embed chunks via sentence-transformers (default: BAAI/bge-m3, 1024-dim).
-  * Write FAISS IndexFlatIP to ``data/index/{study}/clean.faiss``.
+  * Write FAISS IndexFlatIP to ``output/index/{study}/clean.faiss``.
   * Write sidecar metadata (chunk_id → provenance) to ``clean_meta.json``.
-  * Hard-fail if any input path touches data/raw/ or data/keyvault/.
+  * Hard-fail if any input path touches data/raw/ or output/keyvault/.
 """
 
 from __future__ import annotations
@@ -57,10 +57,14 @@ def build_faiss_index(
 ) -> IndexResult:
     """Embed *chunks* and persist a FAISS flat-IP index + sidecar metadata.
 
+    Uses **streaming batched encoding** to avoid OOM on large chunk counts.
+    Embeddings are accumulated in a pre-allocated numpy array rather than
+    held entirely in sentence-transformers' internal buffer.
+
     Args:
         chunks: Sequence of :class:`Chunk` objects (from ``chunk_clean_jsonl``).
         index_dir: Output directory for FAISS artifacts.  Must NOT be under
-                   ``data/raw/`` or ``data/keyvault/``.
+                   ``data/raw/`` or ``output/keyvault/``.
         model_name: Sentence-transformer model identifier.
         batch_size: Encoding batch size.
         normalize: L2-normalize embeddings (enables cosine via inner-product).
@@ -93,27 +97,39 @@ def build_faiss_index(
 
     from sentence_transformers import SentenceTransformer
 
-    # ── Embed ──
+    # ── Embed in streaming batches ──
     logger.info("Loading embedding model: %s", model_name)
     model = SentenceTransformer(model_name)
     texts = [c.text for c in chunks]
+    n = len(texts)
 
-    logger.info("Encoding %d chunks (batch_size=%d)…", len(texts), batch_size)
-    embeddings: np.ndarray = model.encode(
-        texts,
-        batch_size=batch_size,
-        show_progress_bar=False,
-        normalize_embeddings=normalize,
-    )
-    if embeddings.ndim == 1:
-        embeddings = embeddings.reshape(1, -1)
+    # Probe dimension with a single-item encode
+    probe = model.encode(["probe"], normalize_embeddings=normalize)
+    dim = probe.shape[1]
+    logger.info("Embedding dimension: %d, total chunks: %d", dim, n)
 
-    dim = embeddings.shape[1]
-    logger.info("Embedding dimension: %d", dim)
+    # Pre-allocate output array
+    embeddings = np.empty((n, dim), dtype=np.float32)
+
+    # Encode in batches to keep peak memory bounded
+    logger.info("Encoding %d chunks in batches of %d…", n, batch_size)
+    for start in range(0, n, batch_size):
+        end = min(start + batch_size, n)
+        batch_emb = model.encode(
+            texts[start:end],
+            batch_size=batch_size,
+            show_progress_bar=False,
+            normalize_embeddings=normalize,
+        )
+        embeddings[start:end] = batch_emb.astype(np.float32)
+        if (start // batch_size) % 50 == 0:
+            logger.info("  encoded %d / %d", end, n)
+
+    logger.info("Encoding complete: %d vectors", n)
 
     # ── Build FAISS index ──
     index = faiss.IndexFlatIP(dim)
-    index.add(embeddings.astype(np.float32))
+    index.add(embeddings)
     logger.info("FAISS index built: %d vectors", index.ntotal)
 
     # ── Persist ──

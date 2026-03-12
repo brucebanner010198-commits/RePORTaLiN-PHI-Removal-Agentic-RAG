@@ -61,8 +61,8 @@ Typical Usage:
 
     # With country-specific patterns
     >>> result = deidentify_dataset(
-    ...     input_dir='data/cleaned',
-    ...     output_dir='data/deidentified',
+    ...     input_dir='output/cleaned',
+    ...     output_dir='output/deidentified',
     ...     countries=['IN', 'US'],  # India + US patterns
     ...     enable_encryption=True
     ... )
@@ -3022,8 +3022,8 @@ def main() -> int:
 
         # Explicit directories and countries
         $ python -m scripts.deidentify \\
-            --input-dir data/Indo-VAP/cleaned \\
-            --output-dir data/Indo-VAP/deidentified \\
+            --input-dir output/Indo-VAP/cleaned \\
+            --output-dir output/Indo-VAP/deidentified \\
             --countries IN
 
         # Multi-country with validation
@@ -3074,7 +3074,7 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(
         description="De-identify PHI/PII in text data with country-specific regulations",
-        epilog="Example: python deidentify.py --input-dir data/ --output-dir output/ --countries US IN",
+        epilog="Example: python deidentify.py --input-dir output/clean/ --output-dir output/deidentified/ --countries US IN",
     )
     parser.add_argument(
         "--input-dir", help="Input directory with JSONL files (default: auto-detect from config)"

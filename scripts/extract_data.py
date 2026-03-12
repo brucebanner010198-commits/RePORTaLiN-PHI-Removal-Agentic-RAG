@@ -265,7 +265,7 @@ def find_excel_files(directory: str) -> list[Path]:
         directory doesn't exist, or errors occur during search.
 
     Example:
-        >>> files = find_excel_files('data/Indo-VAP/datasets')
+        >>> files = find_excel_files('data/raw/Indo-VAP/datasets')
         >>> len(files)
         50
         >>> files[0].name
@@ -474,7 +474,7 @@ def process_excel_file(excel_file: Path, output_dir: str) -> tuple[bool, int, st
     Example:
         >>> from pathlib import Path
         >>> success, count, error = process_excel_file(
-        ...     Path('data/1A_ICScreening.xlsx'),
+        ...     Path('data/raw/1A_ICScreening.xlsx'),
         ...     'output/Indo-VAP'
         ... )
         >>> if success:

@@ -30,5 +30,5 @@ VERSIONS: dict[str, str] = {
 """Version map keyed by artifact type.
 
 Whenever a version here changes, previously generated artifacts for that
-type must be rebuilt (``make gc-indexes && make build-index``, etc.).
+type must be rebuilt (``make nuke && make quickstart``, etc.).
 """

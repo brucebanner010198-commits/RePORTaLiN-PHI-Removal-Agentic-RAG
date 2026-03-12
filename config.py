@@ -8,7 +8,7 @@ before any data processing begins.
 
 Architecture Philosophy:
     **Convention over Configuration**: The module auto-detects the active study
-    from the directory structure (e.g., `data/Indo-VAP/`) rather than requiring
+    from the directory structure (e.g., `data/raw/Indo-VAP/`) rather than requiring
     manual configuration. This reduces setup friction while maintaining flexibility
     for multi-study deployments.
 
@@ -23,12 +23,13 @@ Directory Structure:
     The expected project structure is::
 
         RePORTaLiN/
-        ├── data/
-        │   ├── raw/
-        │   │   └── {STUDY_NAME}/          # Raw Trio files (contains PHI)
-        │   │       ├── datasets/          # Excel/CSV source files
-        │   │       ├── annotated_pdfs/    # PDF forms with annotations
-        │   │       └── data_dictionary/   # Field definitions and mappings
+        ├── data/                          # RAW STUDY DATA ONLY — never write processed output here
+        │   └── raw/
+        │       └── {STUDY_NAME}/          # Raw Trio files (contains PHI)
+        │           ├── datasets/          # Excel/CSV source files
+        │           ├── annotated_pdfs/    # PDF forms with annotations
+        │           └── data_dictionary/   # Field definitions and mappings
+        ├── output/                        # ALL processed artifacts go here
         │   ├── clean/
         │   │   ├── jsonl/                 # De-identified JSONL (dataset, PDF, dict)
         │   │   ├── audit/                 # PHI audit reports
@@ -37,20 +38,20 @@ Directory Structure:
         │   │   └── {STUDY_NAME}/          # FAISS index (built from clean only)
         │   ├── keyvault/
         │   │   └── {STUDY_NAME}/          # Encrypted mappings (never in LLM path)
-        │   └── session_tmp/               # Ephemeral session data
-        ├── output/
+        │   ├── session_tmp/               # Ephemeral session data
         │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
         │   ├── {STUDY_NAME}/              # Extracted JSONL records
         │   │   ├── datasets/              # Dataset extraction output
         │   │   │   ├── original/          # Raw extraction output
         │   │   │   └── cleaned/           # Validated/cleaned records
         │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
-        │   └── deidentified/              # De-identified datasets (optional)
+        │   ├── deidentified/              # De-identified datasets (optional)
+        │   └── vector_db/                 # FAISS + BM25 index storage
         ├── .logs/                         # Application logs
         └── tmp/                           # Temporary/scratch files
 
 Study Detection Algorithm:
-    1. Scan `data/` directory for subdirectories
+    1. Scan `data/raw/` directory for subdirectories
     2. Exclude system directories (`.backup`, `.DS_Store`, etc.)
     3. Check each candidate for a `datasets/` subdirectory
     4. Return first valid study name (alphabetically sorted)
@@ -69,7 +70,7 @@ Configuration Categories:
 
 Module Attributes:
     BASE_DIR (str): Absolute path to project root directory
-    DATA_DIR (str): Path to `data/` directory containing all study data
+    DATA_DIR (str): Path to `data/` directory (parent of raw/)
     OUTPUT_DIR (str): Base directory for all pipeline outputs
     STUDY_NAME (str): Auto-detected current study name (e.g., "Indo-VAP")
     DATASETS_DIR (str): Directory containing Excel/CSV dataset files
@@ -83,7 +84,7 @@ Example:
     >>> print(config.STUDY_NAME)  # doctest: +SKIP
     'Indo-VAP'
     >>> print(config.DATASETS_DIR)  # doctest: +SKIP
-    '/path/to/RePORTaLiN/data/Indo-VAP/datasets'
+    '/path/to/RePORTaLiN/data/raw/Indo-VAP/datasets'
 
     >>> # Validate configuration before processing
     >>> try:
@@ -254,8 +255,10 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 # ============================================================================
 # CANONICAL DATA ZONES (Phase 2)
 # ============================================================================
+# ALL processed artifacts live under OUTPUT_DIR — never under DATA_DIR.
+# DATA_DIR (data/) is reserved exclusively for raw study data.
 
-CLEAN_DIR = os.path.join(DATA_DIR, "clean")
+CLEAN_DIR = os.path.join(OUTPUT_DIR, "clean")
 """Clean Zone root: de-identified JSONL + variable registry artifacts."""
 
 CLEAN_JSONL_DIR = os.path.join(CLEAN_DIR, "jsonl")
@@ -267,13 +270,13 @@ CLEAN_AUDIT_DIR = os.path.join(CLEAN_DIR, "audit")
 CLEAN_VARIABLES_DIR = os.path.join(CLEAN_DIR, "variables")
 """Variable registry artifacts."""
 
-INDEX_DIR = os.path.join(DATA_DIR, "index")
+INDEX_DIR = os.path.join(OUTPUT_DIR, "index")
 """Index Zone root: FAISS indexes and metadata. Built from CLEAN only."""
 
-KEYVAULT_DIR = os.path.join(DATA_DIR, "keyvault")
+KEYVAULT_DIR = os.path.join(OUTPUT_DIR, "keyvault")
 """Key Vault root: encrypted mapping artifacts. Never mount into LLM runtime."""
 
-SESSION_TMP_DIR = os.path.join(DATA_DIR, "session_tmp")
+SESSION_TMP_DIR = os.path.join(OUTPUT_DIR, "session_tmp")
 """Ephemeral session data. Must be wipeable."""
 
 
@@ -293,7 +296,7 @@ def study_zone_path(zone_root: str, study: str | None = None) -> str:
 def detect_study_name() -> str:
     """Detect and return the active study name from the data directory structure.
 
-    This function implements automatic study detection by scanning the `data/`
+    This function implements automatic study detection by scanning the `data/raw/`
     directory for subdirectories that contain a valid study structure. A valid
     study must have a `datasets/` subdirectory containing Excel/CSV files.
 
@@ -320,13 +323,13 @@ def detect_study_name() -> str:
             ("Indo-VAP") if no valid study is found. Never returns None.
 
     Example:
-        >>> # Assume data/ contains: data/Indo-VAP/datasets/, data/Study-B/
+        >>> # Assume data/raw/ contains: data/raw/Indo-VAP/datasets/, data/raw/Study-B/
         >>> import config
         >>> config.detect_study_name()  # doctest: +SKIP
         'Indo-VAP'
 
         >>> # If no valid study exists, falls back to default
-        >>> # (Empty data/ directory case)
+        >>> # (Empty data/raw/ directory case)
         >>> config.DEFAULT_DATASET_NAME
         'Indo-VAP'
 
@@ -335,7 +338,7 @@ def detect_study_name() -> str:
         - Silent fallback on OSError/PermissionError (returns default)
         - No exceptions raised - always returns a valid string
         - Uses sorted() for deterministic ordering across platforms
-        - Changes to data/ directory require module reload to take effect
+        - Changes to data/raw/ directory require module reload to take effect
 
     See Also:
         validate_config: Validates that the detected study actually exists
@@ -386,22 +389,22 @@ STUDY_DATA_DIR = os.path.join(RAW_DATA_DIR, STUDY_NAME)
 
 # Pre-computed study-scoped zone paths for the active study
 STUDY_CLEAN_JSONL_DIR = study_zone_path(CLEAN_JSONL_DIR)
-"""data/clean/jsonl/{STUDY_NAME}/ — sanitized JSONL for the active study."""
+"""output/clean/jsonl/{STUDY_NAME}/ — sanitized JSONL for the active study."""
 
 STUDY_CLEAN_AUDIT_DIR = study_zone_path(CLEAN_AUDIT_DIR)
-"""data/clean/audit/{STUDY_NAME}/ — PHI audit reports for the active study."""
+"""output/clean/audit/{STUDY_NAME}/ — PHI audit reports for the active study."""
 
 STUDY_CLEAN_VARIABLES_DIR = study_zone_path(CLEAN_VARIABLES_DIR)
-"""data/clean/variables/{STUDY_NAME}/ — variable registry for the active study."""
+"""output/clean/variables/{STUDY_NAME}/ — variable registry for the active study."""
 
 STUDY_INDEX_DIR = study_zone_path(INDEX_DIR)
-"""data/index/{STUDY_NAME}/ — FAISS artifacts for the active study."""
+"""output/index/{STUDY_NAME}/ — FAISS artifacts for the active study."""
 
 STUDY_KEYVAULT_DIR = study_zone_path(KEYVAULT_DIR)
-"""data/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
+"""output/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
 
 STUDY_FORM_SCHEMAS_DIR = os.path.join(STUDY_CLEAN_VARIABLES_DIR, "form_schemas")
-"""data/clean/variables/{STUDY_NAME}/form_schemas/ — per-form variable schemas."""
+"""output/clean/variables/{STUDY_NAME}/form_schemas/ — per-form variable schemas."""
 
 
 # ============================================================================
@@ -729,6 +732,10 @@ def ensure_directories() -> None:
         - `output/{STUDY_NAME}/datasets/`: Dataset extraction output (original/ + cleaned/)
         - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/vector_db/`: Vector database storage base
+        - `output/clean/`: De-identified JSONL, audit reports, variable registry
+        - `output/index/`: FAISS indexes per study
+        - `output/keyvault/`: Encrypted mapping artifacts
+        - `output/session_tmp/`: Ephemeral session data
 
     All directories are created with `exist_ok=True`, making this function
     safe to call at any point in the pipeline without side effects.
@@ -803,11 +810,11 @@ def validate_config() -> None:
     Validation Rules:
         The function checks the following in order:
 
-        1. **DATA_DIR** (`data/`): Base directory for all study data
-        2. **STUDY_DATA_DIR** (`data/{STUDY_NAME}/`): Detected study directory
-        3. **DATASETS_DIR** (`data/{STUDY_NAME}/datasets/`): Excel/CSV files
-        4. **ANNOTATED_PDFS_DIR** (`data/{STUDY_NAME}/annotated_pdfs/`): PDF forms
-        5. **DATA_DICTIONARY_DIR** (`data/{STUDY_NAME}/data_dictionary/`): Mappings
+        1. **DATA_DIR** (`data/`): Base data directory
+        2. **STUDY_DATA_DIR** (`data/raw/{STUDY_NAME}/`): Detected study directory
+        3. **DATASETS_DIR** (`data/raw/{STUDY_NAME}/datasets/`): Excel/CSV files
+        4. **ANNOTATED_PDFS_DIR** (`data/raw/{STUDY_NAME}/annotated_pdfs/`): PDF forms
+        5. **DATA_DICTIONARY_DIR** (`data/raw/{STUDY_NAME}/data_dictionary/`): Mappings
         6. **DICTIONARY_EXCEL_FILE**: The data dictionary Excel file itself
 
     Each check provides a detailed error message showing:
@@ -835,17 +842,17 @@ def validate_config() -> None:
         ... except FileNotFoundError as e:  # doctest: +SKIP
         ...     print(f"Missing: {e}")
 
-        >>> # Example error message when data/ is missing:
-        >>> # FileNotFoundError: Data directory not found: /path/to/data
+        >>> # Example error message when data/raw/ is missing:
+        >>> # FileNotFoundError: Raw data directory not found: /path/to/data/raw
 
         >>> # Example error message when datasets/ is missing:
-        >>> # FileNotFoundError: Datasets directory not found: /path/to/data/Indo-VAP/datasets
-        >>> # Expected structure: data/Indo-VAP/datasets/
+        >>> # FileNotFoundError: Datasets directory not found: /path/to/data/raw/Indo-VAP/datasets
+        >>> # Expected structure: data/raw/Indo-VAP/datasets/
 
     Notes:
         - Call this BEFORE `ensure_directories()` to validate inputs first
         - Does NOT create any directories (read-only validation)
-        - Checks are ordered from general to specific (data/ → study/ → subdirs)
+        - Checks are ordered from general to specific (data/raw/ → study/ → subdirs)
         - Used in main.py to prevent silent failures during processing
         - Error messages are designed for end-user troubleshooting
 
@@ -866,23 +873,23 @@ def validate_config() -> None:
     if not os.path.exists(DATASETS_DIR):
         raise FileNotFoundError(
             f"Datasets directory not found: {DATASETS_DIR}\n"
-            f"Expected structure: data/{STUDY_NAME}/datasets/"
+            f"Expected structure: data/raw/{STUDY_NAME}/datasets/"
         )
 
     if not os.path.exists(ANNOTATED_PDFS_DIR):
         raise FileNotFoundError(
             f"Annotated PDFs directory not found: {ANNOTATED_PDFS_DIR}\n"
-            f"Expected structure: data/{STUDY_NAME}/annotated_pdfs/"
+            f"Expected structure: data/raw/{STUDY_NAME}/annotated_pdfs/"
         )
 
     if not os.path.exists(DATA_DICTIONARY_DIR):
         raise FileNotFoundError(
             f"Data dictionary directory not found: {DATA_DICTIONARY_DIR}\n"
-            f"Expected structure: data/{STUDY_NAME}/data_dictionary/"
+            f"Expected structure: data/raw/{STUDY_NAME}/data_dictionary/"
         )
 
     if not os.path.exists(DICTIONARY_EXCEL_FILE):
         raise FileNotFoundError(
             f"Data dictionary file not found: {DICTIONARY_EXCEL_FILE}\n"
-            f"Expected file: data/{STUDY_NAME}/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx"
+            f"Expected file: data/raw/{STUDY_NAME}/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx"
         )

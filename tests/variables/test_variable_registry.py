@@ -6,7 +6,7 @@ Acceptance criteria (main.instructions.md §4):
   * Dataset columns have in_dataset=True.
   * PDF-mentioned variables have in_pdf=True.
   * Output is sorted by variable name.
-  * Output file is valid JSONL at data/clean/variables/{study}/variables.jsonl.
+  * Output file is valid JSONL at output/clean/variables/{study}/variables.jsonl.
   * Variables present in all three sources have all flags True.
   * Unknown/extra tokens do not pollute the registry beyond heuristic captures.
 """

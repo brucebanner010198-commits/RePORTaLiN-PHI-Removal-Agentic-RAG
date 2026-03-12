@@ -20,6 +20,7 @@ from scripts.security.zone_guard import (
     assert_clean_zone,
     assert_not_keyvault,
     assert_not_raw,
+    assert_output_not_in_data,
     validate_paths,
 )
 
@@ -130,3 +131,37 @@ class TestMultiStudyScoping:
 
     def test_raw_data_dir_study_scoped(self) -> None:
         assert os.path.join(config.RAW_DATA_DIR, config.STUDY_NAME) == config.STUDY_DATA_DIR
+
+
+# ── assert_output_not_in_data ────────────────────────────────────────────
+
+
+class TestAssertOutputNotInData:
+    """Prevent processed artifacts from being written under data/."""
+
+    def test_rejects_data_clean(self) -> None:
+        fake_path = os.path.join(config.DATA_DIR, "clean", "file.jsonl")
+        with pytest.raises(ZoneViolationError, match="data/"):
+            assert_output_not_in_data(fake_path)
+
+    def test_rejects_data_index(self) -> None:
+        fake_path = os.path.join(config.DATA_DIR, "index", "study", "faiss.bin")
+        with pytest.raises(ZoneViolationError, match="data/"):
+            assert_output_not_in_data(fake_path)
+
+    def test_rejects_data_root(self) -> None:
+        with pytest.raises(ZoneViolationError, match="data/"):
+            assert_output_not_in_data(config.DATA_DIR)
+
+    def test_allows_output_dir(self) -> None:
+        output_path = os.path.join(config.OUTPUT_DIR, "clean", "jsonl", "file.jsonl")
+        assert_output_not_in_data(output_path)  # should not raise
+
+    def test_allows_tmp_dir(self) -> None:
+        tmp_path = os.path.join(config.TMP_DIR, "scratch.tmp")
+        assert_output_not_in_data(tmp_path)  # should not raise
+
+    def test_validate_paths_with_deny_data_output(self) -> None:
+        bad = os.path.join(config.DATA_DIR, "session_tmp", "foo")
+        with pytest.raises(ZoneViolationError):
+            validate_paths([bad], deny_data_output=True)

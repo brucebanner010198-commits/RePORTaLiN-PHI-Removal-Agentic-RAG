@@ -89,12 +89,12 @@ Example Usage
 .. code-block:: python
 
    from scripts.load_dictionary import load_data_dictionary
-   
+
    # Load dictionary from Excel file
    dictionary = load_data_dictionary(
-       dict_path="data/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx"
+       dict_path="data/raw/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx"
    )
-   
+
    # Access field definitions
    for field in dictionary.fields:
        print(f"{field.name}: {field.type}")
@@ -144,14 +144,14 @@ Example Usage
 .. code-block:: python
 
    from scripts.extract_data import extract_from_pdfs
-   
+
    # Extract data from PDF forms
    extracted_data = extract_from_pdfs(
-       pdf_dir="data/Indo-VAP/annotated_pdfs",
+       pdf_dir="data/raw/Indo-VAP/annotated_pdfs",
        dictionary=dictionary,
        output_format="excel"
    )
-   
+
    # Review extraction results
    print(f"Extracted {len(extracted_data)} records")
 
@@ -205,7 +205,7 @@ Process
 
 1. Identify PII fields from data dictionary
 2. Apply de-identification transformations:
-   
+
    * Date shifting
    * Name removal/pseudonymization
    * Location generalization
@@ -228,14 +228,14 @@ Example Usage
 .. code-block:: python
 
    from scripts.deidentify import deidentify_dataset
-   
+
    # De-identify extracted data
    deidentified_data = deidentify_dataset(
        data=extracted_data,
        compliance_region="USA",  # HIPAA compliance
        date_shift_days=365
    )
-   
+
    # Verify de-identification
    print(f"Removed {deidentified_data.pii_removed_count} PII fields")
 
@@ -295,10 +295,10 @@ Run each stage individually:
 
    # Stage 1: Load dictionary
    python scripts/load_dictionary.py
-   
+
    # Stage 2: Extract data
    python scripts/extract_data.py
-   
+
    # Stage 3: De-identify
    python scripts/deidentify.py
 
@@ -322,7 +322,7 @@ Monitor pipeline progress:
 .. code-block:: python
 
    from scripts.utils.logging_system import get_logger
-   
+
    logger = get_logger(__name__)
    logger.info("Starting extraction...")
 

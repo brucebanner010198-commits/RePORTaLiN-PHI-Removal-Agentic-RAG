@@ -22,7 +22,7 @@ evidence-grounded Q&A and variable exposure.
 | Step | Description | Key commits |
 |---|---|---|
 | 3 | Cleanup: 13 unused files, 2 empty dirs, dead deps removed | `ba07c20..00a822c` |
-| 4 | Garbage collection: `make gc`, `make gc-*` targets with retention rules | `93ce27e` |
+| 4 | Cleanup: `make clean`, `make nuke` targets with retention rules | `93ce27e` |
 | 5 | Artifact versioning: `scripts/artifact_versions.py`, `version_manifest.json` in FAISS builds | `68c152b` |
 | 6 | +88 tests: variable edge cases (40), prompt injection/PHI (36), suggestion validation (12) | `5053d0f..2af19b7` |
 | 7 | Version bump 0.12.0, RC1 doc, baseline freeze, gitignore fix | `cbc2a68..1b7e4a0` |
@@ -48,11 +48,11 @@ evidence-grounded Q&A and variable exposure.
 
 ```
 Trio (Excel + PDF + Dictionary)
-  → Extract → data/raw/{study}/jsonl/          [Step 0–1]
-  → Sanitize → data/clean/jsonl/{study}/        [Step 3: dataset PHI removal]
-  → Registry → data/clean/variables/{study}/    [Step 4: variable catalog]
-  → Index → data/index/{study}/clean.faiss      [Step 5: FAISS embeddings]
-  → Serve: FastAPI :8000 + Streamlit :8501      [Steps 7–8]
+  → Extract → data/raw/{study}/jsonl/              [Step 0–1]
+  → Sanitize → output/clean/jsonl/{study}/          [Step 3: dataset PHI removal]
+  → Registry → output/clean/variables/{study}/      [Step 4: variable catalog]
+  → Index → output/index/{study}/clean.faiss        [Step 5: FAISS embeddings]
+  → Serve: FastAPI :8000 + Streamlit :8501          [Steps 7–8]
 ```
 
 ### Security Invariants (all 6 verified)

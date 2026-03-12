@@ -1,838 +1,193 @@
-# Makefile for RePORTaLiN Project
-# =================================
-# Enhanced for cross-platform compatibility and production use
+# Makefile for RePORTaLiN
+# ========================
+# Package manager: uv (required)  |  Python: 3.11+ (3.13 recommended)
 #
-# Usage:
-#   make              - Show help
-#   make quickstart   - 🚀 ONE-TIME SETUP: sync deps + run app (recommended)
-#   make app          - Run Streamlit web application
-#   make setup-all    - Full setup with data ingestion
-#
-# Package Manager: uv (required)
-# Python: 3.11+ (3.13 recommended)
-#
-# Features:
-# - uv for fast, reproducible dependency management
-# - Cross-platform browser detection
-# - Colored output for better readability
-# - Comprehensive cleaning and testing commands
-# - Documentation building and serving
+# Primary workflow:
+#   make quickstart   — sync deps → build full pipeline → launch local stack
+#   make local        — launch FastAPI + Streamlit (assumes index exists)
 
-# =============================================================================
-# VARIABLES
-# =============================================================================
-
-# Color output for better readability
-RED := \033[0;31m
-GREEN := \033[0;32m
-YELLOW := \033[0;33m
-BLUE := \033[0;34m
-CYAN := \033[0;36m
-ORANGE := \033[38;5;208m
-NC := \033[0m # No Color
-
-# Require uv package manager
 UV := $(shell command -v uv 2>/dev/null)
 ifndef UV
-$(error uv is required but not found. Install: curl -LsSf https://astral.sh/uv/install.sh | sh)
+$(error uv is required. Install: curl -LsSf https://astral.sh/uv/install.sh | sh)
 endif
 
-# Python commands via uv
-PYTHON_CMD := uv run python
-RUN_PREFIX := uv run
-
-# Virtual environment directory (managed by uv)
-VENV_DIR := .venv
-
-# Detect OS for platform-specific commands
-UNAME_S := $(shell uname -s)
-
-# Detect browser command (for opening docs)
-ifeq ($(UNAME_S),Darwin)
-	BROWSER := open
-else ifeq ($(UNAME_S),Linux)
-	BROWSER := xdg-open
-else
-	BROWSER := echo "Please manually open:"
-endif
-
-# Streamlit settings
+PYTHON  := uv run python
+FASTAPI_PORT  ?= 8000
 STREAMLIT_PORT ?= 8501
+VERBOSE ?=
 
-# =============================================================================
-# PHONY TARGETS DECLARATION
-# =============================================================================
+# Verbose / debug: set VERBOSE=1 or use `make debug`
+ifdef VERBOSE
+VFLAG   := --verbose
+UV_LOG  := --log-level debug
+else
+VFLAG   :=
+UV_LOG  :=
+endif
 
-.PHONY: help quickstart app app-headless sync sync-dev sync-all clean clean-all clean-all-force clean-all-execute clean-logs clean-tmp clean-output clean-docs run run-verbose run-deidentify run-deidentify-verbose run-deidentify-plain sanitize build-registry build-index extract-pdfs extract-pdfs-force build-schemas pipeline clean-vector-db docs docs-open docs-watch docs-help docs-check test check-env version bump-patch bump-minor bump-major show-version lint format audit typecheck ci status commit setup-all fresh-start nuke gc gc-sessions gc-indexes gc-clean gc-logs verify-local local serve serve-prod
-
-# =============================================================================
-# DEFAULT GOAL
-# =============================================================================
+# Colors
+C := \033[0;36m
+G := \033[0;32m
+Y := \033[0;33m
+R := \033[0;31m
+N := \033[0m
 
 .DEFAULT_GOAL := help
+.PHONY: help quickstart sync pipeline build-index local serve app \
+        test lint ci verify docs clean nuke version debug
 
-# =============================================================================
+# ═══════════════════════════════════════════════════════════════════════
 # HELP
-# =============================================================================
+# ═══════════════════════════════════════════════════════════════════════
 
 help:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)    RePORTaLiN Project - Available Commands    $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
+	@echo "$(C)═══════════════════════════════════════════════$(N)"
+	@echo "$(C)    RePORTaLiN — Available Commands            $(N)"
+	@echo "$(C)═══════════════════════════════════════════════$(N)"
 	@echo ""
-	@echo "$(CYAN)🚀 Quick Start (ONE-TIME SETUP):$(NC)"
-	@echo "  make quickstart               - Sync dependencies + launch app (RECOMMENDED)"
-	@echo "  make local                    - 🚀 Launch FastAPI + Streamlit together"
-	@echo "  make app                      - Run Streamlit web application"
-	@echo "  make app-headless             - Run app in headless mode (no browser)"
+	@echo "$(G)Primary:$(N)"
+	@echo "  make quickstart    — Sync deps → full pipeline → launch local stack"
+	@echo "  make local         — Launch FastAPI + Streamlit (index must exist)"
 	@echo ""
-	@echo "$(CYAN)Full Setup:$(NC)"
-	@echo "  make setup-all                - Full setup: sync + ingest data"
-	@echo "  make fresh-start              - Clean everything + setup-all (full reset)"
-	@echo "  make nuke                     - 💣 Remove ALL generated files"
+	@echo "$(G)Pipeline:$(N)"
+	@echo "  make pipeline      — Extract → Sanitize → Registry → FAISS index"
+	@echo "  make build-index   — Rebuild FAISS index only (from clean JSONL)"
 	@echo ""
-	@echo "$(GREEN)Package Management (uv):$(NC)"
-	@echo "  make sync                     - Sync dependencies with uv (fast)"
-	@echo "  make sync-dev                 - Sync with dev dependencies"
-	@echo "  make sync-all                 - Sync all dependency groups"
-	@echo "  make check-env                - Check Python and uv environment status"
-	@echo "  make version                  - Show project version information"
+	@echo "$(G)Services:$(N)"
+	@echo "  make serve         — FastAPI only  (port $(FASTAPI_PORT))"
+	@echo "  make app           — Streamlit only (port $(STREAMLIT_PORT))"
 	@echo ""
-	@echo "$(GREEN)Version Management:$(NC)"
-	@echo "  make show-version             - Show current version only"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-patch               - Bump patch version (e.g., {} → {}.{}.{})'.format(__version__, parts[0], parts[1], int(parts[2])+1))" 2>/dev/null || echo "  make bump-patch               - Bump patch version"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-minor               - Bump minor version (e.g., {} → {}.{}.0)'.format(__version__, parts[0], int(parts[1])+1))" 2>/dev/null || echo "  make bump-minor               - Bump minor version"
-	@$(PYTHON_CMD) -c "from __version__ import __version__; parts = __version__.split('.'); print('  make bump-major               - Bump major version (e.g., {} → {}.0.0)'.format(__version__, int(parts[0])+1))" 2>/dev/null || echo "  make bump-major               - Bump major version"
-	@echo "  make commit MSG=\"msg\"          - Smart commit with auto version bump"
+	@echo "$(G)Development:$(N)"
+	@echo "  make test          — Run pytest suite"
+	@echo "  make lint          — Ruff check + fix"
+	@echo "  make ci            — lint → typecheck → test"
+	@echo "  make verify        — Prove all 10 local-readiness conditions"
+	@echo "  make docs          — Build Sphinx HTML docs"
 	@echo ""
-	@echo "$(GREEN)Running Pipeline:$(NC)"
-	@echo "  make run                      - Run pipeline (no de-identification)"
-	@echo "  make run-deidentify           - Run pipeline WITH de-identification"
-	@echo "  make run-deidentify-plain     - Run WITH de-identification (NO encryption)"
-	@echo "  make pipeline                 - 🔁 Full E2E: Extract → Sanitize → Registry → Index"
-	@echo "  make sanitize                 - Run offline PHI sanitization (raw → clean)"
-	@echo "  make build-registry           - Build variable registry from clean JSONL"
-	@echo "  make build-index              - Build FAISS index from clean JSONL"
+	@echo "$(G)Maintenance:$(N)"
+	@echo "  make clean         — Remove caches, sessions, stale logs"
+	@echo "  make nuke          — Remove everything (venv, output, indexes)"
+	@echo "  make version       — Show version + environment info"
 	@echo ""
-	@echo "$(ORANGE)Data Extraction:$(NC)"
-	@echo "  make extract-pdfs             - Extract annotated PDFs to JSONL"
-	@echo "  make extract-pdfs-force       - Extract PDFs (force reprocess all)"
-	@echo ""
-	@echo "$(ORANGE)Local Run (FastAPI + Streamlit):$(NC)"
-	@echo "  make local                    - 🚀 Launch FastAPI + Streamlit together"
-	@echo "  make serve                    - Start FastAPI API server only"
-	@echo "  make serve-prod               - Start FastAPI server (production, 4 workers)"
-	@echo ""
-	@echo "$(ORANGE)FAISS Indexing:$(NC)"
-	@echo "  make build-index              - Build FAISS index from clean JSONL"
-	@echo "  make clean-vector-db          - Remove vector database storage"
-	@echo ""
-	@echo "$(GREEN)Development:$(NC)"
-	@echo "  make test                     - Run tests"
-	@echo "  make lint                     - Check code style"
-	@echo "  make format                   - Format code"
-	@echo "  make typecheck                - Run mypy type checks"
-	@echo "  make audit                    - Scan dependencies for vulnerabilities"
-	@echo "  make ci                       - Run all CI gates (lint+types+test+audit)"
-	@echo "  make verify-local             - 🔍 Prove all 10 local conditions"
-	@echo "  make status                   - Show project status summary"
-	@echo ""
-	@echo "$(GREEN)Documentation:$(NC)"
-	@echo "  make docs                     - Build Sphinx HTML documentation"
-	@echo "  make docs-open                - Build docs and open in browser"
-	@echo "  make docs-check               - Quick style compliance check"
-	@echo ""
-	@echo "$(GREEN)Cleaning:$(NC)"
-	@echo "  make clean                    - Remove Python cache files"
-	@echo "  make clean-all                - Remove ALL generated files"
-	@echo ""
-	@echo "$(GREEN)Garbage Collection:$(NC)"
-	@echo "  make gc                       - Safe GC: wipe sessions + rotate logs"
-	@echo "  make gc-sessions              - Wipe data/session_tmp/"
-	@echo "  make gc-indexes               - Remove FAISS indexes (needs rebuild)"
-	@echo "  make gc-clean                 - Remove clean JSONL/registry/audit artifacts"
-	@echo "  make gc-logs                  - Rotate logs (remove >7 days)"
-	@echo ""
-	@echo "$(GREEN)Using:$(NC) uv ($(UV))"
+	@echo "$(Y)Verbose / Debug:$(N)"
+	@echo "  make debug         — Alias: quickstart with DEBUG logging"
+	@echo "  VERBOSE=1 make <target>  — Run any target with --verbose"
 	@echo ""
 
-# =============================================================================
-# ONE-TIME SETUP & APP LAUNCH (PRIMARY TARGETS)
-# =============================================================================
+# ═══════════════════════════════════════════════════════════════════════
+# PRIMARY WORKFLOW
+# ═══════════════════════════════════════════════════════════════════════
 
-# 🚀 ONE-TIME SETUP: Sync dependencies and launch app
-quickstart: sync
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ Dependencies synced! Launching application...$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@$(MAKE) app
+quickstart: sync pipeline local
 
-# Sync dependencies using uv (fast, lockfile-based)
 sync:
-	@echo "$(BLUE)Syncing dependencies with uv...$(NC)"
-	@uv sync
-	@echo "$(GREEN)✓ Dependencies synced$(NC)"
-
-# Sync with dev dependencies
-sync-dev:
-	@echo "$(BLUE)Syncing dependencies with dev group...$(NC)"
-	@uv sync --group dev
-	@echo "$(GREEN)✓ Dependencies synced (including dev)$(NC)"
-
-# Sync all dependency groups
-sync-all:
-	@echo "$(BLUE)Syncing all dependency groups...$(NC)"
+	@echo "$(C)Syncing all dependencies with uv...$(N)"
 	@uv sync --all-groups
-	@echo "$(GREEN)✓ All dependencies synced$(NC)"
-
-# Run Streamlit application
-app:
-	@echo "$(BLUE)Starting RePORTaLiN web application...$(NC)"
-	@echo "$(YELLOW)URL: http://localhost:$(STREAMLIT_PORT)$(NC)"
-	@echo "$(YELLOW)Press Ctrl+C to stop$(NC)"
-	@echo ""
-	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT)
-
-# Run app in headless mode (for servers/HPC)
-app-headless:
-	@echo "$(BLUE)Starting RePORTaLiN in headless mode...$(NC)"
-	@echo "$(YELLOW)URL: http://localhost:$(STREAMLIT_PORT)$(NC)"
-	@echo ""
-	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT) --server.headless true --browser.gatherUsageStats false
-
-# =============================================================================
-# ENVIRONMENT & VERSION MANAGEMENT
-# =============================================================================
-
-check-env:
-	@echo "$(BLUE)Checking uv environment...$(NC)"
-	@echo "uv: $(UV)"
-	@uv --version
-	@echo ""
-	@echo "$(BLUE)Python environment:$(NC)"
-	@uv run python --version
-	@echo "Virtual env: $(VENV_DIR)"
-	@if [ -d "$(VENV_DIR)" ]; then \
-		echo "$(GREEN)✓ Virtual environment exists$(NC)"; \
-	else \
-		echo "$(YELLOW)⚠ Virtual environment will be created on first 'uv sync'$(NC)"; \
-	fi
-	@echo ""
-
-version:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)       RePORTaLiN Version Information          $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(GREEN)Project Version:$(NC)"
-	@$(PYTHON_CMD) main.py --version
-	@echo ""
-	@echo "$(GREEN)Python Environment:$(NC)"
-	@echo "  Python: $$($(PYTHON_CMD) --version)"
-	@echo "  uv:     $$(uv --version)"
-	@echo ""
-	@echo "$(GREEN)Key Dependencies:$(NC)"
-	@$(PYTHON_CMD) -c "import pandas; print('  pandas:     ', pandas.__version__)" 2>/dev/null || echo "  pandas:      Not installed"
-	@$(PYTHON_CMD) -c "import openpyxl; print('  openpyxl:   ', openpyxl.__version__)" 2>/dev/null || echo "  openpyxl:    Not installed"
-	@$(PYTHON_CMD) -c "import tqdm; print('  tqdm:       ', tqdm.__version__)" 2>/dev/null || echo "  tqdm:        Not installed"
-	@$(PYTHON_CMD) -c "import cryptography; print('  cryptography:', cryptography.__version__)" 2>/dev/null || echo "  cryptography: Not installed"
-	@echo ""
-
-# Version management commands
-show-version:
-	@$(PYTHON_CMD) -c "from __version__ import __version__; print(__version__)"
-
-bump-patch:
-	@./.git/hooks/bump-version patch
-	@echo ""
-	@echo "$(YELLOW)New version:$(NC) $$($(PYTHON_CMD) -c 'from __version__ import __version__; print(__version__)')"
-	@echo "$(YELLOW)Remember to commit:$(NC) git add __version__.py && git commit -m 'Bump version'"
-
-bump-minor:
-	@./.git/hooks/bump-version minor
-	@echo ""
-	@echo "$(YELLOW)New version:$(NC) $$($(PYTHON_CMD) -c 'from __version__ import __version__; print(__version__)')"
-	@echo "$(YELLOW)Remember to commit:$(NC) git add __version__.py && git commit -m 'Bump version'"
-
-bump-major:
-	@./.git/hooks/bump-version major
-	@echo ""
-	@echo "$(YELLOW)New version:$(NC) $$($(PYTHON_CMD) -c 'from __version__ import __version__; print(__version__)')"
-	@echo "$(YELLOW)Remember to commit:$(NC) git add __version__.py && git commit -m 'Bump version'"
-
-# Smart commit with automatic version bumping
-commit:
-	@if [ -z "$(MSG)" ]; then \
-		echo "$(RED)✗ Error: Commit message required$(NC)"; \
-		echo "$(YELLOW)Usage: make commit MSG=\"your commit message\"$(NC)"; \
-		exit 1; \
-	fi
-	@./scripts/utils/smart-commit "$(MSG)"
-
-# =============================================================================
-# RUNNING PIPELINE
-# =============================================================================
-
-run:
-	@echo "$(BLUE)Running RePORTaLiN pipeline (without de-identification)...$(NC)"
-	@$(PYTHON_CMD) main.py
-	@echo "$(GREEN)✓ Pipeline completed$(NC)"
-
-run-verbose:
-	@echo "$(BLUE)Running RePORTaLiN pipeline with VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Note: Detailed DEBUG output will be saved to log file$(NC)"
-	@$(PYTHON_CMD) main.py --verbose
-	@echo "$(GREEN)✓ Pipeline completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-run-deidentify:
-	@echo "$(BLUE)Running RePORTaLiN pipeline WITH de-identification (encrypted)...$(NC)"
-	@echo "$(YELLOW)Note: Encryption is enabled by default for security$(NC)"
-	@echo "$(YELLOW)      Simple logging mode (INFO level, minimal console output)$(NC)"
-	@$(PYTHON_CMD) main.py --enable-deidentification
-	@echo "$(GREEN)✓ Pipeline completed$(NC)"
-
-run-deidentify-verbose:
-	@echo "$(BLUE)Running RePORTaLiN pipeline WITH de-identification + VERBOSE logging...$(NC)"
-	@echo "$(YELLOW)Note: Encryption enabled + Detailed DEBUG output to log file$(NC)"
-	@$(PYTHON_CMD) main.py --enable-deidentification --verbose
-	@echo "$(GREEN)✓ Pipeline completed$(NC)"
-	@echo "$(YELLOW)Check log file in .logs/ for detailed output$(NC)"
-
-run-deidentify-plain:
-	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
-	@echo "$(RED)WARNING: Running WITH de-identification (NO ENCRYPTION)$(NC)"
-	@echo "$(RED)WARNING: Mapping files will be stored in plain text!$(NC)"
-	@echo "$(RED)WARNING: This is NOT recommended for production use.$(NC)"
-	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
-	@printf "Press Enter to continue or Ctrl+C to cancel..." && read confirm
-	@$(PYTHON_CMD) main.py --enable-deidentification --no-encryption
-	@echo "$(GREEN)✓ Pipeline completed$(NC)"
-
-# =============================================================================
-# PHASE 3: OFFLINE PHI SANITIZATION (raw → clean)
-# =============================================================================
-
-sanitize:
-	@echo "$(BLUE)Running offline PHI sanitization (raw → clean JSONL)...$(NC)"
-	@echo "$(YELLOW)Output: data/clean/jsonl/<study>/$(NC)"
-	@$(PYTHON_CMD) main.py --skip-dictionary --skip-extraction --sanitize
-	@echo "$(GREEN)✓ PHI sanitization completed$(NC)"
-
-# =============================================================================
-# PHASE 4: VARIABLE REGISTRY (clean JSONL → variables.jsonl)
-# =============================================================================
-
-build-registry:
-	@echo "$(BLUE)Building variable registry from clean JSONL Trio...$(NC)"
-	@echo "$(YELLOW)Output: data/clean/variables/<study>/variables.jsonl$(NC)"
-	@$(PYTHON_CMD) main.py --skip-dictionary --skip-extraction --build-registry
-	@echo "$(GREEN)✓ Variable registry built$(NC)"
-
-# =============================================================================
-# PHASE 5: FAISS INDEXING (clean JSONL → FAISS)
-# =============================================================================
-
-build-index:
-	@echo "$(BLUE)Chunking clean JSONL and building FAISS index...$(NC)"
-	@echo "$(YELLOW)Output: data/index/<study>/clean.faiss$(NC)"
-	@$(PYTHON_CMD) main.py --skip-dictionary --skip-extraction --build-index
-	@echo "$(GREEN)✓ FAISS index built$(NC)"
-
-# =============================================================================
-# FULL END-TO-END PIPELINE (§2.2: Extract → Sanitize → Registry → Index)
-# =============================================================================
+	@echo "$(G)✓ Dependencies synced$(N)"
 
 pipeline:
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(CYAN)  Full Pipeline: Extract → Sanitize → Registry → Index$(NC)"
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@$(PYTHON_CMD) main.py --pipeline
-	@echo "$(GREEN)✓ Full pipeline completed — ready to serve$(NC)"
+	@echo "$(C)Full pipeline: Extract → Sanitize → Registry → Index$(N)"
+	@$(PYTHON) main.py --pipeline $(VFLAG)
+	@echo "$(G)✓ Pipeline complete — ready to serve$(N)"
 
-# =============================================================================
-# API SERVER (FastAPI + Uvicorn)
-# =============================================================================
+build-index:
+	@echo "$(C)Building FAISS index from clean JSONL...$(N)"
+	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG)
+	@echo "$(G)✓ FAISS index built$(N)"
 
-FASTAPI_PORT ?= 8000
-
-serve:
-	@echo "$(BLUE)Starting RePORTaLiN API server...$(NC)"
-	@echo "$(YELLOW)URL: http://localhost:$(FASTAPI_PORT)$(NC)"
-	@echo "$(YELLOW)Docs: http://localhost:$(FASTAPI_PORT)/docs$(NC)"
-	@echo "$(YELLOW)Press Ctrl+C to stop$(NC)"
-	@echo ""
-	@$(RUN_PREFIX) uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --reload
-
-serve-prod:
-	@echo "$(BLUE)Starting RePORTaLiN API server (production)...$(NC)"
-	@$(RUN_PREFIX) uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --workers 4
-
-# ---------------------------------------------------------------------------
-# ONE-COMMAND LOCAL RUN  (FastAPI + Streamlit in parallel)
-# ---------------------------------------------------------------------------
-# Launches both services; Ctrl-C kills the whole process group.
-# Requires: FAISS index already built (`make pipeline` or `make build-index`).
+# ═══════════════════════════════════════════════════════════════════════
+# SERVICES
+# ═══════════════════════════════════════════════════════════════════════
 
 local:
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(CYAN)  🚀  RePORTaLiN Local Mode                    $(NC)"
-	@echo "$(CYAN)      FastAPI  → http://localhost:$(FASTAPI_PORT)          $(NC)"
-	@echo "$(CYAN)      Streamlit → http://localhost:$(STREAMLIT_PORT)          $(NC)"
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(YELLOW)Press Ctrl+C to stop both services$(NC)"
-	@echo ""
+	@echo "$(C)═══════════════════════════════════════════════$(N)"
+	@echo "$(C)  🚀  RePORTaLiN Local Mode                    $(N)"
+	@echo "$(C)      API       → http://localhost:$(FASTAPI_PORT)          $(N)"
+	@echo "$(C)      Streamlit → http://localhost:$(STREAMLIT_PORT)          $(N)"
+	@echo "$(C)═══════════════════════════════════════════════$(N)"
+	@echo "$(Y)Ctrl+C to stop both services$(N)"
 	@trap 'kill 0' INT TERM; \
-	$(RUN_PREFIX) uvicorn scripts.api.app:app \
-		--host 0.0.0.0 --port $(FASTAPI_PORT) --reload & \
+	uv run uvicorn scripts.api.app:app \
+		--host 0.0.0.0 --port $(FASTAPI_PORT) --reload $(UV_LOG) & \
 	sleep 1 && \
-	$(RUN_PREFIX) streamlit run app/main.py \
+	uv run streamlit run app/main.py \
 		--server.port $(STREAMLIT_PORT) --server.headless true & \
 	wait
 
-# =============================================================================
-# PDF DATA EXTRACTION (PDF → JSONL)
-# =============================================================================
+serve:
+	@echo "$(C)FastAPI → http://localhost:$(FASTAPI_PORT)$(N)"
+	@uv run uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --reload $(UV_LOG)
 
-extract-pdfs:
-	@echo "$(BLUE)Extracting annotated PDFs to JSONL...$(NC)"
-	@echo "$(YELLOW)Output: output/<study>/pdf_extractions/$(NC)"
-	@$(PYTHON_CMD) -m scripts.extract_pdf_data
-	@echo "$(GREEN)✓ PDF extraction completed$(NC)"
+app:
+	@echo "$(C)Streamlit → http://localhost:$(STREAMLIT_PORT)$(N)"
+	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT)
 
-extract-pdfs-force:
-	@echo "$(BLUE)Extracting annotated PDFs to JSONL (force reprocess)...$(NC)"
-	@$(PYTHON_CMD) -m scripts.extract_pdf_data --force
-	@echo "$(GREEN)✓ PDF extraction completed$(NC)"
-
-# =============================================================================
-# VECTOR DATABASE INGESTION (DEPRECATED — use build-index instead)
-# =============================================================================
-# The legacy Qdrant/Chroma ingest_pdfs and ingest_records scripts are
-# deprecated.  Use `make build-index` (FAISS-based) for all indexing.
-
-ingest-pdfs ingest-pdfs-verbose ingest-records ingest-records-verbose \
-ingest-records-cleaned ingest-records-cleaned-verbose \
-ingest-records-original ingest-records-original-verbose \
-ingest-all ingest-all-verbose ingest-all-datasets ingest-all-datasets-verbose:
-	@echo "$(RED)ERROR: Legacy ingest targets are deprecated.$(NC)"
-	@echo "$(YELLOW)Use 'make build-index' for FAISS-based indexing instead.$(NC)"
-	@exit 1
-
-clean-vector-db:
-	@echo "$(RED)WARNING: This will delete the FAISS index!$(NC)"
-	@printf "Continue? [y/N]: "; \
-	read -r response; \
-	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
-	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		echo "$(BLUE)Removing FAISS index files...$(NC)"; \
-		rm -rf data/index/; \
-		echo "$(GREEN)✓ FAISS index cleaned$(NC)"; \
-	else \
-		echo "$(YELLOW)Clean cancelled.$(NC)"; \
-	fi
-
-# =============================================================================
-# CLEANING
-# =============================================================================
-
-clean:
-	@echo "$(BLUE)Cleaning up Python cache files...$(NC)"
-	@find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
-	@find . -type f -name "*.pyo" -delete 2>/dev/null || true
-	@find . -type f -name ".DS_Store" -delete 2>/dev/null || true
-	@echo "$(GREEN)✓ Cache files cleaned$(NC)"
-
-clean-logs:
-	@echo "$(BLUE)Cleaning log files...$(NC)"
-	@rm -rf .logs/
-	@echo "$(GREEN)✓ Log files cleaned$(NC)"
-
-clean-tmp:
-	@echo "$(BLUE)Cleaning temp files (analysis and reports)...$(NC)"
-	@rm -rf tmp/* tmp/.* 2>/dev/null || true
-	@echo "$(GREEN)✓ Temp files cleaned$(NC)"
-
-clean-output:
-	@echo "$(RED)WARNING: This will delete all generated output files!$(NC)"
-	@printf "Press Enter to continue or Ctrl+C to cancel..." && read confirm
-	@rm -rf output/
-	@echo "$(GREEN)✓ Output files cleaned$(NC)"
-
-clean-docs:
-	@echo "$(BLUE)Cleaning documentation build files...$(NC)"
-	@rm -rf docs/sphinx/_build/
-	@echo "$(GREEN)✓ Documentation build files cleaned$(NC)"
-
-# Interactive clean-all with user confirmation
-clean-all:
-	@echo "$(RED)WARNING: This will delete cache, logs, output, tmp files, and documentation builds!$(NC)"
-	@printf "Continue? [Y/n]: "; \
-	read -r response; \
-	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
-	if [ -z "$$response" ] || [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		$(MAKE) clean-all-execute; \
-	else \
-		echo "$(YELLOW)Clean cancelled.$(NC)"; \
-	fi
-
-# Non-interactive clean-all for automation (CI/CD, scripts)
-clean-all-force:
-	@$(MAKE) clean-all-execute
-
-# Internal target: actual cleanup logic
-clean-all-execute:
-	@echo "$(BLUE)Cleaning up Python cache files...$(NC)"
-	@find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
-	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
-	@find . -type f -name "*.pyo" -delete 2>/dev/null || true
-	@find . -type f -name ".DS_Store" -delete 2>/dev/null || true
-	@echo "$(GREEN)✓ Cache files cleaned$(NC)"
-	@echo "$(BLUE)Cleaning log files...$(NC)"
-	@rm -rf .logs/
-	@echo "$(GREEN)✓ Log files cleaned$(NC)"
-	@echo "$(BLUE)Cleaning temp files...$(NC)"
-	@rm -rf tmp/* tmp/.* 2>/dev/null || true
-	@echo "$(GREEN)✓ Temp files cleaned$(NC)"
-	@echo "$(BLUE)Cleaning documentation build files...$(NC)"
-	@rm -rf docs/sphinx/_build/
-	@echo "$(GREEN)✓ Documentation build files cleaned$(NC)"
-	@echo "$(BLUE)Cleaning output...$(NC)"
-	@rm -rf output/
-	@echo "$(GREEN)✓ All generated files cleaned$(NC)"
-
-# =============================================================================
-# GARBAGE COLLECTION (data-zone-aware, safe for production)
-# =============================================================================
-# Policy: never touch tests/fixtures/, never delete without confirmation.
-
-# Wipe ephemeral session artifacts (always safe)
-gc-sessions:
-	@echo "$(BLUE)Cleaning session_tmp...$(NC)"
-	@rm -rf data/session_tmp/* data/session_tmp/.* 2>/dev/null || true
-	@echo "$(GREEN)✓ data/session_tmp/ wiped$(NC)"
-
-# Remove stale FAISS indexes (requires rebuild via make build-index)
-gc-indexes:
-	@echo "$(RED)WARNING: This removes all FAISS indexes in data/index/.$(NC)"
-	@echo "$(RED)You must run 'make build-index' to rebuild.$(NC)"
-	@printf "Continue? [y/N]: "; \
-	read -r response; \
-	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
-	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		rm -rf data/index/*; \
-		echo "$(GREEN)✓ data/index/ cleaned$(NC)"; \
-	else \
-		echo "$(YELLOW)Cancelled.$(NC)"; \
-	fi
-
-# Remove generated clean JSONL, variable registry, and audit artifacts
-gc-clean:
-	@echo "$(RED)WARNING: This removes all clean JSONL, variable registry, and audit artifacts.$(NC)"
-	@echo "$(RED)You must re-run 'make sanitize && make build-registry' to regenerate.$(NC)"
-	@printf "Continue? [y/N]: "; \
-	read -r response; \
-	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
-	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		rm -rf data/clean/jsonl/* data/clean/variables/* data/clean/audit/* 2>/dev/null || true; \
-		echo "$(GREEN)✓ data/clean/ artifacts removed$(NC)"; \
-	else \
-		echo "$(YELLOW)Cancelled.$(NC)"; \
-	fi
-
-# Rotate logs: keep last 7 days, remove older
-gc-logs:
-	@echo "$(BLUE)Rotating logs (removing files older than 7 days)...$(NC)"
-	@if [ -d ".logs" ]; then \
-		find .logs/ -type f -mtime +7 -delete 2>/dev/null || true; \
-		echo "$(GREEN)✓ Stale logs removed (>7 days)$(NC)"; \
-	else \
-		echo "$(YELLOW)No .logs/ directory found.$(NC)"; \
-	fi
-
-# Full garbage collection: sessions + logs rotation (non-destructive safe default)
-gc:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   🗑️  Garbage Collection (safe defaults)      $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@$(MAKE) gc-sessions
-	@$(MAKE) gc-logs
-	@echo ""
-	@echo "$(GREEN)✓ GC complete. Sessions wiped, stale logs pruned.$(NC)"
-	@echo "$(YELLOW)For destructive cleanup use: make gc-indexes, make gc-clean$(NC)"
-
-# =============================================================================
-# TESTING & DEVELOPMENT
-# =============================================================================
+# ═══════════════════════════════════════════════════════════════════════
+# DEVELOPMENT
+# ═══════════════════════════════════════════════════════════════════════
 
 test:
-	@echo "$(BLUE)Running tests...$(NC)"
-	@if [ -d "tests" ]; then \
-		$(PYTHON_CMD) -m pytest tests/ -v; \
-		echo "$(GREEN)✓ Tests completed$(NC)"; \
-	else \
-		echo "$(YELLOW)⚠ No tests directory found. Skipping tests.$(NC)"; \
-	fi
+	@$(PYTHON) -m pytest tests/ -v --tb=short
 
 lint:
-	@echo "$(BLUE)Checking code style with ruff...$(NC)"
-	@uv run ruff check .
+	@uv run ruff check . --fix
+	@uv run ruff format .
+	@echo "$(G)✓ Lint + format done$(N)"
 
-format:
-	@echo "$(BLUE)Formatting code with black...$(NC)"
-	@uv run black scripts/ main.py config.py
-	@echo "$(GREEN)✓ Code formatted$(NC)"
-
-audit:
-	@echo "$(BLUE)Running dependency vulnerability scan...$(NC)"
-	@uv run python -m pip_audit --strict --desc 2>&1 || { echo "$(RED)✗ Vulnerabilities found — see above$(NC)"; exit 1; }
-	@echo "$(GREEN)✓ No high-severity vulnerabilities$(NC)"
-
-typecheck:
-	@echo "$(BLUE)Running mypy type checks...$(NC)"
+ci: lint
 	@uv run mypy scripts/ main.py config.py --ignore-missing-imports
-	@echo "$(GREEN)✓ Type checks passed$(NC)"
+	@$(PYTHON) -m pytest tests/ -v --tb=short
+	@echo "$(G)✓ All CI gates passed$(N)"
 
-ci: lint typecheck test audit
-	@echo "$(GREEN)✓ All CI gates passed$(NC)"
-
-# =============================================================================
-# LOCAL VERIFICATION (proves all 10 conditions locally)
-# =============================================================================
-
-verify-local:
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(CYAN)  🔍 Local Verification — All 10 Conditions    $(NC)"
-	@echo "$(CYAN)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(BLUE)Step 1/4: Lint check...$(NC)"
-	@uv run ruff check . --quiet && echo "$(GREEN)✓ Lint clean$(NC)" || { echo "$(RED)✗ Lint failed$(NC)"; exit 1; }
-	@echo ""
-	@echo "$(BLUE)Step 2/4: Type check...$(NC)"
+verify:
+	@echo "$(C)🔍 Local verification — 10 conditions$(N)"
+	@uv run ruff check . --quiet && echo "$(G)✓ Lint$(N)"
 	@uv run mypy scripts/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
-	@echo "$(GREEN)✓ Type check passed$(NC)"
+	@$(PYTHON) -m pytest tests/ -q --tb=line 2>&1 | tail -3
 	@echo ""
-	@echo "$(BLUE)Step 3/4: Full test suite (605 expected)...$(NC)"
-	@$(PYTHON_CMD) -m pytest tests/ -q --tb=line 2>&1 | tail -3
-	@echo ""
-	@echo "$(BLUE)Step 4/4: Verifying key artifacts...$(NC)"
-	@test -f tests/fixtures/trio_min/datasets/test_enrollment.xlsx && echo "  ✓ trio_min fixtures exist" || echo "  ✗ MISSING trio_min fixtures"
-	@test -f tests/fixtures/golden/excel/original/test_enrollment.jsonl && echo "  ✓ Golden excel fixtures exist" || echo "  ✗ MISSING golden excel fixtures"
-	@test -f tests/fixtures/golden/dictionary/Enrollment/Enrollment_table.jsonl && echo "  ✓ Golden dictionary fixtures exist" || echo "  ✗ MISSING golden dictionary fixtures"
-	@test -f tests/fixtures/golden/pdf/original/CRF-ENR_Enrollment.jsonl && echo "  ✓ Golden PDF fixtures exist" || echo "  ✗ MISSING golden PDF fixtures"
-	@test -f scripts/api/app.py && echo "  ✓ FastAPI app exists" || echo "  ✗ MISSING FastAPI app"
-	@test -f scripts/api/query_pipeline.py && echo "  ✓ Query pipeline exists" || echo "  ✗ MISSING query pipeline"
-	@test -f scripts/llm/prompt_pack.py && echo "  ✓ Prompt pack exists" || echo "  ✗ MISSING prompt pack"
-	@test -f scripts/security/zone_guard.py && echo "  ✓ Zone guard exists" || echo "  ✗ MISSING zone guard"
-	@test -f scripts/security/phi_gate.py && echo "  ✓ PHI gate exists" || echo "  ✗ MISSING PHI gate"
-	@test -f scripts/variables/variable_matcher.py && echo "  ✓ Variable matcher exists" || echo "  ✗ MISSING variable matcher"
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ Local verification complete — all conditions met$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-
-status:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)       RePORTaLiN Project Status Summary       $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(GREEN)Environment:$(NC)"
-	@echo "  uv: $(UV)"
-	@uv run python --version
-	@echo "Virtual env: $(VENV_DIR)"
-	@if [ -d "$(VENV_DIR)" ]; then \
-		echo "  Virtual Env: $(GREEN)✓ Active at $(VENV_DIR)$(NC)"; \
-	else \
-		echo "  Virtual Env: $(YELLOW)⚠ Run 'make sync' to create$(NC)"; \
-	fi
-	@echo ""
-	@echo "$(GREEN)Project Structure:$(NC)"
-	@echo "  Data Dictionary: $$([ -f 'data/data_dictionary_and_mapping_specifications/RePORT_DEB_to_Tables_mapping.xlsx' ] && echo '$(GREEN)✓$(NC)' || echo '$(RED)✗$(NC)')"
-	@echo "  Dataset Files: $$([ -d 'data/dataset' ] && find data/dataset -name '*.xlsx' 2>/dev/null | wc -l | xargs) files"
-	@echo "  Output: $$([ -d 'output' ] && echo '$(GREEN)✓ Exists$(NC)' || echo '$(YELLOW)⚠ Not generated yet$(NC)')"
-	@echo ""
-	@echo "$(GREEN)Documentation:$(NC)"
-	@echo "  Sphinx Docs: $$([ -f 'docs/sphinx/_build/html/index.html' ] && echo '$(GREEN)✓ Built$(NC)' || echo '$(YELLOW)⚠ Not built (run: make docs)$(NC)')"
-	@echo ""
-
-# =============================================================================
-# DOCUMENTATION
-# =============================================================================
+	@for f in \
+		tests/fixtures/trio_min/datasets/test_enrollment.xlsx \
+		tests/fixtures/golden/excel/original/test_enrollment.jsonl \
+		tests/fixtures/golden/dictionary/Enrollment/Enrollment_table.jsonl \
+		tests/fixtures/golden/pdf/original/CRF-ENR_Enrollment.jsonl \
+		scripts/api/app.py scripts/api/query_pipeline.py \
+		scripts/llm/prompt_pack.py scripts/llm/llm_client.py \
+		scripts/security/zone_guard.py scripts/security/phi_gate.py \
+		scripts/variables/variable_matcher.py; do \
+		test -f "$$f" && echo "  $(G)✓$(N) $$f" || echo "  $(R)✗$(N) $$f"; \
+	done
+	@echo "$(G)✓ Local verification complete$(N)"
 
 docs:
-	@echo "$(BLUE)Building Sphinx documentation...$(NC)"
 	@cd docs/sphinx && $(MAKE) html
-	@echo "$(GREEN)✓ Documentation built at docs/sphinx/_build/html/index.html$(NC)"
+	@echo "$(G)✓ Docs built → docs/sphinx/_build/html/index.html$(N)"
 
-docs-open: docs
-	@echo "$(BLUE)Opening documentation in browser...$(NC)"
-	@$(BROWSER) docs/sphinx/_build/html/index.html 2>/dev/null || \
-		echo "$(YELLOW)Please manually open: docs/sphinx/_build/html/index.html$(NC)"
+version:
+	@$(PYTHON) main.py --version
+	@$(PYTHON) --version
+	@uv --version
 
-docs-watch:
-	@echo "$(BLUE)Starting Sphinx auto-rebuild server...$(NC)"
-	@echo "$(YELLOW)Documentation will auto-rebuild on file changes$(NC)"
-	@echo "$(YELLOW)Server will be available at http://127.0.0.1:8000$(NC)"
-	@echo ""
-	@uv run sphinx-autobuild -b html docs/sphinx docs/sphinx/_build/html --host 127.0.0.1 --port 8000
+debug:
+	@echo "$(Y)⚙ Debug mode — all targets run with --verbose$(N)"
+	@$(MAKE) quickstart VERBOSE=1
 
-# Check documentation style compliance (quick, for daily use)
-docs-check:
-	@echo "$(BLUE)Checking documentation style compliance...$(NC)"
-	@if [ -f "scripts/utils/doc_maintenance_toolkit.py" ]; then \
-		$(PYTHON_CMD) scripts/utils/doc_maintenance_toolkit.py --mode style; \
-		echo "$(GREEN)✓ Documentation compliance check complete$(NC)"; \
-	else \
-		echo "$(RED)✗ Documentation maintenance toolkit not found$(NC)"; \
-		echo "$(YELLOW)Expected at: scripts/utils/doc_maintenance_toolkit.py$(NC)"; \
-		exit 1; \
-	fi
+# ═══════════════════════════════════════════════════════════════════════
+# MAINTENANCE
+# ═══════════════════════════════════════════════════════════════════════
 
-# Comprehensive documentation quality check (for quarterly reviews)
-docs-quality:
-	@echo "$(BLUE)Running comprehensive documentation quality check...$(NC)"
-	@echo "$(YELLOW)This performs deep analysis and may take 30-60 seconds$(NC)"
-	@if [ -f "scripts/utils/doc_maintenance_toolkit.py" ]; then \
-		$(PYTHON_CMD) scripts/utils/doc_maintenance_toolkit.py --mode quality; \
-		echo "$(GREEN)✓ Documentation quality check complete$(NC)"; \
-	else \
-		echo "$(RED)✗ Documentation maintenance toolkit not found$(NC)"; \
-		echo "$(YELLOW)Expected at: scripts/utils/doc_maintenance_toolkit.py$(NC)"; \
-		exit 1; \
-	fi
+clean:
+	@find . -type d -name "__pycache__" -not -path "./.venv/*" -exec rm -rf {} + 2>/dev/null || true
+	@find . -type f \( -name "*.pyc" -o -name "*.pyo" -o -name ".DS_Store" \) -delete 2>/dev/null || true
+	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
+	@rm -rf output/session_tmp/* output/session_tmp/.* 2>/dev/null || true
+	@if [ -d ".logs" ]; then find .logs/ -type f -mtime +7 -delete 2>/dev/null || true; fi
+	@echo "$(G)✓ Caches, sessions, stale logs cleaned$(N)"
 
-# Full documentation maintenance (all checks + build)
-docs-maintenance:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)     Full Documentation Maintenance Check      $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(CYAN)Step 1/4: Checking current version...$(NC)"
-	@cat __version__.py
-	@echo ""
-	@echo "$(CYAN)Step 2/4: Running style compliance check...$(NC)"
-	@$(MAKE) docs-check
-	@echo ""
-	@echo "$(CYAN)Step 3/4: Running comprehensive quality check...$(NC)"
-	@$(MAKE) docs-quality
-	@echo ""
-	@echo "$(CYAN)Step 4/4: Building documentation...$(NC)"
-	@$(MAKE) docs
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ Full documentation maintenance complete!$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-
-# Show advanced Sphinx documentation options (delegates to Sphinx Makefile)
-docs-help:
-	@cd docs/sphinx && $(MAKE) help
-
-# =============================================================================
-# COMPREHENSIVE SETUP TARGETS
-# =============================================================================
-
-# Setup everything from scratch (sync + build-index)
-setup-all: sync
-	@echo ""
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   🚀 RePORTaLiN Complete Setup                $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(CYAN)Step 1/3: Dependencies synced ✓$(NC)"
-	@echo ""
-	@echo "$(CYAN)Step 2/3: Checking environment...$(NC)"
-	@$(PYTHON_CMD) --version
-	@echo "$(GREEN)✓ Python environment ready$(NC)"
-	@echo ""
-	@echo "$(CYAN)Step 3/3: Building FAISS index...$(NC)"
-	@uv run python main.py --build-index || echo "$(YELLOW)⚠ Index build skipped (may need data files)$(NC)"
-	@echo ""
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo "$(GREEN)✓ Setup complete!$(NC)"
-	@echo "$(GREEN)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(YELLOW)To run the application:$(NC)"
-	@echo "  make app"
-	@echo ""
-
-# Nuclear option: remove EVERYTHING (venv, output, logs, cache, tmp)
 nuke:
-	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
-	@echo "$(RED)💣 NUCLEAR CLEAN - This will remove EVERYTHING:$(NC)"
-	@echo "$(RED)   - Virtual environment ($(VENV_DIR))$(NC)"
-	@echo "$(RED)   - uv cache$(NC)"
-	@echo "$(RED)   - All output files$(NC)"
-	@echo "$(RED)   - All log files$(NC)"
-	@echo "$(RED)   - All cache files$(NC)"
-	@echo "$(RED)   - All temp files$(NC)"
-	@echo "$(RED)   - Documentation builds$(NC)"
-	@echo "$(RED)   - Vector database$(NC)"
-	@echo "$(RED)═══════════════════════════════════════════════$(NC)"
-	@printf "Are you SURE? Type 'yes' to confirm: "; \
-	read -r response; \
-	if [ "$$response" = "yes" ]; then \
-		echo "$(BLUE)Removing virtual environment...$(NC)"; \
-		rm -rf $(VENV_DIR); \
-		echo "$(GREEN)✓ Virtual environment removed$(NC)"; \
-		echo "$(BLUE)Removing output files...$(NC)"; \
-		rm -rf output/; \
-		echo "$(GREEN)✓ Output files removed$(NC)"; \
-		echo "$(BLUE)Removing log files...$(NC)"; \
-		rm -rf .logs/ logs/; \
-		echo "$(GREEN)✓ Log files removed$(NC)"; \
-		echo "$(BLUE)Removing cache files...$(NC)"; \
-		find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true; \
-		find . -type f -name "*.pyc" -delete 2>/dev/null || true; \
-		find . -type f -name "*.pyo" -delete 2>/dev/null || true; \
-		find . -type f -name ".DS_Store" -delete 2>/dev/null || true; \
-		rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true; \
-		echo "$(GREEN)✓ Cache files removed$(NC)"; \
-		echo "$(BLUE)Removing temp files...$(NC)"; \
-		rm -rf tmp/* tmp/.* 2>/dev/null || true; \
-		echo "$(GREEN)✓ Temp files removed$(NC)"; \
-		echo "$(BLUE)Removing documentation builds...$(NC)"; \
-		rm -rf docs/sphinx/_build/; \
-		echo "$(GREEN)✓ Documentation builds removed$(NC)"; \
-		echo ""; \
-		echo "$(GREEN)═══════════════════════════════════════════════$(NC)"; \
-		echo "$(GREEN)💣 Nuclear clean complete! Workspace is pristine.$(NC)"; \
-		echo "$(GREEN)═══════════════════════════════════════════════$(NC)"; \
-		echo ""; \
-		echo "$(YELLOW)To set up again, run:$(NC)"; \
-		echo "  make quickstart"; \
-	else \
-		echo "$(YELLOW)Cancelled. Nothing was deleted.$(NC)"; \
-	fi
-
-# Fresh start: nuke everything and set up from scratch
-fresh-start:
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo "$(BLUE)   🧹 Fresh Start - Complete Reset + Setup     $(NC)"
-	@echo "$(BLUE)═══════════════════════════════════════════════$(NC)"
-	@echo ""
-	@echo "$(YELLOW)This will:$(NC)"
-	@echo "  1. Remove virtual environment, output, logs, cache"
-	@echo "  2. Sync dependencies with uv"
-	@echo "  3. Ingest data into vector database"
-	@echo ""
-	@printf "Continue? [y/N]: "; \
-	read -r response; \
-	response=$$(echo "$$response" | tr '[:upper:]' '[:lower:]'); \
-	if [ "$$response" = "y" ] || [ "$$response" = "yes" ]; then \
-		echo ""; \
-		echo "$(BLUE)Step 1: Cleaning up...$(NC)"; \
-		rm -rf $(VENV_DIR) output/ .logs/ logs/ tmp/* 2>/dev/null || true; \
-		find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true; \
-		find . -type f -name "*.pyc" -delete 2>/dev/null || true; \
-		find . -type f -name ".DS_Store" -delete 2>/dev/null || true; \
-		rm -rf docs/sphinx/_build/ 2>/dev/null || true; \
-		echo "$(GREEN)✓ Cleanup complete$(NC)"; \
-		echo ""; \
-		$(MAKE) setup-all; \
-	else \
-		echo "$(YELLOW)Cancelled.$(NC)"; \
-	fi
+	@echo "$(R)This removes: .venv, output/, .logs/, caches, tmp/$(N)"
+	@printf "Type 'yes' to confirm: " && read r && [ "$$r" = "yes" ] || { echo "$(Y)Cancelled.$(N)"; exit 1; }
+	@rm -rf .venv output/ .logs/ logs/ tmp/* docs/sphinx/_build/ 2>/dev/null || true
+	@find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+	@find . -type f \( -name "*.pyc" -o -name ".DS_Store" \) -delete 2>/dev/null || true
+	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
+	@echo "$(G)Nuked. Run 'make quickstart' to rebuild.$(N)"

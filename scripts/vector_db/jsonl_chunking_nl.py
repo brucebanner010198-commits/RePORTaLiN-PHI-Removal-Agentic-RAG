@@ -377,7 +377,7 @@ class TextChunker:
         Chunk JSONL file:
             >>> from pathlib import Path
             >>> chunks = chunker.chunk_jsonl_file(
-            ...     Path('data/screening.jsonl'),
+            ...     Path('data/raw/screening.jsonl'),
             ...     max_records=100
             ... )  # doctest: +SKIP
 

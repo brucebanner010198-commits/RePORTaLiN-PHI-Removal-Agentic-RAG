@@ -4,7 +4,7 @@ Phase 6.1 (main.instructions.md §6.1):
   * Embed user query via sentence-transformers.
   * Search FAISS index (built from CLEAN JSONL only).
   * Return ranked evidence with chunk text + provenance metadata.
-  * Hard-fail if index path is under data/raw/ or data/keyvault/.
+  * Hard-fail if index path is under data/raw/ or output/keyvault/.
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def retrieve_evidence(
     Args:
         query: User question (post-PHI-gate).
         index_dir: Directory containing FAISS index + sidecar metadata.
-                   Must NOT be under data/raw/ or data/keyvault/.
+                   Must NOT be under data/raw/ or output/keyvault/.
         top_k: Number of chunks to retrieve.
         model_name: Sentence-transformer model.  When *None* (default) the
                     model is auto-detected from ``version_manifest.json``
@@ -129,7 +129,7 @@ def retrieve_evidence(
     if model_name != RECOMMENDED_MODEL:
         logger.warning(
             "Index built with '%s' (not recommended '%s'). "
-            "Rebuild with `make gc-indexes && make build-index` for optimal retrieval.",
+            "Rebuild with `make nuke && make quickstart` for optimal retrieval.",
             model_name,
             RECOMMENDED_MODEL,
         )

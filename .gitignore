@@ -248,39 +248,39 @@ cache/
 # data/raw/**
 # data/Indo-VAP.zip
 
-# Clean Zone — de-identified JSONL + variable registry artifacts
-data/clean/
-data/clean/**
+# Clean Zone — de-identified JSONL + variable registry artifacts (under output/)
+output/clean/
+output/clean/**
 
 # Index Zone — FAISS indexes and metadata (built from CLEAN only)
-data/index/
-data/index/**
+output/index/
+output/index/**
 
 # Key Vault — encrypted mapping artifacts (NEVER mount into LLM runtime)
-data/keyvault/
-data/keyvault/**
+output/keyvault/
+output/keyvault/**
 
 # Session tmp — ephemeral, wipeable at any time
-data/session_tmp/
-data/session_tmp/**
+output/session_tmp/
+output/session_tmp/**
 
-# Legacy data location (will be removed after full migration verified)
-data/Indo-VAP/
-data/Indo-VAP/**
+# Raw study data now lives under data/raw/ — ignore legacy top-level study dirs
+data/raw/Indo-VAP/
+data/raw/Indo-VAP/**
 
 # ============================================================================
 # 15. Project-Specific
 # ============================================================================
 # Excel temporary files
-data/data_dictionary_and_mapping_specifications/~$*.xlsx
+data/raw/data_dictionary_and_mapping_specifications/~$*.xlsx
 ~$*.xlsx
 
 # Output directory — raw extractions, never commit
 output/
 
 # Large data files (uncomment if needed)
-# data/dataset/
-# data/Annotated_PDFs/
+# data/raw/dataset/
+# data/raw/Annotated_PDFs/
 
 # Vision and Implementation plan files
 docs/.vision/

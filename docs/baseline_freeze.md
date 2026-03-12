@@ -29,9 +29,9 @@ Expands to:
 1. **Step 0:** Load data dictionary → `output/data_dictionary_mappings/*.jsonl`
 2. **Step 1:** Extract Excel → `output/{STUDY}/original/*.jsonl` + `output/{STUDY}/cleaned/*.jsonl`
 3. **Step 1b:** Extract PDFs → `output/{STUDY}/pdf_extractions/{original,by_section}/*.jsonl`
-4. **Step 3:** Offline PHI sanitization → `data/clean/jsonl/{STUDY}/*.jsonl`
-5. **Step 4:** Variable registry → `data/clean/variables/{STUDY}/variables.jsonl`
-6. **Step 5:** FAISS index → `data/index/{STUDY}/clean.faiss` + `clean_meta.json`
+4. **Step 3:** Offline PHI sanitization → `output/clean/jsonl/{STUDY}/*.jsonl`
+5. **Step 4:** Variable registry → `output/clean/variables/{STUDY}/variables.jsonl`
+6. **Step 5:** FAISS index → `output/index/{STUDY}/clean.faiss` + `clean_meta.json`
 
 ### Serve API
 
@@ -124,7 +124,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4D. Clean JSONL (Post-Sanitization)
 
-**Location:** `data/clean/jsonl/{STUDY}/*.jsonl`
+**Location:** `output/clean/jsonl/{STUDY}/*.jsonl`
 
 - Dataset records: same schema as 4A but with PHI fields pseudonymized.
 - Dictionary records: forwarded unchanged from 4B.
@@ -132,7 +132,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4E. Variable Registry
 
-**Location:** `data/clean/variables/{STUDY}/variables.jsonl`
+**Location:** `output/clean/variables/{STUDY}/variables.jsonl`
 
 | Field | Type | Notes |
 |---|---|---|
@@ -164,7 +164,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4H. FAISS Index
 
-**Location:** `data/index/{STUDY}/clean.faiss` + `clean_meta.json`
+**Location:** `output/index/{STUDY}/clean.faiss` + `clean_meta.json`
 
 | Artifact | Content |
 |---|---|
@@ -220,13 +220,13 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 | Zone | Path | Contents |
 |---|---|---|
-| Raw Vault | `data/raw/Indo-VAP/` | Raw Trio files (datasets/, annotated_pdfs/, data_dictionary/) |
-| Clean JSONL | `data/clean/jsonl/` | **Empty** — not yet generated from full run |
-| Clean Audit | `data/clean/audit/` | **Empty** |
-| Clean Variables | `data/clean/variables/` | **Empty** — not yet generated from full run |
-| Index | `data/index/` | **Empty** — not yet generated from full run |
-| Keyvault | `data/keyvault/` | **Empty** |
-| Session Tmp | `data/session_tmp/` | **Empty** |
+| Raw Vault | `data/raw/` | Raw Trio files (datasets/, annotated_pdfs/, data_dictionary/) |
+| Clean JSONL | `output/clean/jsonl/` | **Empty** — not yet generated from full run |
+| Clean Audit | `output/clean/audit/` | **Empty** |
+| Clean Variables | `output/clean/variables/` | **Empty** — not yet generated from full run |
+| Index | `output/index/` | **Empty** — not yet generated from full run |
+| Keyvault | `output/keyvault/` | **Empty** |
+| Session Tmp | `output/session_tmp/` | **Empty** |
 
 **Note:** Zone directories exist but contain no artifacts. The pipeline has been tested via `--pipeline` against `trio_min` fixtures in tests, but a full run against real `Indo-VAP` data has not been captured as a baseline artifact yet.
 

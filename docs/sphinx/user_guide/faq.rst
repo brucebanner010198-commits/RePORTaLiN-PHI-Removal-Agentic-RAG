@@ -233,7 +233,7 @@ How do I query the index?
 
    evidence = retrieve_evidence(
        query="tuberculosis screening",
-       index_dir="data/index/Indo-VAP",
+       index_dir="output/index/Indo-VAP",
        top_k=5,
    )
 

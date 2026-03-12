@@ -10,7 +10,7 @@ and section context.
 Architecture:
     Annotated PDFs → PDFChunker → PDFChunk objects → JSONL serialization
          ↓               ↓              ↓                  ↓
-    data/Indo-VAP/   Text extract   Form code,        output/{STUDY}/
+    data/raw/Indo-VAP/   Text extract   Form code,        output/{STUDY}/
     annotated_pdfs/  + structure    sections,         pdf_extractions/
                      detection      metadata            {stem}.jsonl
 

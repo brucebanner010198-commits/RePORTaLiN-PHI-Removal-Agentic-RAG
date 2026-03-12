@@ -241,7 +241,7 @@ def main() -> None:
             - Any step failure (logged via `run_step()`)
             - Uncaught exceptions in argument parsing or setup
         FileNotFoundError: Caught and converted to SystemExit if required
-            directories are missing (data/<study>/datasets/, etc.)
+            directories are missing (data/raw/<study>/datasets/, etc.)
 
     Example:
         >>> # Simulate command-line execution (conceptual - requires data setup)
@@ -343,7 +343,7 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-index",
         action="store_true",
-        help="Chunk clean JSONL and build FAISS index in data/index/",
+        help="Chunk clean JSONL and build FAISS index in output/index/",
     )
     parser.add_argument(
         "--pipeline",
@@ -397,9 +397,9 @@ For detailed documentation, see the Sphinx docs or README.md
         log.error(f"Configuration validation failed: {e}")
         print(f"\n❌ Configuration Error: {e}")
         print("\nPlease ensure your data directory structure is correct:")
-        print(f"  data/{config.STUDY_NAME}/datasets/")
-        print(f"  data/{config.STUDY_NAME}/annotated_pdfs/")
-        print(f"  data/{config.STUDY_NAME}/data_dictionary/")
+        print(f"  data/raw/{config.STUDY_NAME}/datasets/")
+        print(f"  data/raw/{config.STUDY_NAME}/annotated_pdfs/")
+        print(f"  data/raw/{config.STUDY_NAME}/data_dictionary/")
         sys.exit(1)
 
     # Ensure required directories exist

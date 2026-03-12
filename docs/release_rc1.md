@@ -27,7 +27,7 @@ HPC mode (§1B) is deferred to RC2.
 | Prompt injection / malicious LLM response hardening | ✅ Tested |
 | Extractor regression tests (golden output diffing) | ✅ Locked |
 | Artifact versioning (`scripts/artifact_versions.py`) | ✅ Implemented |
-| Garbage collection (`make gc`, `make gc-*`) | ✅ Implemented |
+| Garbage collection (`make clean`, `make nuke`) | ✅ Implemented |
 
 ### What RC1 does NOT include
 
@@ -53,11 +53,10 @@ make pipeline
 ### 2B. Individual steps
 
 ```bash
-make run                    # Steps 0+1: dictionary + Excel extraction
-make extract-pdfs           # Step 1b: PDF extraction
-make sanitize               # Step 3: offline PHI sanitization
-make build-registry         # Step 4: variable registry
-make build-index            # Step 5: FAISS index
+make build-index            # Step 5: FAISS index (from existing clean JSONL)
+# For granular control, pass flags directly:
+uv run python main.py --skip-dictionary   # skip dictionary step
+uv run python main.py --skip-extraction   # skip extraction step
 ```
 
 ### 2C. Serve
@@ -70,19 +69,16 @@ make app                    # Streamlit on http://localhost:8501
 ### 2D. Test
 
 ```bash
-make test                   # pytest (591 tests)
-make lint                   # ruff + black check
-make audit                  # pip-audit
+make test                   # pytest
+make lint                   # ruff check + format
+make ci                     # lint + typecheck + test
 ```
 
-### 2E. Garbage collection
+### 2E. Cleanup
 
 ```bash
-make gc                     # All GC targets
-make gc-sessions            # Wipe data/session_tmp/
-make gc-indexes             # Wipe data/index/
-make gc-clean               # Wipe data/clean/
-make gc-logs                # Wipe .logs/
+make clean                  # Caches, sessions, stale logs
+make nuke                   # Full reset (venv, output, indexes)
 ```
 
 ---

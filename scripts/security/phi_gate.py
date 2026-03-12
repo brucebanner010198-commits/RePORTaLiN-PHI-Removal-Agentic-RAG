@@ -38,6 +38,15 @@ _BLOCKING_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "PERSON_NAME_PREFIX",
         re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b"),
     ),
+    # ISO datetime: YYYY-MM-DD or YYYY-MM-DD HH:MM:SS (clinical timestamps)
+    (
+        "DATE_ISO",
+        re.compile(
+            r"\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:\s+\d{2}:\d{2}:\d{2})?\b"
+        ),
+    ),
+    # Indian PAN number: 5 uppercase + 4 digits + 1 uppercase
+    ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
 ]
 
 # WARN-ONLY: lower-confidence heuristics — recorded in findings but never block.

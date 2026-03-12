@@ -99,7 +99,7 @@ Basic PDF chunking (single file):
     ...     extraction_method='auto'
     ... )  # doctest: +SKIP
     >>> # Chunk a single PDF
-    >>> pdf_path = Path('data/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
+    >>> pdf_path = Path('data/raw/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
     >>> chunks = chunker.chunk_pdf(pdf_path)  # doctest: +SKIP
     >>> print(f"Created {len(chunks)} chunks")  # doctest: +SKIP
     >>> # Inspect first chunk
@@ -112,7 +112,7 @@ Basic PDF chunking (single file):
 Directory batch processing:
     >>> from pathlib import Path
     >>> chunker = PDFChunker(verbose=True)  # doctest: +SKIP
-    >>> pdf_dir = Path('data/Indo-VAP/annotated_pdfs')
+    >>> pdf_dir = Path('data/raw/Indo-VAP/annotated_pdfs')
     >>> chunks_by_file = chunker.chunk_pdf_directory(
     ...     directory=pdf_dir,
     ...     recursive=False
@@ -394,7 +394,7 @@ class PDFChunker:
             >>> from pathlib import Path
             >>> from scripts.vector_db.pdf_chunking import PDFChunker
             >>> chunker = PDFChunker()  # doctest: +SKIP
-            >>> pdf_path = Path('data/annotated_pdfs/1A Index Case Screening v1.0.pdf')
+            >>> pdf_path = Path('data/raw/annotated_pdfs/1A Index Case Screening v1.0.pdf')
             >>> chunks = chunker.chunk_pdf(pdf_path)  # doctest: +SKIP
             >>> print(f"Created {len(chunks)} chunks")  # doctest: +SKIP
 
@@ -408,7 +408,7 @@ class PDFChunker:
             ... )  # doctest: +SKIP
 
         Process directory:
-            >>> pdf_dir = Path('data/annotated_pdfs')
+            >>> pdf_dir = Path('data/raw/annotated_pdfs')
             >>> chunks_by_file = chunker.chunk_pdf_directory(pdf_dir)  # doctest: +SKIP
             >>> total = sum(len(c) for c in chunks_by_file.values())
             >>> print(f"Total chunks: {total}")  # doctest: +SKIP
@@ -573,7 +573,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='pypdf')  # doctest: +SKIP
-                >>> pdf_path = Path('data/simple_form.pdf')
+                >>> pdf_path = Path('data/raw/simple_form.pdf')
                 >>> pages = chunker.extract_text_pypdf(pdf_path)  # doctest: +SKIP
                 >>> for page_num, text in pages:
                 ...     print(f"Page {page_num}: {len(text)} chars")  # doctest: +SKIP
@@ -648,7 +648,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='pdfplumber')  # doctest: +SKIP
-                >>> pdf_path = Path('data/1A Index Case Screening v1.0.pdf')
+                >>> pdf_path = Path('data/raw/1A Index Case Screening v1.0.pdf')
                 >>> pages = chunker.extract_text_pdfplumber(pdf_path)  # doctest: +SKIP
                 >>> for page_num, text in pages:
                 ...     print(f"Page {page_num}: {len(text)} chars")  # doctest: +SKIP
@@ -718,7 +718,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='auto')  # doctest: +SKIP
-                >>> pdf_path = Path('data/form.pdf')
+                >>> pdf_path = Path('data/raw/form.pdf')
                 >>> pages = chunker.extract_text(pdf_path)  # doctest: +SKIP
                 >>> # Uses pdfplumber if available, else pypdf
 
@@ -774,7 +774,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='pdfplumber')  # doctest: +SKIP
-                >>> pdf_path = Path('data/5 CBC v2.0.pdf')  # Lab results form
+                >>> pdf_path = Path('data/raw/5 CBC v2.0.pdf')  # Lab results form
                 >>> tables = chunker.extract_tables(pdf_path)  # doctest: +SKIP
                 >>> for table in tables:
                 ...     print(f"Page {table['page_number']}: {table['rows']}x{table['columns']}")
@@ -874,7 +874,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='pdfplumber', verbose=True)  # doctest: +SKIP
-                >>> pdf_path = Path('data/filled_form.pdf')
+                >>> pdf_path = Path('data/raw/filled_form.pdf')
                 >>> fields = chunker.extract_form_fields(pdf_path)  # doctest: +SKIP
                 >>> for name, info in fields.items():
                 ...     print(f"{name}: {info['value']}")  # doctest: +SKIP
@@ -1004,7 +1004,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(extraction_method='pdfplumber')  # doctest: +SKIP
-                >>> pdf_path = Path('data/form.pdf')
+                >>> pdf_path = Path('data/raw/form.pdf')
                 >>> base = {'study': 'Indo-VAP', 'version': 'v1.0'}
                 >>> enriched = chunker.enrich_metadata(pdf_path, base)  # doctest: +SKIP
                 >>> enriched.keys()  # doctest: +SKIP
@@ -1723,7 +1723,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(verbose=True)  # doctest: +SKIP
-                >>> pdf_path = Path('data/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
+                >>> pdf_path = Path('data/raw/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
                 >>> chunks = chunker.chunk_pdf(pdf_path)  # doctest: +SKIP
                 >>> print(f"Created {len(chunks)} chunks")  # doctest: +SKIP
                 Created 8 chunks
@@ -1737,8 +1737,8 @@ class PDFChunker:
                 'I. Demographics'
 
             With base_path for relative folder paths:
-                >>> base_path = Path('data/Indo-VAP')
-                >>> pdf_path = Path('data/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
+                >>> base_path = Path('data/raw/Indo-VAP')
+                >>> pdf_path = Path('data/raw/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
                 >>> chunks = chunker.chunk_pdf(pdf_path, base_path=base_path)  # doctest: +SKIP
                 >>> chunks[0].folder_path  # doctest: +SKIP
                 'annotated_pdfs'  # Relative to base_path
@@ -1956,7 +1956,7 @@ class PDFChunker:
                 >>> from pathlib import Path
                 >>> from scripts.vector_db.pdf_chunking import PDFChunker
                 >>> chunker = PDFChunker(verbose=True)  # doctest: +SKIP
-                >>> pdf_dir = Path('data/Indo-VAP/annotated_pdfs')
+                >>> pdf_dir = Path('data/raw/Indo-VAP/annotated_pdfs')
                 >>> chunks_by_file = chunker.chunk_pdf_directory(pdf_dir)  # doctest: +SKIP
                 >>> print(f"Processed {len(chunks_by_file)} PDFs")  # doctest: +SKIP
                 Processed 30 PDFs
@@ -1980,7 +1980,7 @@ class PDFChunker:
                 ... )  # doctest: +SKIP
 
             With base_path for relative folders:
-                >>> base = Path('data/Indo-VAP')
+                >>> base = Path('data/raw/Indo-VAP')
                 >>> chunks_by_file = chunker.chunk_pdf_directory(
                 ...     directory=pdf_dir,
                 ...     base_path=base

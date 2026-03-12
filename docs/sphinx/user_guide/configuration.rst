@@ -46,10 +46,10 @@ Example:
 
 .. code-block:: python
 
-   INPUT_PATH = "data/Indo-VAP/datasets"
+   INPUT_PATH = "data/raw/Indo-VAP/datasets"
    OUTPUT_PATH = "output"
    LOG_PATH = "logs"
-   DICT_PATH = "data/Indo-VAP/data_dictionary"
+   DICT_PATH = "data/raw/Indo-VAP/data_dictionary"
 
 LLM Configuration
 ~~~~~~~~~~~~~~~~~
@@ -84,7 +84,7 @@ Example:
 
 .. code-block:: python
 
-   STUDY_INDEX_DIR = "data/index/Indo-VAP"
+   STUDY_INDEX_DIR = "output/index/Indo-VAP"
    FAISS_EMBEDDING_MODEL = "BAAI/bge-m3"
    FAISS_EMBEDDING_DIM = 1024
    CHUNK_SIZE = 512

@@ -87,116 +87,56 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 git clone https://github.com/solomonsjoseph/RePORTaLiN.git
 cd RePORTaLiN
 
-# 3. Quick start (syncs dependencies + launches app)
-make quickstart
-
-# Or step-by-step:
-uv sync                    # Install dependencies (creates .venv automatically)
-make app                   # Launch the web application
-```
-
-### Local Mode (Full Pipeline + Query)
-
-Run the entire pipeline end-to-end and then launch the full local stack
-(FastAPI + Streamlit + LLM) with a single command:
-
-```bash
-# 0. Set your LLM API key (Anthropic is the default provider)
+# 3. Set your LLM API key (Anthropic is the default provider)
 export ANTHROPIC_API_KEY="sk-ant-..."
 
-# 1. Build data artefacts (extract → sanitize → registry → FAISS index)
-make pipeline
-
-# 2. Launch both FastAPI API and Streamlit UI together
-make local
+# 4. Quick start — sync deps → full pipeline → launch local stack
+make quickstart
 #    FastAPI  → http://localhost:8000  (API + /docs)
 #    Streamlit → http://localhost:8501  (Web UI)
-#    Press Ctrl+C to stop both services.
+#    Ctrl+C to stop.
+```
 
-# Or run the services individually:
-make serve                 # FastAPI only  (http://localhost:8000)
-make app                   # Streamlit only (http://localhost:8501)
+### All Makefile Commands
+
+```
+make quickstart    — Sync deps → full pipeline → launch local stack
+make local         — Launch FastAPI + Streamlit (index must exist)
+
+make pipeline      — Extract → Sanitize → Registry → FAISS index
+make build-index   — Rebuild FAISS index only
+
+make serve         — FastAPI only  (port 8000)
+make app           — Streamlit only (port 8501)
+
+make test          — Run pytest suite
+make lint          — Ruff check + format
+make ci            — lint → typecheck → test
+make verify        — Prove all 10 local-readiness conditions
+make docs          — Build Sphinx HTML docs
+
+make clean         — Remove caches, sessions, stale logs
+make nuke          — Remove everything (venv, output, indexes)
+make version       — Show version + environment info
+
+make debug         — quickstart with DEBUG logging
+VERBOSE=1 make <target>  — Run any target with --verbose
 ```
 
 > **LLM provider** is configured via `config/config.yaml` (`llm.provider`) and
-> the corresponding `*_API_KEY` environment variable. See the config file for
-> supported providers (OpenAI, Anthropic, Google, Ollama, llama.cpp).
+> the corresponding `*_API_KEY` environment variable.
 >
-> **Embedding model**: For best retrieval quality, rebuild the FAISS index with
-> `BAAI/bge-m3` if it was previously built with a different model:
-> `make gc-indexes && make build-index`
-
-### Basic Usage
-
-```bash
-# Run complete pipeline
-python3 main.py
-
-# Run with de-identification
-python3 main.py --enable-deidentification
-
-# Specify countries for de-identification
-python3 main.py --enable-deidentification --countries IN US
-
-# Enable verbose logging (DEBUG level with file:line context)
-python3 main.py --verbose
-
-# Verbose with de-identification
-python3 main.py -v --enable-deidentification --countries IN US
-
-# Using Makefile
-make run                    # Without de-identification
-make run-deidentify         # With de-identification
-make version                # Show project version information
-make help                   # View all commands
-
-# Documentation
-make docs                   # Build HTML documentation
-make docs-open              # Build and open in browser
-make docs-watch             # Auto-rebuild on changes (requires sphinx-autobuild)
-
-# For Developers - Verbose/Debug Mode
-make run-verbose            # Verbose logging (DEBUG level)
-make run-deidentify-verbose # De-identification + verbose logging
-```
-
-### Vector Database Usage
-
-The vector database enables semantic search over clinical forms and patient records using a two-collection architecture with separate indexes for PDFs and JSONL data.
-
-#### Quick Start
-
-```bash
-# Run the full pipeline: extract → sanitize → registry → index
-make pipeline
-
-# Or step by step:
-make run                  # Extract Excel + PDF data
-make sanitize             # De-identify dataset JSONL
-make build-registry       # Build variable registry
-make build-index          # Build FAISS index from clean JSONL
-```
-
-#### Configuration
-
-FAISS indexing settings in `config/config.yaml`:
-
-```yaml
-faiss:
-  embedding_model: "BAAI/bge-m3"
-  embedding_dim: 1024
-  chunk_size: 512
-  chunk_overlap: 64
-```
+> **Embedding model**: The FAISS index uses `BAAI/bge-m3` (1024-dim) by default.
+> Rebuild after changing: `make nuke && make quickstart`
 
 > ⚠️ **Embedding Model Note**: The pre-built index shipped with the repo was
 > created with `all-MiniLM-L6-v2` (384-dim, 256-token limit). The system
 > auto-detects this at query time so searches still work, but retrieval quality
 > is **significantly better** with `BAAI/bge-m3` (1024-dim, 8192-token context,
-> multilingual). Rebuild the index for production use:
+> multilingual). Rebuild for production use:
 >
 > ```bash
-> make gc-indexes && make build-index
+> make nuke && make quickstart
 > ```
 
 #### FAISS Indexing
@@ -209,13 +149,10 @@ make pipeline
 
 # Index-only step (if clean JSONL already exists)
 make build-index
-
-# Rebuild index with recommended bge-m3 model (clears old index first)
-make gc-indexes && make build-index
 ```
 
-**Input:** `data/clean/jsonl/{study}/datasets/cleaned/*.jsonl`
-**Output:** `data/index/{study}/`
+**Input:** `output/clean/jsonl/{study}/datasets/cleaned/*.jsonl`
+**Output:** `output/index/{study}/`
 
 #### Architecture Overview
 
@@ -281,18 +218,19 @@ RePORTaLiN/
 │       ├── country_regulations.py  # Country-specific privacy rules
 │       ├── deidentify.py          # De-identification engine
 │       └── logging.py              # Logging utilities
-├── data/                           # Input data directory
-│   ├── data_dictionary_and_mapping_specifications/
-│   └── dataset/
-│       └── Indo-vap_csv_files/    # Excel files for processing
-├── output/                         # Output directory
+├── data/                           # Raw study data ONLY
+│   └── raw/                       # Raw Trio files (contains PHI)
+│       └── {STUDY}/
+│           ├── datasets/          # Excel/CSV source files
+│           ├── annotated_pdfs/    # PDF forms
+│           └── data_dictionary/   # Field definitions
+├── output/                         # ALL processed artifacts
+│   ├── clean/                     # De-identified JSONL + audit + variables
+│   ├── index/                     # FAISS indexes
+│   ├── keyvault/                  # Encrypted mappings
 │   ├── data_dictionary_mappings/  # Processed dictionaries
-│   ├── dataset/                   # Extracted JSONL files
-│   └── deidentified/             # De-identified data
-│       ├── Indo-vap/
-│       │   ├── original/         # De-identified original files
-│       │   └── cleaned/          # De-identified cleaned files
-│       └── mappings/             # Encrypted mapping store
+│   ├── {STUDY}/                   # Extracted JSONL records
+│   └── vector_db/                 # FAISS + BM25 storage
 └── docs/                          # Documentation
     └── sphinx/                    # Sphinx documentation
         ├── conf.py
@@ -314,38 +252,29 @@ open _build/html/index.html  # macOS/Linux: xdg-open, Windows: start
 ### Pipeline Execution
 
 ```bash
-# Full pipeline with all steps
-python3 main.py
-# or
-make run
+# Full pipeline (extract → sanitize → registry → FAISS index)
+make pipeline
 
-# Enable de-identification (default: India)
-python3 main.py --enable-deidentification
-# or
-make run-deidentify
-
-# De-identify with specific countries
-python3 main.py --enable-deidentification --countries US IN ID
-
-# De-identify with all countries
-python3 main.py --enable-deidentification --countries ALL
+# Or run directly via Python:
+uv run python main.py --pipeline
 
 # Skip specific steps
-python3 main.py --skip-dictionary
-python3 main.py --skip-extraction
-python3 main.py --skip-deidentification
+uv run python main.py --skip-dictionary
+uv run python main.py --skip-extraction
 
-# Verbose mode (DEBUG level with detailed context - shows file:line in logs)
-python3 main.py --verbose
-python3 main.py -v --enable-deidentification --countries IN
+# Rebuild FAISS index only (from existing clean JSONL)
+make build-index
+
+# De-identification (runs as part of the pipeline sanitization step)
+uv run python main.py --enable-deidentification --countries US IN ID
+uv run python main.py --enable-deidentification --countries ALL
+
+# Verbose mode (DEBUG level with detailed context — shows file:line in logs)
+uv run python main.py --verbose
+uv run python main.py -v --enable-deidentification --countries IN
 
 # Get enhanced help
-python3 main.py --help  # Shows all available options
-
-# Testing mode (no encryption)
-python3 main.py --enable-deidentification --no-encryption
-# or
-make run-deidentify-plain
+uv run python main.py --help  # Shows all available options
 ```
 
 ### Shell Completion (Optional)
@@ -368,15 +297,15 @@ register-python-argcomplete --shell fish main.py | source
 
 **Enhanced Verbose Logging**:
 
-The `--verbose` flag now provides detailed debugging context with file and line numbers:
+The `--verbose` flag provides detailed debugging context with file and line numbers:
 
 ```bash
 # Standard logging (INFO level)
-python3 main.py
+uv run python main.py
 # Log format: 2025-10-22 19:17:11 - reportalin - INFO - Processing data
 
 # Verbose logging (DEBUG level with context)
-python3 main.py --verbose
+uv run python main.py --verbose
 # Log format: 2025-10-22 19:17:11 - reportalin - DEBUG - [main.py:123] - Processing data
 #                                                          ↑ Shows source location
 ```
@@ -396,9 +325,9 @@ RePORTaLiN uses **`__version__.py`** as the single source of truth for version i
 
 ```bash
 # Show current version
-make show-version
+make version
 # Or
-python3 main.py --version
+uv run python main.py --version
 ```
 
 #### Automatic Version Bumping (Hybrid System)
@@ -440,12 +369,6 @@ git commit -m "feat: add user authentication"
 Use `smart-commit` when you want to see the version bump before committing:
 
 ```bash
-# Using Makefile
-make commit MSG="feat: add user authentication"
-# → Shows: ✓ Version bumped: 0.3.0 → 0.4.0
-# → Then commits
-
-# Or directly
 ./scripts/utils/smart-commit "feat: add user authentication"
 ```
 
@@ -472,26 +395,11 @@ git commit --no-verify -m "docs: update README"
 
 #### Manual Version Bumping
 
-Use Makefile targets when you need manual control:
+For manual control, edit `__version__.py` directly and commit:
 
 ```bash
-# Bump patch version (0.3.0 → 0.3.1)
-make bump-patch
-
-# Bump minor version (0.3.0 → 0.4.0)
-make bump-minor
-
-# Bump major version (0.3.0 → 1.0.0)
-make bump-major
-```
-
-**Example output:**
-```
-✓ Version bumped: 0.3.0 → 0.3.1
-  Type: patch
-
-New version: 0.3.1
-Remember to commit: git add __version__.py && git commit -m 'Bump version'
+# Edit the version in __version__.py, then:
+git add __version__.py && git commit --no-verify -m "chore: bump version to X.Y.Z"
 ```
 
 #### Version Consistency
@@ -511,12 +419,14 @@ This ensures version consistency across:
 
 ### De-identification Module
 
+De-identification runs as part of the full pipeline (`make pipeline`). For standalone use:
+
 ```bash
 # List supported countries
-python3 -m scripts.deidentify --list-countries
+uv run python -m scripts.deidentify --list-countries
 
 # Direct de-identification
-python3 -m scripts.deidentify \
+uv run python -m scripts.deidentify \
   --countries IN US \
   --input-dir output/dataset/Indo-vap/cleaned \
   --output-dir output/deidentified/Indo-vap

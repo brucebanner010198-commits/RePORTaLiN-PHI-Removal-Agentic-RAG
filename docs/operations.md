@@ -11,13 +11,13 @@
 | Python 3.11+ (3.13 recommended) | `python --version` |
 | `uv` package manager | `uv --version` |
 | Dependencies synced | `uv sync --all-groups` |
-| `OPENAI_API_KEY` set | `echo $OPENAI_API_KEY` (required for LLM generation) |
-| Trio data in `data/` | At least one study directory with `datasets/`, `annotated_pdfs/`, `data_dictionary/` |
+| LLM API key set | `echo $ANTHROPIC_API_KEY` (or whichever provider is configured) |
+| Trio data in `data/raw/` | At least one study directory with `datasets/`, `annotated_pdfs/`, `data_dictionary/` |
 
 Quick env check:
 
 ```bash
-make check-env
+make version
 ```
 
 ---
@@ -32,34 +32,31 @@ make pipeline
 
 This runs `uv run python main.py --pipeline` which executes in strict order:
 
-1. **Step 0 — Dictionary load**: parse `data/{study}/data_dictionary/*.xlsx`
+1. **Step 0 — Dictionary load**: parse `data/raw/{study}/data_dictionary/*.xlsx`
 2. **Step 1 — Excel extraction**: Trio → `data/raw/{study}/jsonl/`
 3. **Step 1b — PDF extraction**: annotated PDFs → `data/raw/{study}/jsonl/`
-4. **Step 3 — PHI sanitization**: raw JSONL → `data/clean/jsonl/{study}/`
-5. **Step 4 — Variable registry**: clean JSONL → `data/clean/variables/{study}/variables.jsonl`
-6. **Step 5 — FAISS index**: clean chunks → `data/index/{study}/clean.faiss`
+4. **Step 3 — PHI sanitization**: raw JSONL → `output/clean/jsonl/{study}/`
+5. **Step 4 — Variable registry**: clean JSONL → `output/clean/variables/{study}/variables.jsonl`
+6. **Step 5 — FAISS index**: clean chunks → `output/index/{study}/clean.faiss`
 
 ### 2B. Individual steps
 
-| Command | What it does | Outputs |
-|---|---|---|
-| `make run` | Dictionary + Excel extraction | `data/raw/{study}/jsonl/` |
-| `make extract-pdfs` | PDF extraction | `data/raw/{study}/jsonl/` (PDF records) |
-| `make sanitize` | Offline PHI sanitization | `data/clean/jsonl/{study}/`, `data/clean/audit/` |
-| `make build-registry` | Variable registry build | `data/clean/variables/{study}/variables.jsonl` |
-| `make build-index` | FAISS index build | `data/index/{study}/clean.faiss`, `version_manifest.json` |
+Individual pipeline steps have been consolidated. Use `make pipeline` for the full
+E2E run, or pass flags directly to `main.py`:
+
+| Command | What it does |
+|---|---|
+| `make pipeline` | Full E2E: Extract → Sanitize → Registry → Index |
+| `make build-index` | FAISS index only (from existing clean JSONL) |
+| `uv run python main.py --skip-dictionary` | Pipeline minus dictionary step |
+| `uv run python main.py --skip-extraction` | Pipeline minus extraction step |
 
 ### 2C. Serve
 
 ```bash
+make local       # FastAPI + Streamlit together
 make serve       # FastAPI → http://localhost:8000  (docs at /docs)
 make app         # Streamlit → http://localhost:8501
-```
-
-Production (multi-worker):
-
-```bash
-make serve-prod  # 4 uvicorn workers
 ```
 
 Both can run simultaneously (different ports).
@@ -74,24 +71,20 @@ Version constants live in `scripts/artifact_versions.py`.
 ### 3A. Rebuild clean JSONL (after sanitizer or schema change)
 
 ```bash
-make gc-clean       # remove stale clean artifacts (confirmation required)
-make sanitize       # regenerate
-make build-registry # regenerate registry from new clean JSONL
-make build-index    # regenerate index from new clean JSONL
+make nuke          # remove all downstream artifacts (confirmation required)
+make quickstart    # full rebuild: sync → pipeline → serve
 ```
 
 ### 3B. Rebuild FAISS index only (after embedding model or chunking change)
 
 ```bash
-make gc-indexes     # remove stale indexes (confirmation required)
-make build-index    # regenerate
+make build-index   # regenerate index from existing clean JSONL
 ```
 
-### 3C. Full rebuild from raw
+### 3C. Full rebuild from scratch
 
 ```bash
-make gc-clean && make gc-indexes   # clear downstream artifacts
-make pipeline                       # full E2E
+make nuke && make quickstart
 ```
 
 ### 3D. Version manifest
@@ -101,39 +94,30 @@ the FAISS index recording artifact versions, embedding model, and build timestam
 Inspect it to verify artifact provenance:
 
 ```bash
-cat data/index/*/version_manifest.json
+cat output/index/*/version_manifest.json
 ```
 
 ---
 
-## 4. Garbage Collection & Cleanup
+## 4. Cleanup
 
-### Safe defaults (non-destructive)
+### Safe cleanup (non-destructive)
 
 ```bash
-make gc             # sessions + log rotation only
+make clean          # caches, sessions, stale logs only
 ```
 
-### Targeted cleanup
-
-| Command | What it removes | Needs rebuild? |
-|---|---|---|
-| `make gc-sessions` | `data/session_tmp/` | No |
-| `make gc-logs` | `.logs/` files >7 days old | No |
-| `make gc-indexes` | `data/index/` | Yes: `make build-index` |
-| `make gc-clean` | `data/clean/` (JSONL, variables, audit) | Yes: `make sanitize && make build-registry` |
-
-### Nuclear option
+### Full reset
 
 ```bash
-make nuke           # removes venv, output, logs, cache, tmp, doc builds (confirmation required)
-make fresh-start    # nuke + full setup
+make nuke           # removes venv, output, indexes, logs, caches (confirmation required)
+make quickstart     # rebuild from scratch
 ```
 
 ### Retention rules
 
 - `tests/fixtures/` — **never** touched by any GC target
-- `data/keyvault/` — **never** touched by GC (encrypted mapping artifacts)
+- `output/keyvault/` — **never** touched by GC (encrypted mapping artifacts)
 - `data/raw/` — manual cleanup only (source of truth for extraction)
 - Active pipeline artifacts — require explicit confirmation before removal
 
@@ -145,30 +129,30 @@ make fresh-start    # nuke + full setup
 
 > **This is the most critical step. It runs ONCE on first pipeline execution.**
 
-After `make sanitize` produces clean JSONL in `data/clean/jsonl/{study}/`:
+After `make pipeline` produces clean JSONL in `output/clean/jsonl/{study}/`:
 
 1. **The user (you) manually inspects the clean JSONL files** for any PHI leakage.
 2. **The agent (Copilot) does NOT scan or re-verify** those files after user approval.
 3. If the user identifies PHI leaks, the user reports the **specific type of PHI** leaking
    (e.g., "Aadhaar numbers still present", "patient names in column X").
 4. The agent fixes the sanitizer code (`scripts/security/phi_sanitizer.py`) to handle
-   the reported PHI type, then re-runs `make sanitize`.
+   the reported PHI type, then re-runs `make pipeline` (which re-sanitizes).
 5. The user re-inspects. This cycle repeats until the user explicitly approves.
 6. **Once approved, the clean JSONL files are considered PHI-free.** The agent must
    not re-scan, re-verify, or question those files. User approval is final and
    authoritative for that run.
 
-**Files to inspect after `make sanitize`:**
+**Files to inspect after `make pipeline`:**
 
 ```bash
 # List all clean JSONL files
-find data/clean/jsonl/ -name '*.jsonl'
+find output/clean/jsonl/ -name '*.jsonl'
 
 # Inspect audit report for sanitization summary
-cat data/clean/audit/phi_report.json
+cat output/clean/audit/phi_report.json
 
 # Spot-check dataset records (these are the ones that were de-identified)
-head -20 data/clean/jsonl/{study}/*.jsonl
+head -20 output/clean/jsonl/{study}/*.jsonl
 ```
 
 **Approval criteria (user decides):**
@@ -184,9 +168,9 @@ The sanitizer (`scripts/security/phi_sanitizer.py`) de-identifies `source_type =
 PDF and dictionary records are forwarded as-is (assumed non-PHI per instructions).
 
 ```bash
-make sanitize
+make pipeline
 # Inspect audit report:
-cat data/clean/audit/phi_report.json
+cat output/clean/audit/phi_report.json
 ```
 
 ### 5C. PHI gate (online / query-time)
@@ -205,7 +189,7 @@ Verified by: `tests/security/test_prompt_injection.py` (36 tests).
   - Indexer rejects any path under `data/raw/`
   - Retriever rejects raw-zone paths
   - Clean chunker asserts clean-zone input
-- Keyvault (`data/keyvault/`) is never imported by API or query modules
+- Keyvault (`output/keyvault/`) is never imported by API or query modules
 
 ### 5E. Logging safety
 
@@ -224,13 +208,13 @@ Verified by: `tests/security/test_prompt_injection.py` + `tests/api/test_suggest
 ### 5G. Dependency vulnerability scan
 
 ```bash
-make audit          # pip-audit --strict
+uv run pip-audit --strict
 ```
 
 ### 5H. Full CI gates
 
 ```bash
-make ci             # lint (ruff) + typecheck (mypy) + test (pytest) + audit (pip-audit)
+make ci             # lint (ruff) + typecheck (mypy) + test (pytest)
 ```
 
 ---
@@ -256,9 +240,8 @@ uv run pytest tests/test_pipeline_e2e.py -v   # full pipeline E2E
 ### Code quality
 
 ```bash
-make lint           # ruff check
-make format         # black formatting
-make typecheck      # mypy
+make lint           # ruff check + format
+make ci             # lint + typecheck (mypy) + test
 ```
 
 ---
@@ -276,13 +259,13 @@ Key environment variables:
 | `OPENAI_API_KEY` | OpenAI API authentication | Required |
 | `LLM_PROVIDER` | LLM backend selection | `openai` (from config.yaml) |
 | `VLLM_BASE_URL` | vLLM endpoint (HPC mode) | `http://localhost:8000/v1` |
-| `REPORTALIN_INDEX_DIR` | Override index directory | `data/index` |
-| `REPORTALIN_REGISTRY_PATH` | Override registry directory | `data/clean/variables` |
+| `REPORTALIN_INDEX_DIR` | Override index directory | `output/index` |
+| `REPORTALIN_REGISTRY_PATH` | Override registry directory | `output/clean/variables` |
 
 ### Study detection
 
-`config.py` auto-detects the active study from `data/` directory structure.
-Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data/{study_name}/`.
+`config.py` auto-detects the active study from `data/raw/` directory structure.
+Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data/raw/{study_name}/`.
 
 ### Ports
 
@@ -298,10 +281,10 @@ Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data
 | Symptom | Cause | Fix |
 |---|---|---|
 | `uv is required but not found` | `uv` not installed | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| `No study directory found` | Missing `data/{study}/datasets/` | Place Trio data in correct structure |
+| `No study directory found` | Missing `data/raw/{study}/datasets/` | Place Trio data in correct structure |
 | `IndexError: FAISS index not found` | Index not built | `make build-index` |
 | `PHI gate blocked query` | PHI-like tokens in question | Rephrase question without identifiers |
 | `LLM adapter unavailable` | `OPENAI_API_KEY` not set | `export OPENAI_API_KEY=sk-...` |
 | Stale bytecode import errors | `__pycache__` out of date | `make clean` |
-| Tests fail after schema change | Artifacts out of sync | `make gc-clean && make gc-indexes && make pipeline` |
-| Version mismatch | `__version__.py` ≠ `pyproject.toml` | `pyproject.toml` reads dynamically from `__version__.py` — check `make show-version` |
+| Tests fail after schema change | Artifacts out of sync | `make nuke && make quickstart` |
+| Version mismatch | `__version__.py` ≠ `pyproject.toml` | `pyproject.toml` reads dynamically from `__version__.py` — check `make version` |

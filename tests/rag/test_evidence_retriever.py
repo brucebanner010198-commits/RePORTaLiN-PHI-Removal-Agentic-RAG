@@ -60,12 +60,12 @@ def raw_zone(tmp_path: Path) -> Generator[Path, None, None]:
 
 @pytest.fixture()
 def keyvault_zone(tmp_path: Path) -> Generator[Path, None, None]:
-    kv = tmp_path / "data" / "keyvault" / "Study"
+    kv = tmp_path / "output" / "keyvault" / "Study"
     kv.mkdir(parents=True)
     import scripts.security.zone_guard as zg
 
     orig = zg._KEYVAULT_MARKER
-    zg._KEYVAULT_MARKER = os.path.realpath(str(tmp_path / "data" / "keyvault"))
+    zg._KEYVAULT_MARKER = os.path.realpath(str(tmp_path / "output" / "keyvault"))
     yield kv
     zg._KEYVAULT_MARKER = orig
 
@@ -77,12 +77,12 @@ def built_index(tmp_path: Path) -> Generator[Path, None, None]:
         pytest.skip("faiss/sentence-transformers required")
 
     # Monkey-patch clean zone so chunker works
-    clean = tmp_path / "data" / "clean" / "jsonl" / "Study"
+    clean = tmp_path / "output" / "clean" / "jsonl" / "Study"
     clean.mkdir(parents=True)
     import scripts.security.zone_guard as zg
 
     orig_clean = zg._CLEAN_MARKER
-    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "data" / "clean"))
+    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / "clean"))
 
     # Write sample JSONL
     records = [
@@ -103,7 +103,7 @@ def built_index(tmp_path: Path) -> Generator[Path, None, None]:
     from scripts.vector_db.faiss_indexer import build_faiss_index
 
     chunks = chunk_clean_jsonl(clean)
-    idx_dir = tmp_path / "data" / "index" / "Study"
+    idx_dir = tmp_path / "output" / "index" / "Study"
     build_faiss_index(chunks, idx_dir)
 
     zg._CLEAN_MARKER = orig_clean

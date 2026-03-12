@@ -33,7 +33,7 @@ Typical Usage:
 
     # Custom paths
     >>> success = load_study_dictionary(
-    ...     file_path='data/custom_dictionary.xlsx',
+    ...     file_path='data/raw/custom_dictionary.xlsx',
     ...     json_output_dir='output/dictionaries'
     ... )
 
@@ -360,7 +360,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
     Example:
         >>> # Process with default NA handling
         >>> success = process_excel_file(
-        ...     'data/dictionary.xlsx',
+        ...     'data/raw/dictionary.xlsx',
         ...     'output/dictionary_tables'
         ... )
         >>> if success:
@@ -368,7 +368,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
 
         >>> # Use pandas default NA values
         >>> success = process_excel_file(
-        ...     'data/dictionary.xlsx',
+        ...     'data/raw/dictionary.xlsx',
         ...     'output/dictionary_tables',
         ...     preserve_na=False
         ... )
@@ -508,7 +508,7 @@ def load_study_dictionary(
 
         >>> # Custom paths
         >>> success = load_study_dictionary(
-        ...     file_path='data/custom_dict.xlsx',
+        ...     file_path='data/raw/custom_dict.xlsx',
         ...     json_output_dir='output/custom'
         ... )
 

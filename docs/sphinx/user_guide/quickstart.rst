@@ -113,7 +113,7 @@ Search for relevant information via the API:
    # Retrieve evidence for a question
    evidence = retrieve_evidence(
        query="tuberculosis screening criteria",
-       index_dir="data/index/Indo-VAP",
+       index_dir="output/index/Indo-VAP",
        top_k=5,
    )
 
@@ -151,20 +151,23 @@ Use the Makefile for common tasks:
 
 .. code-block:: bash
 
-   # Run all stages
-   make all
+   # Full pipeline: extract → sanitize → registry → FAISS index
+   make pipeline
 
-   # Run dictionary loading only
-   make load-dict
-
-   # Run extraction only
-   make extract
-
-   # Run de-identification only
-   make deidentify
+   # Rebuild FAISS index only
+   make build-index
 
    # Run tests
    make test
+
+   # Launch local stack (FastAPI + Streamlit)
+   make local
+
+   # Run any target with DEBUG logging
+   VERBOSE=1 make pipeline
+
+   # Shortcut: full quickstart with DEBUG logging
+   make debug
 
 Next Steps
 ----------

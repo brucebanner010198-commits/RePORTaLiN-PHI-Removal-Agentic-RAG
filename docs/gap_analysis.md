@@ -90,9 +90,9 @@
 **Status:** Scripts removed. CLI flags `--ingest-pdfs`/`--ingest-records` removed from `main.py`.
 All indexing now uses `--build-index` (FAISS).
 
-### ~~3D. No `make verify-local` target~~ → CLOSED
+### ~~3D. No `make verify` target~~ → CLOSED
 
-**Fix:** Added `make verify-local` (lint → typecheck → 598 tests → artifact checks).
+**Fix:** Added `make verify` (lint → typecheck → tests → artifact checks). Previously `make verify-local`.
 
 ### 3E. `chat_interface.py` appears in workspace tree but does not exist
 

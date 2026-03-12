@@ -51,14 +51,14 @@ def pipeline_artifacts(tmp_path: Path):
     """Build the full pipeline artifacts in a temp tree.
 
     Layout mirrors production:
-        tmp/data/clean/jsonl/{study}/   — clean JSONL (golden excel + dict + pdf)
-        tmp/data/clean/variables/{study}/ — variables.jsonl
-        tmp/data/index/{study}/         — clean.faiss + clean_meta.json
+        tmp/output/clean/jsonl/{study}/   — clean JSONL (golden excel + dict + pdf)
+        tmp/output/clean/variables/{study}/ — variables.jsonl
+        tmp/output/index/{study}/         — clean.faiss + clean_meta.json
     """
     study = "TestStudy"
 
     # ── Set up clean JSONL from golden fixtures ──
-    clean_jsonl = tmp_path / "data" / "clean" / "jsonl" / study
+    clean_jsonl = tmp_path / "output" / "clean" / "jsonl" / study
     clean_jsonl.mkdir(parents=True)
 
     # Copy golden excel cleaned as dataset JSONL
@@ -90,12 +90,12 @@ def pipeline_artifacts(tmp_path: Path):
     import scripts.security.zone_guard as zg
 
     orig_clean = zg._CLEAN_MARKER
-    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "data" / "clean"))
+    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / "clean"))
 
     # ── Build variable registry ──
     from scripts.variables.registry_builder import build_variable_registry
 
-    var_dir = tmp_path / "data" / "clean" / "variables" / study
+    var_dir = tmp_path / "output" / "clean" / "variables" / study
     registry = build_variable_registry(
         dictionary_jsonl_dir=dict_target,
         dataset_jsonl_dir=clean_jsonl,
@@ -108,7 +108,7 @@ def pipeline_artifacts(tmp_path: Path):
     from scripts.vector_db.faiss_indexer import build_faiss_index
 
     chunks = chunk_clean_jsonl(clean_jsonl)
-    idx_dir = tmp_path / "data" / "index" / study
+    idx_dir = tmp_path / "output" / "index" / study
     index_result = build_faiss_index(chunks, idx_dir)
 
     # Restore zone guard
