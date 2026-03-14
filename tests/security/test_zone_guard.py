@@ -21,6 +21,7 @@ from scripts.security.zone_guard import (
     assert_not_keyvault,
     assert_not_raw,
     assert_output_not_in_data,
+    assert_output_zone,
     validate_paths,
 )
 
@@ -114,7 +115,7 @@ class TestValidatePaths:
 
 
 class TestMultiStudyScoping:
-    """Verify study_zone_path produces correct study-scoped paths."""
+    """Verify study-scoped paths contain the study name."""
 
     def test_default_study_in_clean(self) -> None:
         assert config.STUDY_NAME in config.STUDY_CLEAN_JSONL_DIR
@@ -124,10 +125,6 @@ class TestMultiStudyScoping:
 
     def test_default_study_in_keyvault(self) -> None:
         assert config.STUDY_NAME in config.STUDY_KEYVAULT_DIR
-
-    def test_custom_study_scoping(self) -> None:
-        path = config.study_zone_path(config.CLEAN_JSONL_DIR, "Study-B")
-        assert path.endswith(os.path.join("jsonl", "Study-B"))
 
     def test_raw_data_dir_study_scoped(self) -> None:
         assert os.path.join(config.RAW_DATA_DIR, config.STUDY_NAME) == config.STUDY_DATA_DIR
@@ -165,3 +162,38 @@ class TestAssertOutputNotInData:
         bad = os.path.join(config.DATA_DIR, "session_tmp", "foo")
         with pytest.raises(ZoneViolationError):
             validate_paths([bad], deny_data_output=True)
+
+
+# ── assert_output_zone ───────────────────────────────────────────────────
+
+
+class TestAssertOutputZone:
+    """Validate that assert_output_zone accepts output/ paths and rejects others."""
+
+    def test_accepts_clean_path(self, clean_path: str) -> None:
+        assert_output_zone(clean_path)  # should not raise
+
+    def test_accepts_dictionary_mapping_dir(self) -> None:
+        dict_path = os.path.join(config.DICTIONARY_JSON_OUTPUT_DIR, "tblLAB", "tblLAB_table.jsonl")
+        assert_output_zone(dict_path)  # should not raise
+
+    def test_accepts_pdf_extractions_dir(self) -> None:
+        pdf_path = os.path.join(config.PDF_EXTRACTIONS_DIR, "form.jsonl")
+        assert_output_zone(pdf_path)  # should not raise
+
+    def test_accepts_chunks_dir(self) -> None:
+        chunk_path = os.path.join(config.STUDY_CHUNKS_DIR, "chunks.jsonl")
+        assert_output_zone(chunk_path)  # should not raise
+
+    def test_rejects_raw_path(self, raw_path: str) -> None:
+        with pytest.raises(ZoneViolationError):
+            assert_output_zone(raw_path)
+
+    def test_rejects_keyvault_path(self, keyvault_path: str) -> None:
+        with pytest.raises(ZoneViolationError, match="keyvault"):
+            assert_output_zone(keyvault_path)
+
+    def test_rejects_data_dir(self) -> None:
+        data_path = os.path.join(config.DATA_DIR, "something.jsonl")
+        with pytest.raises(ZoneViolationError, match="output/"):
+            assert_output_zone(data_path)

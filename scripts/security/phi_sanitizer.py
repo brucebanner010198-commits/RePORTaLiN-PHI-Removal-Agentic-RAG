@@ -7,7 +7,7 @@ Phase 3.1 / 3.3 (main.instructions.md §3.1, §3.3):
   * Apply **field-name-aware** clinical PHI detection for India DPDPA /
     US HIPAA compliance (configurable via ``config.PHI_JURISDICTION``).
   * Apply deterministic pseudonymization.
-  * Write sanitized JSONL to output/clean/jsonl/ and audit report to output/clean/audit/.
+  * Write sanitized JSONL to output/{study}/clean/jsonl/ and audit report to output/{study}/clean/audit/.
   * Forward PDF + dictionary JSONL unchanged.
 
 Field-Name-Aware Sanitization:
@@ -191,9 +191,9 @@ def sanitize_raw_jsonl(
 
     Args:
         raw_dir: Path containing raw *.jsonl files (output/{study}/).
-        clean_jsonl_dir: Output directory for clean JSONL (output/clean/jsonl/{study}/).
-        audit_dir: Output directory for PHI audit report (output/clean/audit/{study}/).
-        keyvault_dir: Keyvault directory (output/keyvault/{study}/).
+        clean_jsonl_dir: Output directory for clean JSONL (output/{study}/clean/jsonl/).
+        audit_dir: Output directory for PHI audit report (output/{study}/clean/audit/).
+        keyvault_dir: Keyvault directory (output/{study}/keyvault/).
         salt: Pseudonymization salt. Auto-generated if None.
         presidio: Run Presidio as supporting layer. Default True.
         jurisdiction: ISO 3166-1 alpha-2 country code (``"IN"`` or ``"US"``).

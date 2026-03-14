@@ -4,7 +4,7 @@ Stores PHI→pseudonym mappings encrypted at rest with AES-256-GCM.
 This module is NEVER imported during query/LLM operations.
 
 Phase 3.2 (main.instructions.md §3.2):
-  * Store mapping artifacts encrypted (AES-GCM) in output/keyvault/.
+  * Store mapping artifacts encrypted (AES-GCM) in output/{study}/keyvault/.
   * Never use mapping artifacts during Q&A.
   * Never mount keyvault into any LLM runtime.
 """
@@ -29,7 +29,7 @@ class Keyvault:
     """AES-256-GCM encrypted storage for PHI mapping artifacts.
 
     Args:
-        vault_dir: Directory under output/keyvault/{study}/.
+        vault_dir: Directory under output/{study}/keyvault/.
         key: 32-byte AES key. Auto-generated and persisted if None.
     """
 

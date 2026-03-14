@@ -5,15 +5,17 @@ Phase 2 acceptance criteria (main.instructions.md §2.1):
   * Query service refuses raw paths.
   * Re-identification mapping/keys must never be readable by the LLM runtime.
 
-Data zone layout:
-  * data/raw/   — raw Trio files (PHI).  Deny always in downstream stages.
-  * output/clean/ — de-identified JSONL, audit, variables.  Required for indexing/query.
-  * output/index/ — FAISS indexes (built from clean only).
-  * output/keyvault/ — encrypted PHI mappings.  Deny during LLM/query operations.
+Data zone layout (study-scoped under output/{STUDY}/):
+  * data/raw/                           — raw Trio files (PHI).  Deny always in downstream stages.
+  * output/{STUDY}/clean/               — de-identified JSONL, audit, variables.  Required for indexing/query.
+  * output/{STUDY}/index/               — search indexes (built from clean only).
+  * output/{STUDY}/keyvault/            — encrypted PHI mappings.  Deny during LLM/query operations.
+  * output/session_tmp/                 — ephemeral session data (shared).
+  * output/vector_db/                   — shared vector DB backend.
 
 Usage:
     >>> from scripts.security.zone_guard import assert_clean_zone, assert_not_raw
-    >>> assert_clean_zone("/project/output/clean/jsonl/Indo-VAP/dataset.jsonl")  # OK
+    >>> assert_clean_zone("/project/output/Indo-VAP/clean/jsonl/dataset.jsonl")  # OK
     >>> assert_not_raw("/project/data/raw/Indo-VAP/datasets/foo.xlsx")           # raises
 """
 
@@ -27,6 +29,7 @@ __all__ = [
     "ZoneViolationError",
     "assert_not_raw",
     "assert_clean_zone",
+    "assert_output_zone",
     "assert_not_keyvault",
     "assert_output_not_in_data",
     "validate_paths",
@@ -35,21 +38,25 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # Markers — resolved at import to avoid repeated config reads
 # ---------------------------------------------------------------------------
+# The clean zone is now study-scoped: output/{STUDY}/clean/.
+# CLEAN_MARKER points to the study-scoped clean dir for the active study.
+# KEYVAULT_MARKER points to the study-scoped keyvault dir.
+# INDEX_MARKER is unused but kept for consistency.
 try:
     import config as _cfg
 
     _RAW_MARKER: str = os.path.realpath(_cfg.RAW_DATA_DIR)
     _DATA_MARKER: str = os.path.realpath(_cfg.DATA_DIR)
-    _CLEAN_MARKER: str = os.path.realpath(_cfg.CLEAN_DIR)
-    _INDEX_MARKER: str = os.path.realpath(_cfg.INDEX_DIR)
-    _KEYVAULT_MARKER: str = os.path.realpath(_cfg.KEYVAULT_DIR)
+    _CLEAN_MARKER: str = os.path.realpath(_cfg.STUDY_CLEAN_DIR)
+    _OUTPUT_MARKER: str = os.path.realpath(_cfg.OUTPUT_DIR)
+    _KEYVAULT_MARKER: str = os.path.realpath(_cfg.STUDY_KEYVAULT_DIR)
 except ImportError:
     # Fallback for isolated testing — derive from this file's location
     _PROJECT = str(Path(__file__).resolve().parents[2])
     _RAW_MARKER = os.path.join(_PROJECT, "data", "raw")
     _DATA_MARKER = os.path.join(_PROJECT, "data")
-    _CLEAN_MARKER = os.path.join(_PROJECT, "output", "clean")
-    _INDEX_MARKER = os.path.join(_PROJECT, "output", "index")
+    _CLEAN_MARKER = os.path.join(_PROJECT, "output")  # conservative fallback
+    _OUTPUT_MARKER = os.path.join(_PROJECT, "output")
     _KEYVAULT_MARKER = os.path.join(_PROJECT, "output", "keyvault")
 
 
@@ -75,7 +82,7 @@ def assert_not_raw(path: str | Path) -> None:
 
 
 def assert_clean_zone(path: str | Path) -> None:
-    """Hard-fail if *path* does NOT reside under output/clean/.
+    """Hard-fail if *path* does NOT reside under output/{STUDY}/clean/.
 
     Raises:
         ZoneViolationError: path is outside the clean zone.
@@ -86,7 +93,7 @@ def assert_clean_zone(path: str | Path) -> None:
 
 
 def assert_not_keyvault(path: str | Path) -> None:
-    """Hard-fail if *path* resides under output/keyvault/.
+    """Hard-fail if *path* resides under output/{STUDY}/keyvault/.
 
     The keyvault must never be readable during LLM/query operations.
 
@@ -118,6 +125,31 @@ def assert_output_not_in_data(path: str | Path) -> None:
         )
 
 
+def assert_output_zone(path: str | Path) -> None:
+    """Hard-fail if *path* is not under output/, or is in raw/keyvault.
+
+    Used for chunking inputs that may span multiple output sub-trees
+    (clean JSONL, data dictionary mappings, etc.) but must never touch
+    raw data or encrypted keyvault artefacts.
+
+    Raises:
+        ZoneViolationError: path is outside output/ or in a forbidden sub-zone.
+    """
+    resolved = _resolve(path)
+    # Must be under output/
+    if not (resolved.startswith(_OUTPUT_MARKER + os.sep) or resolved == _OUTPUT_MARKER):
+        raise ZoneViolationError(f"Only paths under output/ are allowed here. Got: {path}")
+    # Must not be in raw or keyvault
+    if resolved.startswith(_RAW_MARKER + os.sep) or resolved == _RAW_MARKER:
+        raise ZoneViolationError(
+            f"Access to raw data zone is forbidden at this pipeline stage: {path}"
+        )
+    if resolved.startswith(_KEYVAULT_MARKER + os.sep) or resolved == _KEYVAULT_MARKER:
+        raise ZoneViolationError(
+            f"Access to keyvault zone is forbidden at this pipeline stage: {path}"
+        )
+
+
 def validate_paths(
     paths: Sequence[str | Path],
     *,
@@ -131,8 +163,8 @@ def validate_paths(
     Args:
         paths: file or directory paths to check.
         deny_raw: reject any path under data/raw/.
-        require_clean: require every path to be under output/clean/.
-        deny_keyvault: reject any path under output/keyvault/.
+        require_clean: require every path to be under output/{STUDY}/clean/.
+        deny_keyvault: reject any path under output/{STUDY}/keyvault/.
         deny_data_output: reject any path under data/ (prevents writing
             processed artifacts into the raw data directory).
 
@@ -148,3 +180,4 @@ def validate_paths(
             assert_not_keyvault(p)
         if deny_data_output:
             assert_output_not_in_data(p)
+        assert_output_zone(p)

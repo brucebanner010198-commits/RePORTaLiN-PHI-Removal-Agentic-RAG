@@ -102,7 +102,7 @@ def _get_index_dir() -> str:
 
         return config.STUDY_INDEX_DIR
     except (ImportError, AttributeError):
-        return os.environ.get("REPORTALIN_INDEX_DIR", "output/index")
+        return os.environ.get("REPORTALIN_INDEX_DIR", "output/Indo-VAP/index")
 
 
 def _get_registry_path() -> str:
@@ -111,7 +111,7 @@ def _get_registry_path() -> str:
 
         return config.STUDY_CLEAN_VARIABLES_DIR
     except (ImportError, AttributeError):
-        return os.environ.get("REPORTALIN_REGISTRY_PATH", "output/clean/variables")
+        return os.environ.get("REPORTALIN_REGISTRY_PATH", "output/Indo-VAP/clean/variables")
 
 
 def _get_llm_generate() -> Any:

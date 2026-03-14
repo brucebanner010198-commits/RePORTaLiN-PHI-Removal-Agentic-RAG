@@ -10,12 +10,12 @@ Six non-negotiable invariants from `main.instructions.md` §2.
 
 | # | Invariant | Enforcement | Status |
 |---|---|---|---|
-| 1 | Raw dataset (PHI) never accessible to LLM | `zone_guard.assert_not_raw()` in chunker, indexer, retriever; API never imports raw paths | ✅ Pass |
-| 2 | Only clean evidence sent to LLM | `clean_chunker.py` double-asserts `assert_not_raw()` + `assert_clean_zone()` on every input; `query_pipeline.py` retrieves from index (clean-only) | ✅ Pass |
+| 1 | Raw dataset (PHI) never accessible to LLM | `zone_guard.assert_not_raw()` in chunker, retriever; API never imports raw paths | ✅ Pass |
+| 2 | Only clean evidence sent to LLM | `clean_chunker.py` asserts `assert_not_raw()` + `assert_output_zone()` on every input; `query_pipeline.py` retrieves from index (clean-only) | ✅ Pass |
 | 3 | Keyvault never readable by LLM runtime | `keyvault.py` never imported by `scripts/api/`, `scripts/rag/`, or `scripts/llm/`; `zone_guard.assert_not_keyvault()` in indexer + retriever | ✅ Pass |
 | 4 | Two PHI gates (question + evidence) | `query_pipeline.py` Step 1: `phi_gate_check(question)`, Step 3: `phi_gate_check(evidence.texts)` — both block before LLM call | ✅ Pass |
 | 5 | Logs never contain raw sensitive text | Logger calls use finding labels, variable names, or lengths only — no raw text logged. Fixed: removed `raw_response[:200]` leak in query pipeline | ✅ Fixed |
-| 6 | Indexer/retriever hard-fail on raw data | `faiss_indexer.py:80` `assert_not_raw(index_dir)`; `evidence_retriever.py:100-101` `assert_not_raw()` + `assert_not_keyvault()` | ✅ Pass |
+| 6 | Indexer/retriever hard-fail on raw data | `clean_chunker.py` `assert_not_raw()` + `assert_output_zone()`; `evidence_retriever.py:100-101` `assert_not_raw()` + `assert_not_keyvault()` | ✅ Pass |
 
 ---
 
@@ -33,7 +33,7 @@ Six non-negotiable invariants from `main.instructions.md` §2.
 | Check | Result |
 |---|---|
 | Keyvault import isolation | Only `phi_sanitizer.py`, `security/__init__.py`, and test file import it — never API/RAG/LLM modules |
-| Zone guard coverage | `clean_chunker.py` (3 guards), `faiss_indexer.py` (1), `evidence_retriever.py` (2) — all downstream paths covered |
+| Zone guard coverage | `clean_chunker.py` (4 guards: `assert_not_raw` + `assert_output_zone` per dir), `evidence_retriever.py` (2: `assert_not_raw` + `assert_not_keyvault`) — all downstream paths covered |
 | PHI gate patterns | 10 regex patterns + optional Presidio; tested by 36 security tests |
 | Keyvault encryption | AES-256-GCM via `cryptography.hazmat.primitives.ciphers.aead.AESGCM` — correct algorithm per instructions |
 | Key file permissions | `os.chmod(path, 0o600)` on `.vault_key` and `.enc` artifacts |

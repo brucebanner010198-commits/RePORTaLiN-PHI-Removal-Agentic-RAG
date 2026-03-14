@@ -48,11 +48,11 @@ evidence-grounded Q&A and variable exposure.
 
 ```
 Trio (Excel + PDF + Dictionary)
-  → Extract → data/raw/{study}/jsonl/              [Step 0–1]
-  → Sanitize → output/clean/jsonl/{study}/          [Step 3: dataset PHI removal]
-  → Registry → output/clean/variables/{study}/      [Step 4: variable catalog]
-  → Index → output/index/{study}/clean.faiss        [Step 5: FAISS embeddings]
-  → Serve: FastAPI :8000 + Streamlit :8501          [Steps 7–8]
+  → Extract → output/{study}/datasets/ + pdf_extractions/ [Step 0–1]
+  → Sanitize → output/{study}/clean/jsonl/                [Step 3: dataset PHI removal]
+  → Registry → output/{study}/clean/variables/            [Step 4: variable catalog]
+  → Chunk → output/{study}/chunks/                        [Step 5: chunking]
+  → Serve: FastAPI :8000 + Streamlit :8501                [Steps 7–8]
 ```
 
 ### Security Invariants (all 6 verified)
@@ -60,11 +60,11 @@ Trio (Excel + PDF + Dictionary)
 | # | Invariant | Enforcement |
 |---|---|---|
 | 1 | Raw data never reaches LLM | `zone_guard.assert_not_raw()` on all downstream paths |
-| 2 | Only clean evidence sent to LLM | `assert_clean_zone()` in chunker + indexer |
+| 2 | Only clean evidence sent to LLM | `assert_output_zone()` in chunker; `assert_clean_zone()` for clean-only paths |
 | 3 | Keyvault isolated from Q&A | Never imported by API/RAG/LLM modules |
 | 4 | Dual PHI gates (question + evidence) | `phi_gate_check()` before every LLM call |
 | 5 | Safe logging (no raw text) | IDs/hashes/counters/timestamps only |
-| 6 | Indexer/retriever hard-fail on raw | Zone guards in `faiss_indexer.py`, `evidence_retriever.py` |
+| 6 | Indexer/retriever hard-fail on raw | Zone guards in `clean_chunker.py`, `evidence_retriever.py` |
 
 ---
 

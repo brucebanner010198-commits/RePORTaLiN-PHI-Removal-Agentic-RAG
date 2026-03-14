@@ -33,11 +33,11 @@ make pipeline
 This runs `uv run python main.py --pipeline` which executes in strict order:
 
 1. **Step 0 — Dictionary load**: parse `data/raw/{study}/data_dictionary/*.xlsx`
-2. **Step 1 — Excel extraction**: Trio → `data/raw/{study}/jsonl/`
-3. **Step 1b — PDF extraction**: annotated PDFs → `data/raw/{study}/jsonl/`
-4. **Step 3 — PHI sanitization**: raw JSONL → `output/clean/jsonl/{study}/`
-5. **Step 4 — Variable registry**: clean JSONL → `output/clean/variables/{study}/variables.jsonl`
-6. **Step 5 — Chunking**: clean data → chunked JSONL (FAISS indexing removed in v0.12)
+2. **Step 1 — Excel extraction**: Trio → `output/{study}/datasets/`
+3. **Step 1b — PDF extraction**: annotated PDFs → `output/{study}/pdf_extractions/`
+4. **Step 3 — PHI sanitization**: raw JSONL → `output/{study}/clean/jsonl/`
+5. **Step 4 — Variable registry**: clean JSONL → `output/{study}/clean/variables/variables.jsonl`
+6. **Step 5 — Chunking**: clean Trio → `output/{study}/chunks/chunks.jsonl` (FAISS indexing removed in v0.12)
 
 ### 2B. Individual steps
 
@@ -94,7 +94,7 @@ the chunked output recording artifact versions and build timestamp.
 Inspect it to verify artifact provenance:
 
 ```bash
-cat output/index/*/version_manifest.json
+cat output/{study}/index/version_manifest.json
 ```
 
 ---
@@ -117,7 +117,7 @@ make quickstart     # rebuild from scratch
 ### Retention rules
 
 - `tests/fixtures/` — **never** touched by any GC target
-- `output/keyvault/` — **never** touched by GC (encrypted mapping artifacts)
+- `output/{study}/keyvault/` — **never** touched by GC (encrypted mapping artifacts)
 - `data/raw/` — manual cleanup only (source of truth for extraction)
 - Active pipeline artifacts — require explicit confirmation before removal
 
@@ -129,7 +129,7 @@ make quickstart     # rebuild from scratch
 
 > **This is the most critical step. It runs ONCE on first pipeline execution.**
 
-After `make pipeline` produces clean JSONL in `output/clean/jsonl/{study}/`:
+After `make pipeline` produces clean JSONL in `output/{study}/clean/jsonl/`:
 
 1. **The user (you) manually inspects the clean JSONL files** for any PHI leakage.
 2. **The agent (Copilot) does NOT scan or re-verify** those files after user approval.
@@ -146,13 +146,13 @@ After `make pipeline` produces clean JSONL in `output/clean/jsonl/{study}/`:
 
 ```bash
 # List all clean JSONL files
-find output/clean/jsonl/ -name '*.jsonl'
+find output/{study}/clean/jsonl/ -name '*.jsonl'
 
 # Inspect audit report for sanitization summary
-cat output/clean/audit/phi_report.json
+cat output/{study}/clean/audit/phi_report.json
 
 # Spot-check dataset records (these are the ones that were de-identified)
-head -20 output/clean/jsonl/{study}/*.jsonl
+head -20 output/{study}/clean/jsonl/datasets/cleaned/*.jsonl
 ```
 
 **Approval criteria (user decides):**
@@ -170,7 +170,7 @@ PDF and dictionary records are forwarded as-is (assumed non-PHI per instructions
 ```bash
 make pipeline
 # Inspect audit report:
-cat output/clean/audit/phi_report.json
+cat output/{study}/clean/audit/phi_report.json
 ```
 
 ### 5C. PHI gate (online / query-time)
@@ -189,7 +189,7 @@ Verified by: `tests/security/test_prompt_injection.py` (36 tests).
   - Indexer rejects any path under `data/raw/`
   - Retriever rejects raw-zone paths
   - Clean chunker asserts clean-zone input
-- Keyvault (`output/keyvault/`) is never imported by API or query modules
+- Keyvault (`output/{study}/keyvault/`) is never imported by API or query modules
 
 ### 5E. Logging safety
 
@@ -259,8 +259,8 @@ Key environment variables:
 | `OPENAI_API_KEY` | OpenAI API authentication | Required |
 | `LLM_PROVIDER` | LLM backend selection | `openai` (from config.yaml) |
 | `VLLM_BASE_URL` | vLLM endpoint (HPC mode) | `http://localhost:8000/v1` |
-| `REPORTALIN_INDEX_DIR` | Override index directory | `output/index` |
-| `REPORTALIN_REGISTRY_PATH` | Override registry directory | `output/clean/variables` |
+| `REPORTALIN_INDEX_DIR` | Override index directory | `output/{study}/index` |
+| `REPORTALIN_REGISTRY_PATH` | Override registry directory | `output/{study}/clean/variables` |
 
 ### Study detection
 

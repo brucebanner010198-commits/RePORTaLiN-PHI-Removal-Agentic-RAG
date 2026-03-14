@@ -26,12 +26,12 @@ uv run python main.py --pipeline
 ```
 
 Expands to:
-1. **Step 0:** Load data dictionary → `output/data_dictionary_mappings/*.jsonl`
-2. **Step 1:** Extract Excel → `output/{STUDY}/original/*.jsonl` + `output/{STUDY}/cleaned/*.jsonl`
+1. **Step 0:** Load data dictionary → `output/{STUDY}/clean/jsonl/data_dictionary_mappings/*.jsonl`
+2. **Step 1:** Extract Excel → `output/{STUDY}/datasets/original/*.jsonl` + `output/{STUDY}/datasets/cleaned/*.jsonl`
 3. **Step 1b:** Extract PDFs → `output/{STUDY}/pdf_extractions/{original,by_section}/*.jsonl`
-4. **Step 3:** Offline PHI sanitization → `output/clean/jsonl/{STUDY}/*.jsonl`
-5. **Step 4:** Variable registry → `output/clean/variables/{STUDY}/variables.jsonl`
-6. **Step 5:** FAISS index → `output/index/{STUDY}/clean.faiss` + `clean_meta.json`
+4. **Step 3:** Offline PHI sanitization → `output/{STUDY}/clean/jsonl/*.jsonl`
+5. **Step 4:** Variable registry → `output/{STUDY}/clean/variables/variables.jsonl`
+6. **Step 5:** Chunking → `output/{STUDY}/chunks/chunks.jsonl` (FAISS removed in v0.12)
 
 ### Serve API
 
@@ -89,7 +89,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4B. Raw JSONL — Dictionary Loader
 
-**Location:** `output/data_dictionary_mappings/*.jsonl`
+**Location:** `output/{STUDY}/clean/jsonl/data_dictionary_mappings/*.jsonl`
 
 | Field | Type | Notes |
 |---|---|---|
@@ -124,7 +124,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4D. Clean JSONL (Post-Sanitization)
 
-**Location:** `output/clean/jsonl/{STUDY}/*.jsonl`
+**Location:** `output/{STUDY}/clean/jsonl/*.jsonl`
 
 - Dataset records: same schema as 4A but with PHI fields pseudonymized.
 - Dictionary records: forwarded unchanged from 4B.
@@ -132,7 +132,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4E. Variable Registry
 
-**Location:** `output/clean/variables/{STUDY}/variables.jsonl`
+**Location:** `output/{STUDY}/clean/variables/variables.jsonl`
 
 | Field | Type | Notes |
 |---|---|---|
@@ -152,7 +152,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 |---|---|---|
 | Chunk model | `Chunk` dataclass | `chunk_id, text, source_file, source_type, record_index, chunk_seq` |
 | `chunk_id` | SHA-256 hash | `sha256(source_file:record_idx:chunk_seq)` |
-| Hard guardrail | `assert_clean_zone()` | Rejects `data/raw/**` paths |
+| Hard guardrail | `assert_output_zone()` | Rejects `data/raw/**` and keyvault paths |
 
 ### 4G. Embedding Model
 
@@ -164,7 +164,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4H. FAISS Index
 
-**Location:** `output/index/{STUDY}/clean.faiss` + `clean_meta.json`
+**Location:** `output/{STUDY}/index/` (reserved — FAISS removed in v0.12)
 
 | Artifact | Content |
 |---|---|
@@ -221,12 +221,14 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 | Zone | Path | Contents |
 |---|---|---|
 | Raw Vault | `data/raw/` | Raw Trio files (datasets/, annotated_pdfs/, data_dictionary/) |
-| Clean JSONL | `output/clean/jsonl/` | **Empty** — not yet generated from full run |
-| Clean Audit | `output/clean/audit/` | **Empty** |
-| Clean Variables | `output/clean/variables/` | **Empty** — not yet generated from full run |
-| Index | `output/index/` | **Empty** — not yet generated from full run |
-| Keyvault | `output/keyvault/` | **Empty** |
+| Clean JSONL | `output/{STUDY}/clean/jsonl/` | **Empty** — not yet generated from full run |
+| Clean Audit | `output/{STUDY}/clean/audit/` | **Empty** |
+| Clean Variables | `output/{STUDY}/clean/variables/` | **Empty** — not yet generated from full run |
+| Chunks | `output/{STUDY}/chunks/` | **Empty** — not yet generated from full run |
+| Index | `output/{STUDY}/index/` | **Empty** — reserved (FAISS removed in v0.12) |
+| Keyvault | `output/{STUDY}/keyvault/` | **Empty** |
 | Session Tmp | `output/session_tmp/` | **Empty** |
+| Vector DB | `output/vector_db/` | **Empty** — reserved |
 
 **Note:** Zone directories exist but contain no artifacts. The pipeline has been tested via `--pipeline` against `trio_min` fixtures in tests, but a full run against real `Indo-VAP` data has not been captured as a baseline artifact yet.
 

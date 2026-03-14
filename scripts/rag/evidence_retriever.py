@@ -2,7 +2,7 @@
 
 Phase 6.1 (main.instructions.md §6.1):
   * Search an index and return ranked evidence with chunk text + provenance.
-  * Hard-fail if index path is under data/raw/ or output/keyvault/.
+  * Hard-fail if index path is under data/raw/ or output/{study}/keyvault/.
 
 .. note::
     FAISS and sentence-transformers were removed in v0.12.  The retrieval

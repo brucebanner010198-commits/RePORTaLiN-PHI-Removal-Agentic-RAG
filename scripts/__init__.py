@@ -39,7 +39,7 @@ Example:
     >>> # Load data dictionary (Step 0)
     >>> load_study_dictionary(
     ...     file_path='data/raw/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx',
-    ...     json_output_dir='output/data_dictionary_mappings'
+    ...     json_output_dir='output/Indo-VAP/clean/jsonl/data_dictionary_mappings'
     ... )  # doctest: +SKIP
     >>>
     >>> # Extract data to JSONL (Step 1)

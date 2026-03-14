@@ -31,7 +31,7 @@ Security:
     - PHI sanitization uses two-layer approach (field-name-aware + regex/Presidio)
     - Mapping artifacts encrypted with AES-256-GCM via keyvault
     - Zone guards enforce data/output separation at runtime
-    - All encryption keys managed in ``output/keyvault/`` (never in LLM path)
+    - All encryption keys managed in ``output/{STUDY}/keyvault/`` (never in LLM path)
 
 Usage:
     Run the complete pipeline:
@@ -82,7 +82,7 @@ from scripts.variables.form_schema_builder import build_form_schemas
 from scripts.variables.registry_builder import build_variable_registry
 
 # Phase 5: Chunking modules (FAISS indexer removed in v0.12)
-from scripts.vector_db.clean_chunker import chunk_clean_jsonl
+from scripts.vector_db.clean_chunker import chunk_trio, persist_chunks
 
 try:
     import argcomplete
@@ -441,22 +441,27 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
 
-    # Phase 5: Chunk clean JSONL (FAISS indexer removed in v0.12)
+    # Phase 5: Chunk the full Trio and persist to output/chunks/{STUDY}
     if args.build_index:
 
         def run_indexing():
-            clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
-            idx_dir = Path(config.STUDY_INDEX_DIR)
-            log.info(f"Chunking: {clean_jsonl}")
-            chunks = chunk_clean_jsonl(clean_jsonl)
-            log.info(f"Produced {len(chunks)} chunks (index dir: {idx_dir})")
-            log.warning(
-                "FAISS indexer removed in v0.12. Chunks produced but not indexed. "
-                "Integrate a replacement search backend to restore indexing."
+            dataset_cleaned = Path(config.STUDY_CLEAN_JSONL_DIR) / "datasets" / "cleaned"
+            pdf_extractions = Path(config.PDF_EXTRACTIONS_DIR)
+            data_dictionary = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
+            chunks_dir = Path(config.STUDY_CHUNKS_DIR)
+            log.info(
+                "Chunking Trio: datasets/cleaned=%s, pdf_extractions=%s, data_dictionary=%s",
+                dataset_cleaned,
+                pdf_extractions,
+                data_dictionary,
             )
+            chunks = chunk_trio(dataset_cleaned, pdf_extractions, data_dictionary)
+            log.info(f"Produced {len(chunks)} chunks from full Trio")
+            out_file = persist_chunks(chunks, chunks_dir)
+            log.info(f"Chunks persisted to {out_file}")
             return chunks
 
-        run_step("Step 5: Chunking Clean JSONL", run_indexing)
+        run_step("Step 5: Chunking Full Trio (Dataset + PDF + Dictionary)", run_indexing)
 
     log.info("RePORTaLiN pipeline finished.")
 

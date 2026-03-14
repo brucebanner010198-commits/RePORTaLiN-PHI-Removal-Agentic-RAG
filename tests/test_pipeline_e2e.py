@@ -31,14 +31,14 @@ GOLDEN = FIXTURES / "golden"
 def pipeline_artifacts(tmp_path: Path):
     """Build the full pipeline artifacts in a temp tree.
 
-    Layout mirrors production:
-        tmp/output/clean/jsonl/{study}/   — clean JSONL (golden excel + dict + pdf)
-        tmp/output/clean/variables/{study}/ — variables.jsonl
+    Layout mirrors production (study-scoped):
+        tmp/output/{study}/clean/jsonl/   — clean JSONL (golden excel + dict + pdf)
+        tmp/output/{study}/clean/variables/ — variables.jsonl
     """
     study = "TestStudy"
 
     # ── Set up clean JSONL from golden fixtures ──
-    clean_jsonl = tmp_path / "output" / "clean" / "jsonl" / study
+    clean_jsonl = tmp_path / "output" / study / "clean" / "jsonl"
     clean_jsonl.mkdir(parents=True)
 
     # Copy golden excel cleaned as dataset JSONL
@@ -70,7 +70,9 @@ def pipeline_artifacts(tmp_path: Path):
     import scripts.security.zone_guard as zg
 
     orig_clean = zg._CLEAN_MARKER
-    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / "clean"))
+    orig_output = zg._OUTPUT_MARKER
+    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / study / "clean"))
+    zg._OUTPUT_MARKER = os.path.realpath(str(tmp_path / "output"))
 
     # ── Build variable registry ──
     from scripts.variables.registry_builder import build_variable_registry
@@ -83,13 +85,18 @@ def pipeline_artifacts(tmp_path: Path):
         output_dir=var_dir,
     )
 
-    # ── Chunk (no FAISS indexing — removed in v0.12) ──
-    from scripts.vector_db.clean_chunker import chunk_clean_jsonl
+    # ── Chunk full Trio (dataset, PDF, dictionary) ──
+    from scripts.vector_db.clean_chunker import chunk_trio
 
-    chunks = chunk_clean_jsonl(clean_jsonl)
+    # The Trio sources for the test fixture:
+    #   - Dataset cleaned JSONL lives directly in clean_jsonl (the golden excel file)
+    #   - PDF JSONL in pdf_target
+    #   - Dictionary JSONL in dict_target
+    chunks = chunk_trio(clean_jsonl, pdf_target, dict_target)
 
     # Restore zone guard
     zg._CLEAN_MARKER = orig_clean
+    zg._OUTPUT_MARKER = orig_output
 
     return {
         "registry_path": var_dir,

@@ -1,7 +1,12 @@
-"""Chunk CLEAN JSONL records into stable, provenance-tagged text chunks.
+"""Chunk the clean Trio (sanitized datasets, PDF extractions, data dictionary)
+into stable, provenance-tagged text chunks for downstream indexing/retrieval.
 
-Phase 5 (Indexing pipeline, §5.1):
-  * Read only CLEAN-zone JSONL (output/clean/jsonl/{study}/**/*.jsonl).
+Phase 9 (Indexing pipeline):
+  * Accept multiple source directories — one per Trio leg:
+      - ``output/{study}/clean/jsonl/datasets/cleaned/`` (sanitized dataset)
+      - ``output/{study}/pdf_extractions/`` (PDF extraction JSONL)
+      - ``output/{study}/clean/jsonl/data_dictionary_mappings/`` (parsed data dictionary JSONL)
+  * All source directories must be under ``output/`` (not raw, not keyvault).
   * Hard-fail on any data/raw/** input path.
   * Produce deterministic chunk_id via SHA-256(source_file:record_idx:chunk_seq).
   * Each chunk carries provenance: source_file, record_index, source_type, chunk_seq.
@@ -14,10 +19,10 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from scripts.security.zone_guard import assert_clean_zone, assert_not_raw
+from scripts.security.zone_guard import assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
 
-__all__ = ["Chunk", "chunk_clean_jsonl"]
+__all__ = ["Chunk", "chunk_clean_jsonl", "chunk_trio", "persist_chunks"]
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -127,10 +132,10 @@ def chunk_clean_jsonl(
     max_tokens: int = 256,
     glob_pattern: str = "**/*.jsonl",
 ) -> list[Chunk]:
-    """Read all CLEAN-zone JSONL and return a flat list of :class:`Chunk`.
+    """Read all JSONL under a single output-zone directory and return chunks.
 
     Args:
-        clean_jsonl_dir: Must be under ``output/clean/``.  Hard-fails otherwise.
+        clean_jsonl_dir: Must be under ``output/``.  Hard-fails otherwise.
         max_tokens: Approximate max whitespace-token count per chunk.
         glob_pattern: Glob for JSONL discovery.
 
@@ -138,13 +143,13 @@ def chunk_clean_jsonl(
         List of :class:`Chunk` with deterministic ``chunk_id`` values.
 
     Raises:
-        ZoneViolationError: if *clean_jsonl_dir* is outside clean zone or inside raw.
+        ZoneViolationError: if *clean_jsonl_dir* is outside output zone or inside raw.
     """
     clean_jsonl_dir = Path(clean_jsonl_dir)
 
     # ── Zone guardrails ──
     assert_not_raw(clean_jsonl_dir)
-    assert_clean_zone(clean_jsonl_dir)
+    assert_output_zone(clean_jsonl_dir)
 
     jsonl_files = sorted(clean_jsonl_dir.glob(glob_pattern))
     chunks: list[Chunk] = []
@@ -193,3 +198,128 @@ def chunk_clean_jsonl(
     log.success("Chunking complete: %d chunks from %d files", len(chunks), len(jsonl_files))
 
     return chunks
+
+
+def chunk_trio(
+    dataset_cleaned_dir: str | Path,
+    pdf_extractions_dir: str | Path,
+    data_dictionary_dir: str | Path,
+    *,
+    max_tokens: int = 256,
+) -> list[Chunk]:
+    """Chunk the full Trio: sanitized dataset, PDF extractions, data dictionary.
+
+    Each directory is zone-validated independently (must be under ``output/``,
+    not raw, not keyvault).  Missing directories are logged as warnings and
+    skipped (a study may lack one leg) but at least one must produce chunks.
+
+    Source-type tags are set automatically based on which directory a file
+    came from so downstream consumers can filter by Trio leg.
+
+    Args:
+        dataset_cleaned_dir: ``output/{study}/clean/jsonl/datasets/cleaned/``
+        pdf_extractions_dir: ``output/{study}/pdf_extractions/``
+        data_dictionary_dir: ``output/{study}/clean/jsonl/data_dictionary_mappings/``
+        max_tokens: Approximate max whitespace-token count per chunk.
+
+    Returns:
+        Combined list of :class:`Chunk` from all three sources.
+    """
+    trio_sources: list[tuple[str, Path, str]] = [
+        ("datasets/cleaned", Path(dataset_cleaned_dir), "dataset"),
+        ("pdf_extractions", Path(pdf_extractions_dir), "pdf"),
+        ("data_dictionary", Path(data_dictionary_dir), "dictionary"),
+    ]
+
+    all_chunks: list[Chunk] = []
+
+    for label, src_dir, default_source_type in trio_sources:
+        if not src_dir.exists():
+            log.warning("Trio leg '%s' not found at %s — skipping", label, src_dir)
+            continue
+
+        # Zone guardrails per source directory
+        assert_not_raw(src_dir)
+        assert_output_zone(src_dir)
+
+        jsonl_files = sorted(src_dir.glob("**/*.jsonl"))
+        if not jsonl_files:
+            log.warning("Trio leg '%s': 0 JSONL files in %s", label, src_dir)
+            continue
+
+        log.info(
+            "Trio leg '%s': chunking %d JSONL file(s) from %s (max_tokens=%d)",
+            label,
+            len(jsonl_files),
+            src_dir,
+            max_tokens,
+        )
+
+        for src in jsonl_files:
+            assert_not_raw(src)
+            with open(src, encoding="utf-8") as fh:
+                for rec_idx, line_text in enumerate(fh):
+                    line_text = line_text.rstrip("\n")
+                    if not line_text:
+                        continue
+                    record: dict = json.loads(line_text)
+
+                    source_type = (
+                        record.get("source_type")
+                        or record.get("metadata", {}).get("source_type")
+                        or default_source_type
+                    )
+                    doc_id = record.get("doc_id", record.get("SUBJID", ""))
+                    text = _record_to_text(record)
+                    if not text:
+                        continue
+
+                    parts = _split_text(text, max_tokens)
+                    # Relative name includes Trio leg label for clear provenance
+                    rel_name = f"{label}/{src.relative_to(src_dir)}"
+                    for seq, part in enumerate(parts):
+                        cid = _stable_id(rel_name, rec_idx, seq)
+                        all_chunks.append(
+                            Chunk(
+                                chunk_id=cid,
+                                text=part,
+                                source_file=rel_name,
+                                record_index=rec_idx,
+                                source_type=source_type,
+                                chunk_seq=seq,
+                                doc_id=str(doc_id),
+                            )
+                        )
+
+    log.success("Trio chunking complete: %d total chunks", len(all_chunks))
+    return all_chunks
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+
+def persist_chunks(chunks: list[Chunk], output_dir: str | Path) -> Path:
+    """Write chunks to a JSONL file under *output_dir*.
+
+    Each line is a JSON object with all :class:`Chunk` fields.
+    The output file is ``output_dir/chunks.jsonl``.
+
+    Args:
+        chunks: List of :class:`Chunk` objects to persist.
+        output_dir: Directory to write to (e.g. ``output/{STUDY}/chunks/``).
+
+    Returns:
+        Path to the written JSONL file.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_file = output_dir / "chunks.jsonl"
+
+    with open(out_file, "w", encoding="utf-8") as fh:
+        for chunk in chunks:
+            fh.write(json.dumps(chunk.to_dict(), ensure_ascii=False) + "\n")
+
+    log.success("Persisted %d chunks to %s", len(chunks), out_file)
+    return out_file

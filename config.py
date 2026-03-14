@@ -30,22 +30,22 @@ Directory Structure:
         │           ├── annotated_pdfs/    # PDF forms with annotations
         │           └── data_dictionary/   # Field definitions and mappings
         ├── output/                        # ALL processed artifacts go here
-        │   ├── clean/
-        │   │   ├── jsonl/                 # De-identified JSONL (dataset, PDF, dict)
-        │   │   ├── audit/                 # PHI audit reports
-        │   │   └── variables/             # Variable registry + form schemas
-        │   ├── index/
-        │   │   └── {STUDY_NAME}/          # Search index (reserved for future use)
-        │   ├── keyvault/
-        │   │   └── {STUDY_NAME}/          # Encrypted mappings (never in LLM path)
-        │   ├── session_tmp/               # Ephemeral session data
-        │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
-        │   ├── {STUDY_NAME}/              # Extracted JSONL records
-        │   │   ├── datasets/              # Dataset extraction output
-        │   │   │   ├── original/          # Raw extraction output
-        │   │   │   └── cleaned/           # Validated/cleaned records
-        │   │   └── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
-        │   ├── deidentified/              # De-identified datasets (optional)
+        │   ├── {STUDY_NAME}/              # Study-scoped processed artifacts
+        │   │   ├── datasets/              # Raw extraction output (original/ + cleaned/)
+        │   │   ├── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
+        │   │   ├── clean/
+        │   │   │   ├── jsonl/             # De-identified JSONL
+        │   │   │   │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
+        │   │   │   │   ├── datasets/cleaned/          # Sanitized dataset JSONL
+        │   │   │   │   └── pdf_extractions/           # Sanitized PDF JSONL
+        │   │   │   ├── audit/             # PHI audit reports
+        │   │   │   └── variables/         # Variable registry + form schemas
+        │   │   │       └── form_schemas/
+        │   │   ├── chunks/                # Chunked JSONL for indexing
+        │   │   ├── index/                 # Search index (reserved)
+        │   │   └── keyvault/              # Encrypted mappings (never in LLM path)
+        │   ├── session_tmp/               # Ephemeral session data (shared)
+        │   └── vector_db/                 # Shared vector DB backend (reserved)
         ├── .logs/                         # Application logs
         └── tmp/                           # Temporary/scratch files
 
@@ -128,21 +128,15 @@ __all__ = [
     "OUTPUT_DIR",
     "LOGS_DIR",
     "TMP_DIR",
-    # Canonical data zones (Phase 2)
-    "CLEAN_DIR",
-    "CLEAN_JSONL_DIR",
-    "CLEAN_AUDIT_DIR",
-    "CLEAN_VARIABLES_DIR",
-    "INDEX_DIR",
-    "KEYVAULT_DIR",
-    "SESSION_TMP_DIR",
-    # Study-scoped zone paths
-    "study_zone_path",
+    # Canonical data zones — study-scoped (all under output/{STUDY}/)
+    "STUDY_CLEAN_DIR",
     "STUDY_CLEAN_JSONL_DIR",
     "STUDY_CLEAN_AUDIT_DIR",
     "STUDY_CLEAN_VARIABLES_DIR",
+    "STUDY_CHUNKS_DIR",
     "STUDY_INDEX_DIR",
     "STUDY_KEYVAULT_DIR",
+    "SESSION_TMP_DIR",
     "STUDY_FORM_SCHEMAS_DIR",
     # Study configuration
     "STUDY_NAME",
@@ -239,39 +233,28 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 """Directory for temporary files."""
 
 # ============================================================================
-# CANONICAL DATA ZONES (Phase 2)
+# CANONICAL DATA ZONES — study-scoped layout
 # ============================================================================
-# ALL processed artifacts live under OUTPUT_DIR — never under DATA_DIR.
+# ALL processed artifacts live under OUTPUT_DIR/{STUDY_NAME}/ — never under DATA_DIR.
 # DATA_DIR (data/) is reserved exclusively for raw study data.
-
-CLEAN_DIR = os.path.join(OUTPUT_DIR, "clean")
-"""Clean Zone root: de-identified JSONL + variable registry artifacts."""
-
-CLEAN_JSONL_DIR = os.path.join(CLEAN_DIR, "jsonl")
-"""De-identified JSONL outputs (dataset sanitized; PDF + dictionary forwarded)."""
-
-CLEAN_AUDIT_DIR = os.path.join(CLEAN_DIR, "audit")
-"""PHI audit reports."""
-
-CLEAN_VARIABLES_DIR = os.path.join(CLEAN_DIR, "variables")
-"""Variable registry artifacts."""
-
-INDEX_DIR = os.path.join(OUTPUT_DIR, "index")
-"""Index Zone root: search indexes and metadata. Built from CLEAN only."""
-
-KEYVAULT_DIR = os.path.join(OUTPUT_DIR, "keyvault")
-"""Key Vault root: encrypted mapping artifacts. Never mount into LLM runtime."""
+#
+# Study-scoped layout:
+#   output/{STUDY}/clean/jsonl/data_dictionary_mappings/ — parsed dict JSONL
+#   output/{STUDY}/clean/jsonl/datasets/cleaned/         — sanitized dataset JSONL
+#   output/{STUDY}/clean/jsonl/pdf_extractions/          — sanitized PDF JSONL
+#   output/{STUDY}/clean/audit/                          — PHI audit reports
+#   output/{STUDY}/clean/variables/                      — variable registry
+#   output/{STUDY}/clean/variables/form_schemas/         — per-form schemas
+#   output/{STUDY}/datasets/                             — raw extraction (original/ + cleaned/)
+#   output/{STUDY}/pdf_extractions/                      — raw PDF extraction
+#   output/{STUDY}/chunks/                               — deterministic chunk JSONL
+#   output/{STUDY}/index/                                — search indexes
+#   output/{STUDY}/keyvault/                             — encrypted PHI mappings
+#   output/session_tmp/                                  — ephemeral session data (shared)
+#   output/vector_db/                                    — shared vector DB backend
 
 SESSION_TMP_DIR = os.path.join(OUTPUT_DIR, "session_tmp")
 """Ephemeral session data. Must be wipeable."""
-
-
-def study_zone_path(zone_root: str, study: str | None = None) -> str:
-    """Return ``zone_root/{study}/``, defaulting to the active STUDY_NAME.
-
-    Every data zone is study-scoped so multiple studies coexist cleanly.
-    """
-    return os.path.join(zone_root, study or STUDY_NAME)
 
 
 # ============================================================================
@@ -373,24 +356,34 @@ STUDY_NAME = detect_study_name()
 STUDY_DATA_DIR = os.path.join(RAW_DATA_DIR, STUDY_NAME)
 """Base directory for the current study's raw data (e.g., data/raw/Indo-VAP/)."""
 
-# Pre-computed study-scoped zone paths for the active study
-STUDY_CLEAN_JSONL_DIR = study_zone_path(CLEAN_JSONL_DIR)
-"""output/clean/jsonl/{STUDY_NAME}/ — sanitized JSONL for the active study."""
+# ── Study-scoped output paths (all under output/{STUDY_NAME}/) ──
 
-STUDY_CLEAN_AUDIT_DIR = study_zone_path(CLEAN_AUDIT_DIR)
-"""output/clean/audit/{STUDY_NAME}/ — PHI audit reports for the active study."""
+STUDY_OUTPUT_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME)
+"""output/{STUDY_NAME}/ — root for all study-specific processed artifacts."""
 
-STUDY_CLEAN_VARIABLES_DIR = study_zone_path(CLEAN_VARIABLES_DIR)
-"""output/clean/variables/{STUDY_NAME}/ — variable registry for the active study."""
+STUDY_CLEAN_DIR = os.path.join(STUDY_OUTPUT_DIR, "clean")
+"""output/{STUDY_NAME}/clean/ — de-identified artifacts root."""
 
-STUDY_INDEX_DIR = study_zone_path(INDEX_DIR)
-"""output/index/{STUDY_NAME}/ — index artifacts for the active study."""
+STUDY_CLEAN_JSONL_DIR = os.path.join(STUDY_CLEAN_DIR, "jsonl")
+"""output/{STUDY_NAME}/clean/jsonl/ — sanitized JSONL for the active study."""
 
-STUDY_KEYVAULT_DIR = study_zone_path(KEYVAULT_DIR)
-"""output/keyvault/{STUDY_NAME}/ — encrypted mapping for the active study."""
+STUDY_CLEAN_AUDIT_DIR = os.path.join(STUDY_CLEAN_DIR, "audit")
+"""output/{STUDY_NAME}/clean/audit/ — PHI audit reports for the active study."""
+
+STUDY_CLEAN_VARIABLES_DIR = os.path.join(STUDY_CLEAN_DIR, "variables")
+"""output/{STUDY_NAME}/clean/variables/ — variable registry for the active study."""
 
 STUDY_FORM_SCHEMAS_DIR = os.path.join(STUDY_CLEAN_VARIABLES_DIR, "form_schemas")
-"""output/clean/variables/{STUDY_NAME}/form_schemas/ — per-form variable schemas."""
+"""output/{STUDY_NAME}/clean/variables/form_schemas/ — per-form variable schemas."""
+
+STUDY_INDEX_DIR = os.path.join(STUDY_OUTPUT_DIR, "index")
+"""output/{STUDY_NAME}/index/ — index artifacts for the active study."""
+
+STUDY_CHUNKS_DIR = os.path.join(STUDY_OUTPUT_DIR, "chunks")
+"""output/{STUDY_NAME}/chunks/ — chunked JSONL for the active study."""
+
+STUDY_KEYVAULT_DIR = os.path.join(STUDY_OUTPUT_DIR, "keyvault")
+"""output/{STUDY_NAME}/keyvault/ — encrypted mapping for the active study."""
 
 
 # ============================================================================
@@ -419,13 +412,13 @@ DICTIONARY_EXCEL_FILE = os.path.join(DATA_DICTIONARY_DIR, "RePORT_DEB_to_Tables_
 # OUTPUT DIRECTORIES
 # ============================================================================
 
-DICTIONARY_JSON_OUTPUT_DIR = os.path.join(OUTPUT_DIR, "data_dictionary_mappings")
-"""Output directory for processed data dictionary files."""
+DICTIONARY_JSON_OUTPUT_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "data_dictionary_mappings")
+"""Output directory for processed data dictionary files (study-scoped)."""
 
-DATASET_EXTRACTIONS_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME, "datasets")
+DATASET_EXTRACTIONS_DIR = os.path.join(STUDY_OUTPUT_DIR, "datasets")
 """Output directory for dataset JSONL extraction (original/ and cleaned/ inside)."""
 
-PDF_EXTRACTIONS_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME, "pdf_extractions")
+PDF_EXTRACTIONS_DIR = os.path.join(STUDY_OUTPUT_DIR, "pdf_extractions")
 """Output directory for PDF-to-JSONL extraction results (flat, one per PDF)."""
 
 
@@ -676,14 +669,19 @@ def ensure_directories() -> None:
         - `output/`: Base directory for all pipeline outputs
         - `.logs/`: Application log files
         - `tmp/`: Temporary/scratch files
-        - `output/data_dictionary_mappings/`: Parsed JSON dictionaries
         - `output/{STUDY_NAME}/datasets/`: Dataset extraction output (original/ + cleaned/)
         - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
-        - `output/vector_db/`: Vector database storage base
-        - `output/clean/`: De-identified JSONL, audit reports, variable registry
-        - `output/index/`: Search indexes per study
-        - `output/keyvault/`: Encrypted mapping artifacts
+        - `output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/`: Parsed JSON dictionaries
+        - `output/{STUDY_NAME}/clean/jsonl/datasets/cleaned/`: Sanitized dataset JSONL
+        - `output/{STUDY_NAME}/clean/jsonl/pdf_extractions/`: Sanitized PDF JSONL
+        - `output/{STUDY_NAME}/clean/audit/`: PHI audit reports
+        - `output/{STUDY_NAME}/clean/variables/`: Variable registry
+        - `output/{STUDY_NAME}/clean/variables/form_schemas/`: Per-form schemas
+        - `output/{STUDY_NAME}/chunks/`: Chunked JSONL for indexing
+        - `output/{STUDY_NAME}/index/`: Search indexes
+        - `output/{STUDY_NAME}/keyvault/`: Encrypted mapping artifacts
         - `output/session_tmp/`: Ephemeral session data
+        - `output/vector_db/`: Shared vector database storage
 
     All directories are created with `exist_ok=True`, making this function
     safe to call at any point in the pipeline without side effects.
@@ -720,24 +718,20 @@ def ensure_directories() -> None:
         OUTPUT_DIR,
         LOGS_DIR,
         TMP_DIR,
-        DICTIONARY_JSON_OUTPUT_DIR,
-        PDF_EXTRACTIONS_DIR,
-        DATASET_EXTRACTIONS_DIR,
+        # Shared output directories
         VECTOR_DB_DIR,
-        # Canonical data zones (Phase 2)
-        CLEAN_JSONL_DIR,
-        CLEAN_AUDIT_DIR,
-        CLEAN_VARIABLES_DIR,
-        INDEX_DIR,
-        KEYVAULT_DIR,
         SESSION_TMP_DIR,
-        # Study-scoped zone directories
+        # Study-scoped output directories (all under output/{STUDY_NAME}/)
+        DATASET_EXTRACTIONS_DIR,
+        PDF_EXTRACTIONS_DIR,
+        DICTIONARY_JSON_OUTPUT_DIR,
         STUDY_CLEAN_JSONL_DIR,
         STUDY_CLEAN_AUDIT_DIR,
         STUDY_CLEAN_VARIABLES_DIR,
+        STUDY_FORM_SCHEMAS_DIR,
+        STUDY_CHUNKS_DIR,
         STUDY_INDEX_DIR,
         STUDY_KEYVAULT_DIR,
-        STUDY_FORM_SCHEMAS_DIR,
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)

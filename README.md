@@ -139,7 +139,7 @@ make pipeline
 make build-index
 ```
 
-**Input:** `output/clean/jsonl/{study}/datasets/cleaned/*.jsonl`
+**Input:** `output/{study}/clean/jsonl/datasets/cleaned/*.jsonl`
 **Output:** Chunks ready for indexing by an external search backend
 
 #### Architecture Overview
@@ -210,12 +210,19 @@ RePORTaLiN/
 │           ├── datasets/          # Excel/CSV source files
 │           ├── annotated_pdfs/    # PDF forms
 │           └── data_dictionary/   # Field definitions
-├── output/                         # ALL processed artifacts
-│   ├── clean/                     # De-identified JSONL + audit + variables
-│   ├── chunks/                    # Chunked JSONL output
-│   ├── keyvault/                  # Encrypted mappings
-│   ├── data_dictionary_mappings/  # Processed dictionaries
-│   └── {STUDY}/                   # Extracted JSONL records
+├── output/                         # ALL processed artifacts (study-scoped)
+│   ├── {STUDY}/                   # Study-scoped processed artifacts
+│   │   ├── datasets/             # Raw extraction output (original/ + cleaned/)
+│   │   ├── pdf_extractions/      # PDF-to-JSONL extraction output
+│   │   ├── clean/                # De-identified artifacts
+│   │   │   ├── jsonl/            # Sanitized JSONL (datasets, PDFs, dictionary)
+│   │   │   ├── audit/            # PHI audit reports
+│   │   │   └── variables/        # Variable registry + form schemas
+│   │   ├── chunks/               # Chunked JSONL for indexing
+│   │   ├── index/                # Search indexes (reserved)
+│   │   └── keyvault/             # Encrypted mappings (never in LLM path)
+│   ├── session_tmp/              # Ephemeral session data (shared)
+│   └── vector_db/                # Shared vector DB backend (reserved)
 └── docs/                          # Documentation
     └── sphinx/                    # Sphinx documentation
         ├── conf.py
@@ -410,7 +417,7 @@ canonical two-layer approach in `scripts/security/phi_sanitizer.py`:
 - **Layer 1**: Field-name-aware detection (authoritative for structured data)
 - **Layer 2**: Regex + Presidio sweep for remaining free-text PHI
 
-Mapping artifacts are encrypted via AES-256-GCM and stored under `output/keyvault/`.
+Mapping artifacts are encrypted via AES-256-GCM and stored under `output/{STUDY}/keyvault/`.
 
 ## Troubleshooting
 

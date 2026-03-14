@@ -248,21 +248,16 @@ cache/
 # data/raw/**
 # data/Indo-VAP.zip
 
-# Clean Zone — de-identified JSONL + variable registry artifacts (under output/)
-output/clean/
-output/clean/**
-
-# Index Zone — FAISS indexes and metadata (built from CLEAN only)
-output/index/
-output/index/**
-
-# Key Vault — encrypted mapping artifacts (NEVER mount into LLM runtime)
-output/keyvault/
-output/keyvault/**
-
-# Session tmp — ephemeral, wipeable at any time
-output/session_tmp/
-output/session_tmp/**
+# Study-scoped processed artifacts (all under output/{STUDY}/)
+# Note: output/ itself is already ignored below — these entries are
+# explicit for clarity and to survive selective .gitignore edits.
+#
+#   output/{STUDY}/clean/       — de-identified JSONL, audit, variables
+#   output/{STUDY}/chunks/      — chunked JSONL for indexing
+#   output/{STUDY}/index/       — search indexes (reserved)
+#   output/{STUDY}/keyvault/    — encrypted PHI mappings (NEVER mount into LLM runtime)
+#   output/session_tmp/         — ephemeral session data (shared)
+#   output/vector_db/           — shared vector DB backend (reserved)
 
 # Raw study data now lives under data/raw/ — ignore legacy top-level study dirs
 data/raw/Indo-VAP/

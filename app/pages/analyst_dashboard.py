@@ -5,7 +5,7 @@ Data visualization and analysis interface.
 
 Security invariant:
     The Data Explorer **only** reads from the *clean zone*
-    (``output/clean/jsonl/{study}/datasets/cleaned/``).  Raw / unsanitised data
+    (``output/{study}/clean/jsonl/datasets/cleaned/``).  Raw / unsanitised data
     is never surfaced through this page.  A path-traversal guard rejects any
     resolved path that escapes the clean-zone root.
 """
@@ -79,8 +79,8 @@ def render_data_explorer():
     """)
 
     # ── Resolve the clean-zone datasets directory ────────────────────────
-    clean_root = Path(config.CLEAN_JSONL_DIR)
-    datasets_dir = clean_root / config.STUDY_NAME / "datasets" / "cleaned"
+    clean_root = Path(config.STUDY_CLEAN_JSONL_DIR)
+    datasets_dir = clean_root / "datasets" / "cleaned"
 
     if not datasets_dir.exists():
         st.info(
@@ -346,7 +346,7 @@ def render_query_builder():
 import pandas as pd
 
 # Load de-identified dataset from clean zone
-df = pd.read_json("output/clean/jsonl/Indo-VAP/datasets/cleaned/2A_ICBaseline.jsonl", lines=True)
+df = pd.read_json("output/Indo-VAP/clean/jsonl/datasets/cleaned/2A_ICBaseline.jsonl", lines=True)
 
 # Filter based on your criteria
 # (This is a demo - actual implementation would parse your query)
