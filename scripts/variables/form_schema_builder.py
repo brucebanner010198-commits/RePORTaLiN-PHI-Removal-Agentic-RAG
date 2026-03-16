@@ -206,7 +206,7 @@ def build_form_schemas(
 
     Args:
         dictionary_jsonl_dir: Path to dictionary JSONL (e.g., output/{study}/clean/jsonl/data_dictionary_mappings/).
-        pdf_jsonl_dir: Path to flat PDF JSONL dir (e.g., output/{study}/pdf_extractions/).
+        pdf_jsonl_dir: Path to flat PDF JSONL dir (e.g., output/{study}/clean/jsonl/pdf_extractions/).
         output_dir: Output directory for .schema.json files.
 
     Returns:

@@ -32,12 +32,11 @@ Directory Structure:
         ├── output/                        # ALL processed artifacts go here
         │   ├── {STUDY_NAME}/              # Study-scoped processed artifacts
         │   │   ├── datasets/              # Raw extraction output (original/ + cleaned/)
-        │   │   ├── pdf_extractions/       # PDF-to-JSONL extraction output (flat)
         │   │   ├── clean/
         │   │   │   ├── jsonl/             # De-identified JSONL
         │   │   │   │   ├── data_dictionary_mappings/  # Parsed JSON dictionaries
         │   │   │   │   ├── datasets/cleaned/          # Sanitized dataset JSONL
-        │   │   │   │   └── pdf_extractions/           # Sanitized PDF JSONL
+        │   │   │   │   └── pdf_extractions/           # PDF-to-JSONL extraction output (flat)
         │   │   │   ├── audit/             # PHI audit reports
         │   │   │   └── variables/         # Variable registry + form schemas
         │   │   │       └── form_schemas/
@@ -243,12 +242,11 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 # Study-scoped layout:
 #   output/{STUDY}/clean/jsonl/data_dictionary_mappings/ — parsed dict JSONL
 #   output/{STUDY}/clean/jsonl/datasets/cleaned/         — sanitized dataset JSONL
-#   output/{STUDY}/clean/jsonl/pdf_extractions/          — sanitized PDF JSONL
+#   output/{STUDY}/clean/jsonl/pdf_extractions/          — PDF-to-JSONL extraction output (flat)
 #   output/{STUDY}/clean/audit/                          — PHI audit reports
 #   output/{STUDY}/clean/variables/                      — variable registry
 #   output/{STUDY}/clean/variables/form_schemas/         — per-form schemas
 #   output/{STUDY}/datasets/                             — raw extraction (original/ + cleaned/)
-#   output/{STUDY}/pdf_extractions/                      — raw PDF extraction
 #   output/{STUDY}/chunks/                               — deterministic chunk JSONL
 #   output/{STUDY}/index/                                — search indexes
 #   output/{STUDY}/keyvault/                             — encrypted PHI mappings
@@ -420,8 +418,11 @@ DICTIONARY_JSON_OUTPUT_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "data_dictionar
 DATASET_EXTRACTIONS_DIR = os.path.join(STUDY_OUTPUT_DIR, "datasets")
 """Output directory for dataset JSONL extraction (original/ and cleaned/ inside)."""
 
-PDF_EXTRACTIONS_DIR = os.path.join(STUDY_OUTPUT_DIR, "pdf_extractions")
-"""Output directory for PDF-to-JSONL extraction results (flat, one per PDF)."""
+PDF_EXTRACTIONS_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "pdf_extractions")
+"""Output directory for PDF-to-JSONL extraction results (flat, one per PDF).
+
+Canonical path: ``output/{STUDY}/clean/jsonl/pdf_extractions/``
+"""
 
 
 # ============================================================================
@@ -725,10 +726,9 @@ def ensure_directories() -> None:
         - `.logs/`: Application log files
         - `tmp/`: Temporary/scratch files
         - `output/{STUDY_NAME}/datasets/`: Dataset extraction output (original/ + cleaned/)
-        - `output/{STUDY_NAME}/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/`: Parsed JSON dictionaries
         - `output/{STUDY_NAME}/clean/jsonl/datasets/cleaned/`: Sanitized dataset JSONL
-        - `output/{STUDY_NAME}/clean/jsonl/pdf_extractions/`: Sanitized PDF JSONL
+        - `output/{STUDY_NAME}/clean/jsonl/pdf_extractions/`: PDF-to-JSONL extraction output
         - `output/{STUDY_NAME}/clean/audit/`: PHI audit reports
         - `output/{STUDY_NAME}/clean/variables/`: Variable registry
         - `output/{STUDY_NAME}/clean/variables/form_schemas/`: Per-form schemas

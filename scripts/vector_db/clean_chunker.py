@@ -4,7 +4,7 @@ into stable, provenance-tagged text chunks for downstream indexing/retrieval.
 Phase 9 (Indexing pipeline):
   * Accept multiple source directories — one per Trio leg:
       - ``output/{study}/clean/jsonl/datasets/cleaned/`` (sanitized dataset)
-      - ``output/{study}/pdf_extractions/`` (PDF extraction JSONL)
+      - ``output/{study}/clean/jsonl/pdf_extractions/`` (PDF extraction JSONL)
       - ``output/{study}/clean/jsonl/data_dictionary_mappings/`` (parsed data dictionary JSONL)
   * All source directories must be under ``output/`` (not raw, not keyvault).
   * Hard-fail on any data/raw/** input path.
@@ -144,7 +144,7 @@ def chunk_trio(
 
     Args:
         dataset_cleaned_dir: ``output/{study}/clean/jsonl/datasets/cleaned/``
-        pdf_extractions_dir: ``output/{study}/pdf_extractions/``
+        pdf_extractions_dir: ``output/{study}/clean/jsonl/pdf_extractions/``
         data_dictionary_dir: ``output/{study}/clean/jsonl/data_dictionary_mappings/``
         max_tokens: Approximate max whitespace-token count per chunk.
 

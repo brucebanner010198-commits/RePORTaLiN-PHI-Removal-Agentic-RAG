@@ -10,9 +10,10 @@ and section context.
 Architecture:
     Annotated PDFs → PDFChunker → PDFChunk objects → JSONL serialization
          ↓               ↓              ↓                  ↓
-    data/raw/Indo-VAP/   Text extract   Form code,        output/{STUDY}/
-    annotated_pdfs/  + structure    sections,         pdf_extractions/
-                     detection      metadata            {stem}.jsonl
+    data/raw/{STUDY}/    Text extract   Form code,        output/{STUDY}/
+    annotated_pdfs/  + structure    sections,         clean/jsonl/
+                     detection      metadata          pdf_extractions/
+                                                        {stem}.jsonl
 
 Output Format:
     One JSONL file per PDF (flat — no subdirectories). Each line = one chunk
@@ -187,12 +188,16 @@ def extract_pdfs_to_jsonl(
     """Extract all annotated PDFs to JSONL format with structure detection.
 
     Main orchestration function. Discovers PDFs, initializes PDFChunker, processes
-    each file producing original/ and by_section/ JSONL outputs. Skips files with
+    each file producing flat JSONL outputs (one file per PDF). Skips files with
     valid existing output unless force=True.
+
+    Source: ``data/raw/{STUDY_NAME}/annotated_pdfs/``
+    Output: ``output/{STUDY_NAME}/clean/jsonl/pdf_extractions/{stem}.jsonl``
 
     Args:
         pdf_dir: Directory containing annotated PDFs. Defaults to config.ANNOTATED_PDFS_DIR.
-        output_dir: Base output directory. Defaults to config.PDF_EXTRACTIONS_DIR.
+        output_dir: Base output directory. Defaults to config.PDF_EXTRACTIONS_DIR
+            (``output/{STUDY}/clean/jsonl/pdf_extractions/``).
         force: If True, reprocess all files even if output exists.
 
     Returns:
@@ -219,8 +224,12 @@ def extract_pdfs_to_jsonl(
             RESULT_PROCESSING_TIME: 0,
         }
 
-    # Discover PDFs
-    pdf_files = sorted(src_dir.glob(PDF_PATTERN))
+    # Discover PDFs (ignore hidden/system junk files)
+    pdf_files = sorted(
+        p
+        for p in src_dir.glob(PDF_PATTERN)
+        if not p.name.startswith(".") and not p.name.startswith("~")
+    )
     if not pdf_files:
         log.warning(f"No PDF files found in {src_dir}")
         print(f"No PDF files found in {src_dir}")

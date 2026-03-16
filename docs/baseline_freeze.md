@@ -28,7 +28,7 @@ uv run python main.py --pipeline
 Expands to:
 1. **Step 0:** Load data dictionary → `output/{STUDY}/clean/jsonl/data_dictionary_mappings/*.jsonl`
 2. **Step 1:** Extract Excel → `output/{STUDY}/datasets/original/*.jsonl` + `output/{STUDY}/datasets/cleaned/*.jsonl`
-3. **Step 1b:** Extract PDFs → `output/{STUDY}/pdf_extractions/{original,by_section}/*.jsonl`
+3. **Step 1b:** Extract PDFs → `output/{STUDY}/clean/jsonl/pdf_extractions/*.jsonl`
 4. **Step 3:** Offline PHI sanitization → `output/{STUDY}/clean/jsonl/*.jsonl`
 5. **Step 4:** Variable registry → `output/{STUDY}/clean/variables/variables.jsonl`
 6. **Step 5:** Chunking → `output/{STUDY}/chunks/chunks.jsonl` (FAISS removed in v0.12)
@@ -104,7 +104,7 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ### 4C. Raw JSONL — PDF Extractor
 
-**Location:** `output/{STUDY}/pdf_extractions/original/*.jsonl`, `output/{STUDY}/pdf_extractions/by_section/*.jsonl`
+**Location:** `output/{STUDY}/clean/jsonl/pdf_extractions/*.jsonl`
 
 | Field | Type | Notes |
 |---|---|---|

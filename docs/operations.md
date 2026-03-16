@@ -34,7 +34,7 @@ This runs `uv run python main.py --pipeline` which executes in strict order:
 
 1. **Step 0 — Dictionary load**: parse `data/raw/{study}/data_dictionary/*.xlsx`
 2. **Step 1 — Excel extraction**: Trio → `output/{study}/datasets/`
-3. **Step 1b — PDF extraction**: annotated PDFs → `output/{study}/pdf_extractions/`
+3. **Step 1b — PDF extraction**: annotated PDFs → `output/{study}/clean/jsonl/pdf_extractions/`
 4. **Step 3 — PHI sanitization**: raw JSONL → `output/{study}/clean/jsonl/`
 5. **Step 4 — Variable registry**: clean JSONL → `output/{study}/clean/variables/variables.jsonl`
 6. **Step 5 — Chunking**: clean Trio → `output/{study}/chunks/chunks.jsonl` (FAISS indexing removed in v0.12)
