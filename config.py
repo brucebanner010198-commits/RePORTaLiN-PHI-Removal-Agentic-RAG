@@ -498,9 +498,7 @@ If empty, the LlamaCpp provider will fail-fast at initialization.
 if not GGUF_MODEL_PATH:
     _models_dir = os.path.join(BASE_DIR, "models")
     if os.path.isdir(_models_dir):
-        _gguf_candidates = sorted(
-            f for f in os.listdir(_models_dir) if f.endswith(".gguf")
-        )
+        _gguf_candidates = sorted(f for f in os.listdir(_models_dir) if f.endswith(".gguf"))
         if _gguf_candidates:
             GGUF_MODEL_PATH = os.path.join(_models_dir, _gguf_candidates[0])
 

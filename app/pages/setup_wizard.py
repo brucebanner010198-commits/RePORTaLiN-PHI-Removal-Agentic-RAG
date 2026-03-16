@@ -208,8 +208,7 @@ def render_llm_config_step():
                 model_path = st.session_state.get("gguf_model_path", "")
                 if not model_path or not Path(model_path).exists():
                     st.error(
-                        "Please enter a valid GGUF model path. "
-                        "The file must exist and be readable."
+                        "Please enter a valid GGUF model path. The file must exist and be readable."
                     )
                     return
                 if not model_path.endswith(".gguf"):
@@ -317,9 +316,7 @@ def render_verification_step():
     with col1:
         st.markdown("**LLM Configuration**")
         provider_id = st.session_state.get("llm_provider", "")
-        st.markdown(
-            f"- Provider: `{LLM_PROVIDER_LABELS.get(provider_id, provider_id)}`"
-        )
+        st.markdown(f"- Provider: `{LLM_PROVIDER_LABELS.get(provider_id, provider_id)}`")
         st.markdown(f"- Model: `{st.session_state.get('llm_model', 'Not set')}`")
 
         if provider_id == "llamacpp":
