@@ -208,12 +208,33 @@ class AdapterConfig:
             logger.warning("config.py not found, using defaults")
             return cls.from_env(provider)
 
-        provider = provider or getattr(app_config, "LLM_PROVIDER", "llamacpp")
+        # Empty string means "not yet configured" — do NOT fall back to
+        # any single provider here.  Let the caller handle the empty case.
+        provider = provider or getattr(app_config, "LLM_PROVIDER", "") or ""
 
-        config = cls(provider=provider)
+        config = cls(provider=provider if provider else None)
 
-        # Load from config module
-        if provider == "llamacpp":
+        # Load provider-specific settings from config module
+        if provider == "openai":
+            config.api_key = getattr(app_config, "OPENAI_API_KEY", None)
+            config.model = getattr(app_config, "OPENAI_MODEL", "gpt-4")
+            config.base_url = getattr(app_config, "OPENAI_BASE_URL", None)
+            config.organization = getattr(app_config, "OPENAI_ORGANIZATION", None)
+
+        elif provider == "anthropic":
+            config.api_key = getattr(app_config, "ANTHROPIC_API_KEY", None)
+            config.model = getattr(app_config, "ANTHROPIC_MODEL", "claude-3-5-sonnet-20241022")
+            config.base_url = getattr(app_config, "ANTHROPIC_BASE_URL", None)
+
+        elif provider == "google":
+            config.api_key = getattr(app_config, "GOOGLE_API_KEY", None)
+            config.model = getattr(app_config, "GOOGLE_MODEL", "gemini-1.5-pro")
+
+        elif provider == "ollama":
+            config.base_url = getattr(app_config, "OLLAMA_BASE_URL", "http://localhost:11434")
+            config.model = getattr(app_config, "OLLAMA_MODEL", "llama3:8b")
+
+        elif provider == "llamacpp":
             config.model_path = getattr(app_config, "GGUF_MODEL_PATH", None)
             config.n_gpu_layers = getattr(app_config, "LLM_GPU_LAYERS", 0)
             config.n_ctx = getattr(app_config, "LLM_CONTEXT_WINDOW", 4096)
@@ -222,11 +243,7 @@ class AdapterConfig:
             config.use_mmap = getattr(app_config, "LLM_USE_MMAP", True)
             config.use_mlock = getattr(app_config, "LLM_USE_MLOCK", False)
 
-        elif provider == "ollama":
-            config.base_url = getattr(app_config, "OLLAMA_BASE_URL", "http://localhost:11434")
-            config.model = getattr(app_config, "OLLAMA_MODEL", "llama3:8b")
-
-        # Common settings
+        # Common settings (apply regardless of provider)
         config.temperature = getattr(app_config, "LLM_TEMPERATURE", 0.7)
         config.max_tokens = getattr(app_config, "LLM_MAX_TOKENS", 1024)
         config.top_p = getattr(app_config, "LLM_TOP_P", 0.95)

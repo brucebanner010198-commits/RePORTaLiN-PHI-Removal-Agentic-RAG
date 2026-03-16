@@ -10,6 +10,19 @@ import streamlit as st
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
+# ── Canonical provider list from config (import-safe) ────────────────────
+try:
+    from config import LLM_PROVIDER_LABELS, SUPPORTED_LLM_PROVIDERS
+except ImportError:
+    SUPPORTED_LLM_PROVIDERS = ["openai", "anthropic", "google", "ollama", "llamacpp"]
+    LLM_PROVIDER_LABELS = {
+        "openai": "OpenAI (GPT-4, GPT-3.5)",
+        "anthropic": "Anthropic (Claude 3.5 Sonnet)",
+        "google": "Google (Gemini 1.5)",
+        "ollama": "Ollama (Local Server)",
+        "llamacpp": "LlamaCpp (Local GGUF)",
+    }
+
 
 def render_setup_wizard():
     """Render the setup wizard page."""
@@ -59,17 +72,11 @@ def render_llm_config_step():
     - **LlamaCpp**: Local GGUF model (no API key required)
     """)
 
-    # Provider selection
+    # Provider selection — driven by config.SUPPORTED_LLM_PROVIDERS
     provider = st.selectbox(
         "Select LLM Provider",
-        options=["openai", "anthropic", "google", "ollama", "llamacpp"],
-        format_func=lambda x: {
-            "openai": "OpenAI (GPT-4, GPT-3.5)",
-            "anthropic": "Anthropic (Claude 3.5)",
-            "google": "Google (Gemini 1.5)",
-            "ollama": "Ollama (Local Server)",
-            "llamacpp": "LlamaCpp (Local GGUF)",
-        }.get(x, x),
+        options=SUPPORTED_LLM_PROVIDERS,
+        format_func=lambda x: LLM_PROVIDER_LABELS.get(x, x),
     )
 
     st.session_state.llm_provider = provider
@@ -115,28 +122,66 @@ def render_llm_config_step():
         st.session_state.llm_model = model
 
     elif provider == "llamacpp":
-        # Check for default model path
-        default_model = PROJECT_ROOT / "models" / "qwen2-0_5b-instruct-q4_k_m.gguf"
+        # Auto-detect GGUF models in models/ directory for convenience
+        models_dir = PROJECT_ROOT / "models"
+        available_models = sorted(models_dir.glob("*.gguf")) if models_dir.is_dir() else []
+
+        default_path = ""
+        if available_models:
+            default_path = str(available_models[0])
+            if len(available_models) > 1:
+                st.info(
+                    f"Found {len(available_models)} GGUF model(s) in `models/`. "
+                    "The first is pre-filled below."
+                )
 
         model_path = st.text_input(
             "GGUF Model Path",
-            value=str(default_model) if default_model.exists() else "",
+            value=st.session_state.get("gguf_model_path", default_path),
             placeholder="/path/to/model.gguf",
+            help="Absolute or relative path to a .gguf model file.",
         )
 
         col1, col2 = st.columns(2)
         with col1:
             context_window = st.number_input(
-                "Context Window", min_value=512, max_value=32768, value=4096, step=512
+                "Context Window",
+                min_value=512,
+                max_value=32768,
+                value=int(st.session_state.get("llm_context_window", 4096)),
+                step=512,
             )
         with col2:
+            max_tokens = st.number_input(
+                "Max Tokens",
+                min_value=64,
+                max_value=8192,
+                value=int(st.session_state.get("llm_max_tokens", 1024)),
+                step=128,
+            )
+
+        col3, col4 = st.columns(2)
+        with col3:
             gpu_layers = st.number_input(
-                "GPU Layers (-1 for all)", min_value=-1, max_value=100, value=-1
+                "GPU Layers (0 = CPU only, -1 = all on GPU)",
+                min_value=-1,
+                max_value=100,
+                value=int(st.session_state.get("llm_gpu_layers", 0)),
+            )
+        with col4:
+            cpu_threads = st.number_input(
+                "CPU Threads (0 = auto-detect)",
+                min_value=0,
+                max_value=64,
+                value=int(st.session_state.get("llm_cpu_threads", 0)),
+                help="Set to 0 for automatic detection.",
             )
 
         st.session_state.gguf_model_path = model_path
         st.session_state.llm_context_window = context_window
+        st.session_state.llm_max_tokens = max_tokens
         st.session_state.llm_gpu_layers = gpu_layers
+        st.session_state.llm_cpu_threads = cpu_threads
         st.session_state.llm_model = Path(model_path).stem if model_path else "unknown"
 
     # Navigation buttons
@@ -145,15 +190,30 @@ def render_llm_config_step():
 
     with col2:
         if st.button("Next →", type="primary", use_container_width=True):
-            # Validate configuration
+            # Validate configuration — provider-specific rules
             if provider in ["openai", "anthropic", "google"]:
                 if not st.session_state.get(f"{provider}_api_key"):
                     st.error(f"Please enter your {provider.title()} API key.")
                     return
+            elif provider == "ollama":
+                base_url = st.session_state.get("ollama_base_url", "").strip()
+                model_name = st.session_state.get("llm_model", "").strip()
+                if not base_url:
+                    st.error("Please enter the Ollama server URL.")
+                    return
+                if not model_name:
+                    st.error("Please enter the Ollama model name.")
+                    return
             elif provider == "llamacpp":
                 model_path = st.session_state.get("gguf_model_path", "")
                 if not model_path or not Path(model_path).exists():
-                    st.error("Please enter a valid GGUF model path.")
+                    st.error(
+                        "Please enter a valid GGUF model path. "
+                        "The file must exist and be readable."
+                    )
+                    return
+                if not model_path.endswith(".gguf"):
+                    st.error("The model file must have a .gguf extension.")
                     return
 
             st.session_state.setup_step = 1
@@ -256,12 +316,19 @@ def render_verification_step():
 
     with col1:
         st.markdown("**LLM Configuration**")
-        st.markdown(f"- Provider: `{st.session_state.llm_provider}`")
-        st.markdown(f"- Model: `{st.session_state.llm_model}`")
+        provider_id = st.session_state.get("llm_provider", "")
+        st.markdown(
+            f"- Provider: `{LLM_PROVIDER_LABELS.get(provider_id, provider_id)}`"
+        )
+        st.markdown(f"- Model: `{st.session_state.get('llm_model', 'Not set')}`")
 
-        if st.session_state.llm_provider == "llamacpp":
+        if provider_id == "llamacpp":
+            st.markdown(f"- Model Path: `{st.session_state.get('gguf_model_path', 'Not set')}`")
             st.markdown(f"- Context Window: `{st.session_state.get('llm_context_window', 4096)}`")
-            st.markdown(f"- GPU Layers: `{st.session_state.get('llm_gpu_layers', -1)}`")
+            st.markdown(f"- Max Tokens: `{st.session_state.get('llm_max_tokens', 1024)}`")
+            st.markdown(f"- GPU Layers: `{st.session_state.get('llm_gpu_layers', 0)}`")
+        elif provider_id == "ollama":
+            st.markdown(f"- Base URL: `{st.session_state.get('ollama_base_url', 'Not set')}`")
 
     with col2:
         st.markdown("**Data Configuration**")

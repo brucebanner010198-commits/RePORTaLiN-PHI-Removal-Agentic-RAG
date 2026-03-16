@@ -178,6 +178,8 @@ __all__ = [
     "LLM_BATCH_SIZE",
     # LLM Provider configuration (v2.0)
     "LLM_PROVIDER",
+    "SUPPORTED_LLM_PROVIDERS",
+    "LLM_PROVIDER_LABELS",
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
     "OPENAI_BASE_URL",
@@ -477,17 +479,43 @@ DEFAULT_SEARCH_LIMIT = 10
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 """Directory containing GGUF model files."""
 
-# GGUF Model Path - Default to Llama 3 8B if available
-GGUF_MODEL_PATH = os.path.join(MODELS_DIR, "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf")
-"""Path to the default GGUF model file for local inference."""
+# GGUF Model Path — auto-detect from models/ directory.
+# This is a **local dev convenience default**, NOT the universal project default.
+# When using the LlamaCpp provider, the user must explicitly configure a valid
+# model path via the Setup Wizard, config.yaml, or the GGUF_MODEL_PATH env var.
+GGUF_MODEL_PATH = os.environ.get("GGUF_MODEL_PATH", "")
+"""Path to a GGUF model file for local LlamaCpp inference.
 
-# Alternative model paths (fallbacks)
+Set via:
+  - ``GGUF_MODEL_PATH`` environment variable
+  - Setup Wizard → LlamaCpp provider → Model Path
+  - ``config/config.yaml`` → ``llm.llamacpp.model_path``
+
+If empty, the LlamaCpp provider will fail-fast at initialization.
+"""
+
+# Auto-detect: if env var was empty, try to find a .gguf in models/
+if not GGUF_MODEL_PATH:
+    _models_dir = os.path.join(BASE_DIR, "models")
+    if os.path.isdir(_models_dir):
+        _gguf_candidates = sorted(
+            f for f in os.listdir(_models_dir) if f.endswith(".gguf")
+        )
+        if _gguf_candidates:
+            GGUF_MODEL_PATH = os.path.join(_models_dir, _gguf_candidates[0])
+
+# Alternative model paths (fallbacks) — kept for backward compatibility
 GGUF_MODEL_ALTERNATIVES = [
-    os.path.join(MODELS_DIR, "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"),
-    os.path.join(MODELS_DIR, "llama-3-8b-instruct.Q4_K_M.gguf"),
-    os.path.join(MODELS_DIR, "mistral-7b-instruct.Q4_K_M.gguf"),
+    os.path.join(MODELS_DIR, name)
+    for name in [
+        "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf",
+        "llama-3-8b-instruct.Q4_K_M.gguf",
+        "mistral-7b-instruct.Q4_K_M.gguf",
+        "qwen2-0_5b-instruct-q4_k_m.gguf",
+    ]
+    if os.path.isfile(os.path.join(MODELS_DIR, name))
 ]
-"""List of alternative GGUF model paths to try if primary not found."""
+"""List of discovered GGUF model paths available in models/."""
 
 # Context Window Configuration
 LLM_CONTEXT_WINDOW = 4096
@@ -541,16 +569,45 @@ LLM_BATCH_SIZE = 512
 """Batch size for prompt processing (higher = faster, more memory)."""
 
 # Provider Configuration
-LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "llamacpp")
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "")
 """
-Default LLM provider. Supported providers:
-  - 'openai': OpenAI API (GPT-4, GPT-3.5-turbo) - requires OPENAI_API_KEY
-  - 'anthropic': Anthropic API (Claude 3) - requires ANTHROPIC_API_KEY
-  - 'google': Google AI (Gemini) - requires GOOGLE_API_KEY
-  - 'ollama': Local Ollama server - no API key required
-  - 'llamacpp': Local GGUF model via llama-cpp-python - no API key required
-  - 'custom': OpenAI-compatible custom endpoint
+Active LLM provider.  Empty string means "not yet configured".
+
+Set via:
+  - ``LLM_PROVIDER`` environment variable
+  - Setup Wizard provider selector
+  - ``config/config.yaml`` → ``llm.provider``
+
+Supported providers:
+  - 'openai': OpenAI API (GPT-4, GPT-3.5-turbo) — requires OPENAI_API_KEY
+  - 'anthropic': Anthropic API (Claude 3) — requires ANTHROPIC_API_KEY
+  - 'google': Google AI (Gemini) — requires GOOGLE_API_KEY
+  - 'ollama': Local Ollama server — no API key required
+  - 'llamacpp': Local GGUF model via llama-cpp-python — no API key required
+
+If empty at runtime, the adapter factory will raise an explicit error
+rather than silently falling back to any single provider.
 """
+
+# Canonical list of user-facing provider choices (order matters for UI)
+SUPPORTED_LLM_PROVIDERS: list[str] = [
+    "openai",
+    "anthropic",
+    "google",
+    "ollama",
+    "llamacpp",
+]
+"""All provider identifiers that the Setup Wizard and runtime support."""
+
+# Human-readable labels for the UI
+LLM_PROVIDER_LABELS: dict[str, str] = {
+    "openai": "OpenAI (GPT-4, GPT-3.5)",
+    "anthropic": "Anthropic (Claude 3.5 Sonnet)",
+    "google": "Google (Gemini 1.5)",
+    "ollama": "Ollama (Local Server)",
+    "llamacpp": "LlamaCpp (Local GGUF)",
+}
+"""Display names for each supported provider."""
 
 # ============================================================================
 # OPENAI CONFIGURATION

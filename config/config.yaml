@@ -14,12 +14,16 @@ app:
 # LLM Provider Configuration
 # ============================================================
 llm:
-  # Default provider (can be overridden by environment variable LLM_PROVIDER)
-  provider: llamacpp  # openai | anthropic | google | ollama | llamacpp | vllm | custom
+  # Active provider — must be explicitly set by the user via Setup Wizard or
+  # LLM_PROVIDER env var.  Empty string = "not yet configured".
+  # Supported: openai | anthropic | google | ollama | llamacpp
+  provider: ""
 
   # LlamaCpp settings (for local GGUF models)
+  # NOTE: model_path is a LOCAL DEV convenience.  Each developer must set their
+  # own path; do NOT commit a machine-specific absolute path here.
   llamacpp:
-    model_path: models/qwen2-0_5b-instruct-q4_k_m.gguf
+    model_path: ""  # e.g. models/qwen2-0_5b-instruct-q4_k_m.gguf
     context_window: 2048
     max_tokens: 512
     temperature: 0.7
