@@ -116,7 +116,7 @@ def render_llm_config_step():
 
     elif provider == "llamacpp":
         # Check for default model path
-        default_model = PROJECT_ROOT / "models" / "Meta-Llama-3-8B-Instruct.Q4_K_M.gguf"
+        default_model = PROJECT_ROOT / "models" / "qwen2-0_5b-instruct-q4_k_m.gguf"
 
         model_path = st.text_input(
             "GGUF Model Path",

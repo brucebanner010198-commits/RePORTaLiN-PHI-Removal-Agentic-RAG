@@ -15,15 +15,15 @@ app:
 # ============================================================
 llm:
   # Default provider (can be overridden by environment variable LLM_PROVIDER)
-  provider: anthropic  # openai | anthropic | google | ollama | llamacpp | vllm | custom
+  provider: llamacpp  # openai | anthropic | google | ollama | llamacpp | vllm | custom
 
   # LlamaCpp settings (for local GGUF models)
   llamacpp:
-    model_path: models/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf
-    context_window: 8192
-    max_tokens: 2048
+    model_path: models/qwen2-0_5b-instruct-q4_k_m.gguf
+    context_window: 2048
+    max_tokens: 512
     temperature: 0.7
-    n_gpu_layers: -1  # -1 for all layers on GPU, 0 for CPU only
+    n_gpu_layers: 0  # -1 for all layers on GPU, 0 for CPU only
     n_threads: 4
     verbose: false
 

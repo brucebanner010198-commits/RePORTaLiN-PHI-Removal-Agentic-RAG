@@ -107,7 +107,6 @@ See Also:
 """
 
 import os
-from typing import Optional
 
 from scripts.utils import logging_system as log
 
