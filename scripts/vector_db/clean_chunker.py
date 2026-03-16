@@ -22,7 +22,7 @@ from pathlib import Path
 from scripts.security.zone_guard import assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
 
-__all__ = ["Chunk", "chunk_clean_jsonl", "chunk_trio", "persist_chunks"]
+__all__ = ["Chunk", "chunk_trio", "persist_chunks"]
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -124,80 +124,6 @@ def _split_text(text: str, max_tokens: int) -> list[str]:
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
-
-
-def chunk_clean_jsonl(
-    clean_jsonl_dir: str | Path,
-    *,
-    max_tokens: int = 256,
-    glob_pattern: str = "**/*.jsonl",
-) -> list[Chunk]:
-    """Read all JSONL under a single output-zone directory and return chunks.
-
-    Args:
-        clean_jsonl_dir: Must be under ``output/``.  Hard-fails otherwise.
-        max_tokens: Approximate max whitespace-token count per chunk.
-        glob_pattern: Glob for JSONL discovery.
-
-    Returns:
-        List of :class:`Chunk` with deterministic ``chunk_id`` values.
-
-    Raises:
-        ZoneViolationError: if *clean_jsonl_dir* is outside output zone or inside raw.
-    """
-    clean_jsonl_dir = Path(clean_jsonl_dir)
-
-    # ── Zone guardrails ──
-    assert_not_raw(clean_jsonl_dir)
-    assert_output_zone(clean_jsonl_dir)
-
-    jsonl_files = sorted(clean_jsonl_dir.glob(glob_pattern))
-    chunks: list[Chunk] = []
-
-    log.info(
-        "Chunking %d JSONL file(s) from %s (max_tokens=%d)",
-        len(jsonl_files),
-        clean_jsonl_dir,
-        max_tokens,
-    )
-
-    for src in jsonl_files:
-        assert_not_raw(src)
-        with open(src, encoding="utf-8") as fh:
-            for rec_idx, line in enumerate(fh):
-                line = line.rstrip("\n")
-                if not line:
-                    continue
-                record: dict = json.loads(line)
-
-                # Derive provenance fields
-                source_type = record.get("source_type") or record.get("metadata", {}).get(
-                    "source_type", "unknown"
-                )
-                doc_id = record.get("doc_id", record.get("SUBJID", ""))
-                text = _record_to_text(record)
-                if not text:
-                    continue
-
-                parts = _split_text(text, max_tokens)
-                rel_name = str(src.relative_to(clean_jsonl_dir))
-                for seq, part in enumerate(parts):
-                    cid = _stable_id(rel_name, rec_idx, seq)
-                    chunks.append(
-                        Chunk(
-                            chunk_id=cid,
-                            text=part,
-                            source_file=rel_name,
-                            record_index=rec_idx,
-                            source_type=source_type,
-                            chunk_seq=seq,
-                            doc_id=str(doc_id),
-                        )
-                    )
-
-    log.success("Chunking complete: %d chunks from %d files", len(chunks), len(jsonl_files))
-
-    return chunks
 
 
 def chunk_trio(

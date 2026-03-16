@@ -6,17 +6,18 @@ related embedding/vector-search modules were removed in v0.12.
 
 Package Architecture:
     **Document Chunking**:
-        - clean_chunker.py: Clean JSONL chunking for downstream indexing
+        - clean_chunker.py: Trio chunking (dataset + PDF + dictionary) for indexing
         - pdf_chunking.py: PDF document chunking with structure awareness
         - jsonl_chunking_nl.py: NL text extraction and chunking (used by pdf_chunking)
 
 Public API:
-    - Chunk, chunk_clean_jsonl: Chunk clean-zone JSONL for indexing
+    - Chunk, chunk_trio, persist_chunks: Chunk the full Trio for indexing
     - PDFChunker, PDFChunk: PDF chunking with structure awareness
 
 Example:
-    >>> from scripts.vector_db import chunk_clean_jsonl
-    >>> chunks = chunk_clean_jsonl(clean_jsonl_dir)         # doctest: +SKIP
+    >>> from scripts.vector_db import chunk_trio, persist_chunks
+    >>> chunks = chunk_trio(dataset_dir, pdf_dir, dict_dir)  # doctest: +SKIP
+    >>> persist_chunks(chunks, output_dir)                    # doctest: +SKIP
 
 See Also:
     config.py: Chunking configuration (chunk size, overlap, strategy)
@@ -38,10 +39,14 @@ def __getattr__(name):
         from .clean_chunker import Chunk
 
         return Chunk
-    elif name == "chunk_clean_jsonl":
-        from .clean_chunker import chunk_clean_jsonl
+    elif name == "chunk_trio":
+        from .clean_chunker import chunk_trio
 
-        return chunk_clean_jsonl
+        return chunk_trio
+    elif name == "persist_chunks":
+        from .clean_chunker import persist_chunks
+
+        return persist_chunks
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -49,7 +54,8 @@ __all__ = [
     # PDF chunking (Phase 3)
     "PDFChunker",
     "PDFChunk",
-    # Clean JSONL chunking (Phase 8)
+    # Trio chunking for indexing (Phase 5)
     "Chunk",
-    "chunk_clean_jsonl",
+    "chunk_trio",
+    "persist_chunks",
 ]

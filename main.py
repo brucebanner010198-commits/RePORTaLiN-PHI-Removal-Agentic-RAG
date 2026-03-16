@@ -441,7 +441,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
 
-    # Phase 5: Chunk the full Trio and persist to output/chunks/{STUDY}
+    # Phase 5: Chunk the full Trio and persist to output/{STUDY}/chunks/
     if args.build_index:
 
         def run_indexing():
