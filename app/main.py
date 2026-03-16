@@ -7,9 +7,16 @@ Usage:
     streamlit run app/main.py
 """
 
+import sys
 from pathlib import Path
 
-import streamlit as st
+# Ensure project root is on sys.path so `from app.pages…` and `from scripts…`
+# resolve correctly regardless of how Streamlit is launched.
+_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+import streamlit as st  # noqa: E402
 
 # Page configuration - must be first Streamlit command
 st.set_page_config(
@@ -40,6 +47,11 @@ def init_session_state():
         "authenticated": False,
         "user_role": None,  # "admin" | "analyst" | "clinician"
         "username": None,
+        # Study intake (Phase 1)
+        "intake_complete": False,
+        "active_study_name": None,
+        "active_study_path": None,
+        "intake_action": None,
         # Configuration
         "setup_complete": False,
         "llm_provider": None,
@@ -76,10 +88,19 @@ def render_sidebar():
         # Determine available pages based on state
         if not st.session_state.authenticated:
             pages = ["🔐 Login"]
+        elif not st.session_state.get("intake_complete", False):
+            pages = ["📂 Study Intake", "🔐 Logout"]
         elif not st.session_state.setup_complete:
-            pages = ["⚙️ Setup Wizard", "🔐 Logout"]
+            pages = ["📂 Study Intake", "⚙️ Setup Wizard", "🔐 Logout"]
         else:
-            pages = ["💬 Chat", "📋 Variables", "📊 Analyst Dashboard", "⚙️ Settings", "🔐 Logout"]
+            pages = [
+                "📂 Study Intake",
+                "💬 Chat",
+                "📋 Variables",
+                "📊 Analyst Dashboard",
+                "⚙️ Settings",
+                "🔐 Logout",
+            ]
 
         selected_page = st.radio("Go to", pages, label_visibility="collapsed")
 
@@ -127,6 +148,11 @@ def main():
         for key in list(st.session_state.keys()):
             del st.session_state[key]
         st.rerun()
+
+    elif selected_page == "📂 Study Intake":
+        from app.pages.study_intake import render_study_intake
+
+        render_study_intake()
 
     elif selected_page == "⚙️ Setup Wizard":
         from app.pages.setup_wizard import render_setup_wizard

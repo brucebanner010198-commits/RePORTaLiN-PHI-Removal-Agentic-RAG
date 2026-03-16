@@ -211,6 +211,11 @@ def init_session_state():
         # UI state
         "current_page": "login",
         "sidebar_expanded": True,
+        # Study intake
+        "intake_complete": False,
+        "active_study": None,
+        "active_study_path": None,
+        "intake_action": None,
     }
 
     for key, default_value in defaults.items():
