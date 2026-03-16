@@ -383,7 +383,7 @@ For detailed documentation, see the Sphinx docs or README.md
         run_step(
             "Step 0: Loading Data Dictionary",
             lambda: load_study_dictionary(
-                file_path=config.DICTIONARY_EXCEL_FILE,
+                dictionary_dir=config.DATA_DICTIONARY_DIR,
                 json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR,
             ),
         )

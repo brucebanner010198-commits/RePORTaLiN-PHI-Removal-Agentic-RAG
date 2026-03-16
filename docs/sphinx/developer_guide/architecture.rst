@@ -80,26 +80,42 @@ Comprehensive logging with file rotation and structured output.
 Pipeline Modules
 ----------------
 
-Dictionary Loader
-~~~~~~~~~~~~~~~~~
+Dictionary Loader (Phase 2)
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Location:** ``scripts/load_dictionary.py``
 
-**Purpose:** Parse and validate data dictionary files
+**Purpose:** Discover, parse, and normalize study data dictionary/mapping files
+into structured JSONL artifacts for downstream schema and registry generation.
+
+**Supported Formats:** ``.xlsx``, ``.xls``, ``.csv``
 
 **Key Functions:**
 
-* ``load_data_dictionary(dict_path)``: Load from Excel
-* ``parse_field_definitions(df)``: Extract field metadata
-* ``validate_dictionary(dict_obj)``: Validate completeness
+* ``load_study_dictionary(dictionary_dir, json_output_dir)``: Primary API —
+  discovers all supported dictionary files and processes each one.
+* ``discover_dictionary_files(dictionary_dir)``: Scans the study's
+  ``data_dictionary/`` directory for supported files; raises on missing/empty.
+* ``process_excel_file(excel_path, output_dir)``: Parses an Excel workbook,
+  detects multi-table boundaries within sheets, and writes per-table JSONL.
+* ``process_csv_file(csv_path, output_dir)``: Parses a single CSV file and
+  writes a single JSONL output with provenance metadata.
+
+**Source:** ``data/raw/{STUDY_NAME}/data_dictionary/``
+
+**Output:** ``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``
+
+Each output record includes provenance metadata (``__sheet__``, ``__table__``,
+``__source_file__``) for data lineage.
 
 **Data Flow:**
 
-1. Read Excel file
-2. Parse sheets (fields, validation, mappings)
-3. Build structured dictionary object
-4. Validate completeness and consistency
-5. Save for downstream use
+1. Discover all supported dictionary files in the study directory
+2. For each file, read sheets/tables (Excel) or rows (CSV)
+3. Detect multi-table boundaries within Excel sheets
+4. Normalise column names, inject provenance metadata
+5. Write deterministic JSONL output per table
+6. Fail clearly on missing directory or unsupported-only content
 
 Data Extraction
 ~~~~~~~~~~~~~~~

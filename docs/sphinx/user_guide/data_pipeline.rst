@@ -14,17 +14,17 @@ Pipeline Architecture
 
 .. code-block:: text
 
-   ┌─────────────────────┐
-   │  Data Dictionary    │
-   │  (Excel Files)      │
-   └──────────┬──────────┘
+   ┌─────────────────────────┐
+   │  Data Dictionary        │
+   │  (Excel / CSV Files)    │
+   └──────────┬──────────────┘
               │
               ▼
-   ┌─────────────────────┐
-   │  Stage 1:           │
-   │  Load Dictionary    │
-   │  (load_dictionary)  │
-   └──────────┬──────────┘
+   ┌─────────────────────────┐
+   │  Stage 1:               │
+   │  Dictionary Extraction  │
+   │  (load_dictionary)      │
+   └──────────┬──────────────┘
               │
               ▼
    ┌─────────────────────┐      ┌─────────────────┐
@@ -52,59 +52,80 @@ Pipeline Architecture
               │  Clean, De-ID Data  │
               └─────────────────────┘
 
-Stage 1: Dictionary Loading
-----------------------------
+Stage 1: Dictionary and Mapping Extraction
+-------------------------------------------
 
 Purpose
 ~~~~~~~
 
-Load and parse data dictionary files to understand the structure and validation rules for the data.
+Discover, parse, and normalise all data dictionary and mapping files for the
+selected study.  Outputs are structured JSONL artifacts used by later pipeline
+stages (variable registry, form schemas, answer grounding).
 
 Input
 ~~~~~
 
-* Excel files containing field definitions
-* Column mappings and data types
-* Validation rules and constraints
+All supported tabular files found under the study's dictionary directory:
+
+* **Source path:** ``data/raw/{STUDY_NAME}/data_dictionary/``
+* **Supported formats:** ``.xlsx``, ``.xls``, ``.csv``
+
+The loader discovers files automatically — no manual file list is needed.
 
 Process
 ~~~~~~~
 
-1. Read Excel files from the dictionary directory
-2. Parse field definitions and metadata
-3. Extract validation rules
-4. Create structured dictionary objects
-5. Save parsed dictionaries for downstream use
+1. Auto-discover every supported file in the dictionary directory
+2. For each Excel file: read every sheet, detect multi-table boundaries,
+   extract each table with deduplicated column headers
+3. For each CSV file: read rows, deduplicate column names
+4. Inject provenance metadata (``__sheet__``, ``__table__``, ``__source_file__``)
+5. Write one JSONL file per detected table into a sheet-named subdirectory
+6. Fail clearly if the dictionary directory is missing or contains no
+   supported files
 
 Output
 ~~~~~~
 
-* Structured data dictionary (JSON/DataFrame)
-* Field validation rules
-* Type mappings
+* **Output root:** ``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``
+* One subdirectory per sheet / CSV stem (e.g. ``Codelists/``, ``tblENROL/``)
+* One JSONL file per table (e.g. ``Codelists_table_1.jsonl``)
+* Every record includes ``__sheet__``, ``__table__``, ``__source_file__``
+  for provenance
+
+The outputs preserve:
+
+* Variable names, labels/descriptions, types
+* Code lists and mappings
+* Form/table associations
+* Notes and collection instructions
+* Study design clues and structural references
+
+All outputs are **deterministic** — repeated runs produce identical files.
 
 Example Usage
 ~~~~~~~~~~~~~
 
 .. code-block:: python
 
-   from scripts.load_dictionary import load_data_dictionary
+   from scripts.load_dictionary import load_study_dictionary
 
-   # Load dictionary from Excel file
-   dictionary = load_data_dictionary(
-       dict_path="data/raw/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx"
+   # Process all dictionary files for the active study (uses config defaults)
+   success = load_study_dictionary()
+
+   # Or specify paths explicitly
+   success = load_study_dictionary(
+       dictionary_dir="data/raw/Indo-VAP/data_dictionary",
+       json_output_dir="output/Indo-VAP/clean/jsonl/data_dictionary_mappings",
    )
-
-   # Access field definitions
-   for field in dictionary.fields:
-       print(f"{field.name}: {field.type}")
 
 Configuration Options
 ~~~~~~~~~~~~~~~~~~~~~
 
-* ``DICT_PATH``: Path to dictionary files
-* ``DICT_FORMAT``: Format of dictionary files ("excel", "csv")
-* ``SHEET_NAME``: Sheet name in Excel files
+* ``config.DATA_DICTIONARY_DIR``: Source directory
+  (``data/raw/{STUDY_NAME}/data_dictionary/``)
+* ``config.DICTIONARY_JSON_OUTPUT_DIR``: Output directory
+  (``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``)
 
 Stage 2: Data Extraction
 -------------------------

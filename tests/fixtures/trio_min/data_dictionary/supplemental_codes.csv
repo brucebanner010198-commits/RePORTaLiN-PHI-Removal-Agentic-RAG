@@ -1,0 +1,5 @@
+Variable,Code,CodeLabel,Table
+SEX,M,Male,Enrollment
+SEX,F,Female,Enrollment
+SITE,Site_A,Primary Site,Enrollment
+SITE,Site_B,Secondary Site,Enrollment

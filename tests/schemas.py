@@ -34,6 +34,7 @@ class DictionaryRecord(BaseModel):
     Table: str
     sheet: str = Field(alias="__sheet__")
     table_name: str = Field(alias="__table__")
+    source_file: str = Field(alias="__source_file__")
 
 
 class PDFChunkMetadata(BaseModel):
