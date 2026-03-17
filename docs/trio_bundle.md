@@ -72,12 +72,18 @@ manifest output:
 ### CLI
 
 ```bash
-# Build bundle only (skipping extraction steps)
-python main.py --skip-dictionary --skip-extraction --build-bundle
+# Build bundle (includes dictionary loading + PDF extraction, skips dataset extraction)
+python main.py --build-bundle
 
 # As part of the full pipeline
 python main.py --pipeline
 ```
+
+When `--build-bundle` is used, the pipeline automatically:
+- Enables dictionary loading (Step 0)
+- Enables PDF extraction (Step 1b)
+- **Skips** dataset extraction (Step 1) — no dataset files are produced
+- Builds the initial Trio bundle (Step 2)
 
 ### Python API
 

@@ -262,9 +262,7 @@ class TestDatasetExclusion:
             pdf_dir=study_tree["pdf_dir"],
             output_dir=study_tree["bundle_dir"],
         )
-        header = json.loads(
-            manifest.read_text(encoding="utf-8").strip().splitlines()[0]
-        )
+        header = json.loads(manifest.read_text(encoding="utf-8").strip().splitlines()[0])
         assert header["dataset_included"] is False
 
     def test_no_dataset_source_leg(self, study_tree):

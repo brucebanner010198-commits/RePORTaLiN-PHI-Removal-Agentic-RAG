@@ -210,13 +210,9 @@ def build_initial_trio_bundle(
     pdf_records = _collect_leg("pdf", pdf_dir)
 
     if not dict_records:
-        raise TrioBundleError(
-            f"Dictionary directory contains no JSONL records: {dictionary_dir}"
-        )
+        raise TrioBundleError(f"Dictionary directory contains no JSONL records: {dictionary_dir}")
     if not pdf_records:
-        raise TrioBundleError(
-            f"PDF directory contains no JSONL records: {pdf_dir}"
-        )
+        raise TrioBundleError(f"PDF directory contains no JSONL records: {pdf_dir}")
 
     # ── Assemble manifest ──
     manifest = TrioBundleManifest(

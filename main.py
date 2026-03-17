@@ -332,8 +332,16 @@ For detailed documentation, see the Sphinx docs or README.md
 
     args = parser.parse_args()
 
+    # --build-bundle (Phase 4): dictionary + PDF only, NO dataset extraction.
+    # Automatically enables dictionary loading and PDF extraction, but
+    # explicitly skips dataset extraction to avoid producing Phase 5 artifacts.
+    if args.build_bundle:
+        args.skip_dictionary = False
+        args.extract_pdfs = True
+        args.skip_extraction = True  # NO dataset extraction in Phase 4
+
     # --pipeline expands to the full §2.2 chain:
-    #   Extract(0+1) → PDFs(1b) → Sanitize(3) → Registry(4) → Index(5)
+    #   Extract(0+1) → PDFs(1b) → Bundle(2) → Sanitize(3) → Registry(4) → Index(5)
     if args.pipeline:
         args.skip_dictionary = False
         args.skip_extraction = False

@@ -734,18 +734,14 @@ def ensure_directories() -> None:
         - `output/`: Base directory for all pipeline outputs
         - `.logs/`: Application log files
         - `tmp/`: Temporary/scratch files
-        - `output/{STUDY_NAME}/datasets/`: Dataset extraction output (original/ + cleaned/)
+        - `output/{STUDY_NAME}/clean/jsonl/`: Base JSONL output directory
         - `output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/`: Parsed JSON dictionaries
-        - `output/{STUDY_NAME}/clean/jsonl/datasets/cleaned/`: Sanitized dataset JSONL
         - `output/{STUDY_NAME}/clean/jsonl/pdf_extractions/`: PDF-to-JSONL extraction output
-        - `output/{STUDY_NAME}/clean/audit/`: PHI audit reports
-        - `output/{STUDY_NAME}/clean/variables/`: Variable registry
-        - `output/{STUDY_NAME}/clean/variables/form_schemas/`: Per-form schemas
-        - `output/{STUDY_NAME}/chunks/`: Chunked JSONL for indexing
-        - `output/{STUDY_NAME}/index/`: Search indexes
-        - `output/{STUDY_NAME}/keyvault/`: Encrypted mapping artifacts
-        - `output/session_tmp/`: Ephemeral session data
-        - `output/vector_db/`: Shared vector database storage
+        - `output/{STUDY_NAME}/clean/jsonl/trio_bundle/`: Trio bundle manifest
+
+    Later-phase directories (datasets, audit, variables, chunks, index, keyvault,
+    session_tmp, vector_db) are created on-demand by their respective pipeline
+    steps, not eagerly by this function.
 
     All directories are created with `exist_ok=True`, making this function
     safe to call at any point in the pipeline without side effects.
@@ -778,25 +774,16 @@ def ensure_directories() -> None:
         validate_config: Validates that input directories exist
         main.py: Calls this function after validate_config() at startup
     """
+    # Core directories needed by all phases
     directories = [
         OUTPUT_DIR,
         LOGS_DIR,
         TMP_DIR,
-        # Shared output directories
-        VECTOR_DB_DIR,
-        SESSION_TMP_DIR,
-        # Study-scoped output directories (all under output/{STUDY_NAME}/)
-        DATASET_EXTRACTIONS_DIR,
+        # Study-scoped processed output (always needed)
+        STUDY_CLEAN_JSONL_DIR,
+        DICTIONARY_JSON_OUTPUT_DIR,
         PDF_EXTRACTIONS_DIR,
         TRIO_BUNDLE_DIR,
-        DICTIONARY_JSON_OUTPUT_DIR,
-        STUDY_CLEAN_JSONL_DIR,
-        STUDY_CLEAN_AUDIT_DIR,
-        STUDY_CLEAN_VARIABLES_DIR,
-        STUDY_FORM_SCHEMAS_DIR,
-        STUDY_CHUNKS_DIR,
-        STUDY_INDEX_DIR,
-        STUDY_KEYVAULT_DIR,
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)
