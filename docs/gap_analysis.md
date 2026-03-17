@@ -1,119 +1,152 @@
-# Gap Analysis — RePORTaLiN v0.11.0 (Updated 2026-03-17, Single-Study Mode)
+# Gap Analysis — RePORTaLiN v0.14.0-dev (Updated 2026-03-17, Single-Study Mode)
 
-> Updated after single-study rewrite. **590 tests passing, 0 failures.**
+> Updated after workspace audit and plan approval. **464 tests passing, 0 failures.**
+> **System is NOT ready for end-to-end run.** Embeddings, vector DB, and retrieval are not implemented.
 
 ---
 
-## 1. What Exists and Is Verified (Local)
+## 1. What Exists and Is Verified
 
-### ✅ Full Pipeline (extract → sanitize → registry → index)
-
-| Component | Status | Tests | Location |
-|---|---|---|---|
-| Data dictionary loader | ✅ Working | Golden match | `scripts/load_dictionary.py` |
-| Excel → JSONL extractor | ✅ Working | Golden match | `scripts/extract_data.py` |
-| PDF → JSONL extractor | ✅ Working (flat output) | Golden match | `scripts/extract_pdf_data.py` |
-| PHI sanitizer | ✅ Working | 4 tests | `scripts/security/phi_sanitizer.py` |
-| PHI gate (query-time) | ✅ Working | 8 tests | `scripts/security/phi_gate.py` |
-| Variable registry builder | ✅ Working | 15+ tests | `scripts/variables/registry_builder.py` |
-| Variable matcher | ✅ Working | 20+ tests | `scripts/variables/variable_matcher.py` |
-| Form schema builder | ✅ Working | Untested separately | `scripts/variables/form_schema_builder.py` |
-| Clean chunker | ✅ Working | Pipeline E2E | `scripts/vector_db/clean_chunker.py` |
-| Evidence retriever | ⚠️ Stub | Raises NotImplementedError | `scripts/rag/evidence_retriever.py` |
-| Query pipeline (9-step) | ✅ Working | Mock-LLM tests | `scripts/api/query_pipeline.py` |
-| Prompt pack | ✅ Working | Unit tests | `scripts/llm/prompt_pack.py` |
-| FastAPI endpoints | ✅ Working | HTTP tests | `scripts/api/app.py` |
-| Zone guard | ✅ Working | 10+ tests | `scripts/security/zone_guard.py` |
-| Keyvault (AES-GCM) | ✅ Working | Round-trip tests | `scripts/security/keyvault.py` |
-
-### ✅ Chunking
+### ✅ Extraction + Sanitization + Registry (proven on real data)
 
 | Component | Status | Tests | Location |
 |---|---|---|---|
-| Clean chunker | ✅ Working | Pipeline E2E | `scripts/vector_db/clean_chunker.py` |
-| PDF chunking | ✅ Working | Pipeline E2E | `scripts/vector_db/pdf_chunking.py` |
-| JSONL NL chunking | ✅ Working | Pipeline E2E | `scripts/vector_db/jsonl_chunking_nl.py` |
+| Data dictionary loader | ✅ Complete, proven | Golden match | `scripts/load_dictionary.py` |
+| Excel → JSONL extractor | ✅ Complete, proven | Golden match | `scripts/extract_data.py` |
+| PDF → JSONL extractor | ✅ Complete, proven (flat output) | Golden match | `scripts/extract_pdf_data.py` |
+| PHI sanitizer | ✅ Complete, proven | 4 tests | `scripts/security/phi_sanitizer.py` |
+| PHI gate (query-time) | ✅ Complete, proven | 8 tests | `scripts/security/phi_gate.py` |
+| Variable registry builder | ✅ Complete, proven | 15+ tests | `scripts/variables/registry_builder.py` |
+| Variable matcher | ✅ Complete, proven | 20+ tests | `scripts/variables/variable_matcher.py` |
+| Form schema builder | ✅ Complete, proven | 8 tests | `scripts/variables/form_schema_builder.py` |
+| Zone guard | ✅ Complete, proven | 10+ tests | `scripts/security/zone_guard.py` |
+| Keyvault (AES-GCM) | ✅ Complete, proven | Round-trip tests | `scripts/security/keyvault.py` |
 
-> **Note:** FAISS indexer, BM25, cross-encoder reranker, HyDE,
-> adaptive embeddings, and faiss_backend were all removed in v0.12.
-> The pipeline now produces chunked JSONL only.
+### ✅ Chunking (code complete, unproven on real data)
 
-### ✅ LLM Adapter Layer
+| Component | Status | Tests | Location |
+|---|---|---|---|
+| Clean chunker | ✅ Code complete | Unit tests pass | `scripts/vector_db/clean_chunker.py` |
+| PDF chunking | ✅ Code complete | Unit tests pass | `scripts/vector_db/pdf_chunking.py` |
+| JSONL NL chunking | ✅ Code complete | Unit tests pass | `scripts/vector_db/jsonl_chunking_nl.py` |
+
+> **Note:** Chunking tests pass with synthetic fixtures. These modules have never been run
+> on the real Indo-VAP study data. Phase 13 will verify this.
+
+### ✅ LLM Adapter Layer (code complete, never called a real LLM)
 
 | Component | Status | Location |
 |---|---|---|
-| Base adapter + message types | ✅ Working | `scripts/llm/base_adapter.py` |
-| OpenAI adapter | ✅ Working | `scripts/llm/openai_adapter.py` |
-| Anthropic adapter | ✅ Working | `scripts/llm/anthropic_adapter.py` |
-| Google adapter | ✅ Working | `scripts/llm/google_adapter.py` |
-| Ollama adapter | ✅ Working | `scripts/llm/ollama_adapter.py` |
-| LlamaCpp adapter | ✅ Working | `scripts/llm/llamacpp_adapter.py` |
-| Sync wrapper | ✅ Working | `scripts/llm/sync_adapter.py` |
-| Adapter factory | ✅ Working | `scripts/llm/adapter_factory.py` |
-| Prompt pack | ✅ Working | `scripts/llm/prompt_pack.py` |
+| Base adapter + message types | ✅ Code complete | `scripts/llm/base_adapter.py` |
+| OpenAI adapter | ✅ Code complete | `scripts/llm/openai_adapter.py` |
+| Anthropic adapter | ✅ Code complete | `scripts/llm/anthropic_adapter.py` |
+| Google adapter | ✅ Code complete | `scripts/llm/google_adapter.py` |
+| Ollama adapter | ✅ Code complete | `scripts/llm/ollama_adapter.py` |
+| LlamaCpp adapter | ✅ Code complete | `scripts/llm/llamacpp_adapter.py` |
+| Sync wrapper | ✅ Code complete | `scripts/llm/sync_adapter.py` |
+| Adapter factory | ✅ Code complete | `scripts/llm/adapter_factory.py` |
+| Prompt pack | ✅ Code complete | `scripts/llm/prompt_pack.py` |
 
-### ✅ Streamlit UI
+> **Note:** All LLM adapter tests use mocks. No adapter has been verified against a
+> real LLM provider in production. Phase 11 will verify llamacpp with the bundled model.
+
+### ⚠️ Query Pipeline + API (scaffolding — fails on real run)
+
+| Component | Status | Tests | Location |
+|---|---|---|---|
+| Query pipeline (9-step) | ⚠️ Scaffolding | Mock-LLM tests pass | `scripts/api/query_pipeline.py` |
+| FastAPI endpoints | ⚠️ Scaffolding | HTTP tests pass | `scripts/api/app.py` |
+| Prompt pack | ✅ Code complete | Unit tests pass | `scripts/llm/prompt_pack.py` |
+
+> **Note:** The query pipeline tests pass because retrieval is mocked. A real `/query`
+> call fails at Step 2 because `retrieve_evidence()` raises `NotImplementedError`.
+
+### ✅ Streamlit UI (working except chat)
 
 | Page | Status | Location |
 |---|---|---|
 | Login (demo creds) | ✅ Working | `app/pages/login.py` |
-| Chat (API-backed) | ✅ Working | `app/pages/chat_page.py` |
-| Variables (API-backed) | ✅ Working | `app/pages/variables_page.py` |
+| Chat (API-backed) | ❌ Non-functional | `app/pages/chat_page.py` |
+| Variables (API-backed) | ⚠️ Untested with real API | `app/pages/variables_page.py` |
 | Analyst Dashboard | ✅ Working | `app/pages/analyst_dashboard.py` |
 | Setup Wizard | ✅ Working | `app/pages/setup_wizard.py` |
+| Settings | ✅ Working | `app/pages/settings.py` |
 | Study Intake | ⛔ Deleted | Removed — not used in single-study mode |
 
 ---
 
-## 2. Fixed This Iteration (2026-03-09)
+## 2. What Does NOT Exist Yet (critical gaps)
 
-| Issue | Root Cause | Fix |
-|---|---|---|
-| 4 PDF extractor regression failures | Tests expected `original/` + `by_section/` subdirs but code writes flat | Updated tests to match flat output structure |
-| 2 PHI sanitizer failures | Test fixture was flat `raw/dataset.jsonl` but sanitizer expects `datasets/cleaned/` path structure | Updated fixture to mirror real pipeline structure |
-| PDFSectionRecord unused import | Removed `by_section` test | Cleaned import |
+### ❌ 2A. Embeddings — NOT IMPLEMENTED
 
----
+- No embedding model dependency in `pyproject.toml`.
+- No `sentence-transformers` or equivalent installed.
+- No embedding code exists anywhere in the repo.
+- **Needed:** `scripts/vector_db/embedder.py` (Phase 10).
 
-## 3. Remaining Gaps (Local-Only)
+### ❌ 2B. Vector DB / FAISS Index — NOT IMPLEMENTED
 
-### ~~3A. Untracked file: `form_schema_builder.py`~~ → CLOSED
+- No `faiss-cpu` dependency in `pyproject.toml`.
+- No index files exist under `output/{STUDY}/index/`.
+- No index-building code exists.
+- **Needed:** FAISS index builder in `scripts/vector_db/embedder.py` (Phase 10).
 
-**Action needed:** `git add scripts/variables/form_schema_builder.py`
+### ❌ 2C. Retrieval — STUB ONLY
 
-### ~~3B. No dedicated tests for form_schema_builder~~ → CLOSED
+- `scripts/rag/evidence_retriever.py` → `retrieve_evidence()` raises `NotImplementedError`.
+- No code loads or queries a FAISS index.
+- **Needed:** Real implementation in Phase 11.
 
-**Fix:** Added `tests/variables/test_form_schema_builder.py` (8 tests, all passing).
+### ❌ 2D. End-to-End Local Validation — NEVER PERFORMED
 
-### ~~3C. Legacy ingestion paths deprecated but not removed~~ → CLOSED
-
-**Files:** `scripts/vector_db/ingest_pdfs.py`, `scripts/vector_db/ingest_records.py` — **Deleted.**
-**Status:** Scripts removed. CLI flags `--ingest-pdfs`/`--ingest-records` removed from `main.py`.
-All indexing and FAISS-related code was removed in v0.12. The pipeline now produces chunked JSONL only.
-
-### ~~3D. No `make verify` target~~ → CLOSED
-
-**Fix:** Added `make verify` (lint → typecheck → tests → artifact checks). Previously `make verify-local`.
-
-### 3E. `chat_interface.py` appears in workspace tree but does not exist
-
-**Status:** Phantom entry; only `chat_page.py` exists in `app/pages/`.
-**Action needed:** None (does not affect runtime).
+- All "E2E" tests use mocks for retrieval and LLM.
+- No real query has ever been answered by the system.
+- **Needed:** Phase 13 validation.
 
 ---
 
-## 4. Conditions Checklist
+## 3. Remaining Implementation Path
+
+| Phase | Description | Status | Depends On |
+|---|---|---|---|
+| **10** | Embeddings + study-specific FAISS index | ❌ Not started | Chunking (done) |
+| **11** | Retrieval pipeline + LLM wiring | ❌ Not started | Phase 10 |
+| **12** | UI wiring for retrieval-backed chat | ❌ Blocked | Phase 11 |
+| **13** | Local production-style validation | ❌ Blocked | Phases 10+11 |
+
+See `.github/instructions/reportalin-rag.instructions.md` for the exact task lists and success criteria.
+
+---
+
+## 4. Conditions Checklist (updated honestly)
 
 | # | Condition | Verified? | Evidence |
 |---|---|---|---|
-| 1 | Pipeline runs locally end-to-end | ✅ | `make pipeline` completes; E2E test passes |
-| 2 | 598 tests pass, 0 fail | ✅ | `pytest tests/ -v` (590 original + 8 form schema) |
+| 1 | Extraction pipeline runs locally | ✅ | `make pipeline` steps 0-5 complete |
+| 2 | 464 tests pass, 0 fail | ✅ | `pytest tests/ -v` |
 | 3 | PHI never leaks to clean zone | ✅ | `test_known_phi_never_in_clean_output` |
 | 4 | Zone guards enforce raw/keyvault boundary | ✅ | `test_zone_guard.py` (10+ tests) |
 | 5 | Variable registry is deterministic | ✅ | `test_variable_registry.py` (15+ tests) |
 | 6 | Variable warnings are code-only (not LLM) | ✅ | `_compute_warnings()` is pure function |
-| 7 | Hallucinated variables stripped from response | ✅ | `test_full_pipeline_happy_path` verifies FAKE_VAR removed |
+| 7 | Hallucinated variables stripped from response | ✅ | `test_full_pipeline_happy_path` (mock) |
 | 8 | Suggestion variables validated against registry | ✅ | `test_suggestion_validation.py` |
-| 9 | Citations validated against evidence chunk IDs | ✅ | `query_pipeline.py` step 9 filters invalid chunk_ids |
-| 10 | FastAPI serves /query, /variables/search, /health | ✅ | `test_fastapi_endpoints.py` |
+| 9 | Citations validated against evidence chunk IDs | ✅ | `query_pipeline.py` step 9 (mock) |
+| 10 | FastAPI serves /query, /variables/search, /health | ✅ | `test_fastapi_endpoints.py` (mock) |
 | 11 | Form schema builder tested | ✅ | `test_form_schema_builder.py` (8 tests) |
+| 12 | **Embeddings built from real chunks** | ❌ | Not implemented |
+| 13 | **FAISS index built and queryable** | ❌ | Not implemented |
+| 14 | **Retrieval returns real evidence** | ❌ | Stub raises NotImplementedError |
+| 15 | **Real query produces grounded answer** | ❌ | Never tested with real data |
+| 16 | **UI chat displays real answer** | ❌ | Chat page is non-functional |
+
+---
+
+## 5. Deleted Files (single-study cleanup, v0.14.0-dev)
+
+| File | Reason |
+|---|---|
+| `app/components/file_upload.py` | Upload not used in single-study mode |
+| `app/pages/study_intake.py` | Upload not used in single-study mode |
+| `scripts/intake/study_validator.py` | ZIP upload/merge/skip not used |
+| `tests/app/test_file_upload.py` | Tests for deleted code |
+| `tests/app/test_study_intake.py` | Tests for deleted code |
