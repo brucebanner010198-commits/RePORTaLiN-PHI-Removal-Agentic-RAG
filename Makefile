@@ -153,7 +153,9 @@ verify:
 		scripts/api/app.py scripts/api/query_pipeline.py \
 		scripts/llm/prompt_pack.py scripts/llm/llm_client.py \
 		scripts/security/zone_guard.py scripts/security/phi_gate.py \
-		scripts/variables/variable_matcher.py; do \
+		scripts/variables/variable_matcher.py \
+		scripts/vector_db/embedder.py \
+		scripts/rag/evidence_retriever.py; do \
 		test -f "$$f" && echo "  $(G)✓$(N) $$f" || echo "  $(R)✗$(N) $$f"; \
 	done
 	@echo "$(G)✓ Local verification complete$(N)"

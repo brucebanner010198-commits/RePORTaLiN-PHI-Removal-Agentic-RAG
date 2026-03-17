@@ -27,8 +27,8 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
     menu_items={
-        "Get Help": "https://github.com/your-org/RePORTaLiN",
-        "Report a bug": "https://github.com/your-org/RePORTaLiN/issues",
+        "Get Help": "https://github.com/solomonsjoseph/RePORTaLiN-RAG",
+        "Report a bug": "https://github.com/solomonsjoseph/RePORTaLiN-RAG/issues",
         "About": "RePORTaLiN v2.0 - Single-Study Privacy-First RAG for Clinical Research",
     },
 )
@@ -79,7 +79,7 @@ def init_session_state():
 def render_sidebar():
     """Render the sidebar navigation."""
     with st.sidebar:
-        st.image("https://via.placeholder.com/150x50?text=RePORTaLiN", width=150)
+        st.markdown("## 🔬 RePORTaLiN")
         st.markdown("---")
 
         # Navigation

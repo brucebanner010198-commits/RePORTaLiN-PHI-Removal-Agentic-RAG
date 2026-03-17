@@ -14,8 +14,8 @@ Your only job is to execute the **approved Remaining-Work Completion Plan** exac
 
 ## RePORTaLiN Active Instructions — Remaining-Work Completion Plan
 
-> **Last updated:** 2026-03-17 — Phase 12A complete. 680 tests passing.
-> **Version:** 0.14.0-dev (Phase 10+11+12A done; next: Phase 12B → 13)
+> **Last updated:** 2026-03-17 — Phase 12B complete. 680 tests passing.
+> **Version:** 0.14.0-dev (Phase 10+11+12A+12B done; next: Phase 13)
 
 ---
 
@@ -92,7 +92,7 @@ Until Phase 13 is complete, the product has **not been validated on real data**.
 | **Retrieval** | ✅ Complete | 22 tests pass; `scripts/rag/evidence_retriever.py` |
 | **LLM wiring (llamacpp)** | ✅ Complete | Bundled GGUF model; added to `_BUILDERS` |
 | **Documentation** | ❌ Stale | 21+ files have false “FAISS removed” claims; URLs broken |
-| **UI chat (retrieval-backed)** | ⚠️ Untested | Should work now that retrieval is real |
+| **UI chat (retrieval-backed)** | ✅ Wired (Phase 12B) | URLs fixed, study_id wired to config, placeholder removed |
 | **End-to-end local validation** | ❌ Not started | No real run has been performed |
 
 ---
@@ -116,12 +116,12 @@ Until Phase 13 is complete, the product has **not been validated on real data**.
 | 10 | Embeddings + study-specific vector DB | ✅ Complete (18 tests) |
 | 11 | Retrieval pipeline + pluggable LLM wiring | ✅ Complete (22 tests) |
 | 12A | Documentation & stale-reference cleanup | ✅ Complete |
+| 12B | UI wiring + minor code fixes | ✅ Complete |
 
 ### Remaining Phases (critical path)
 
 | Phase | Description | Status |
 |---|---|---|
-| **12B** | UI wiring + minor code fixes | ❌ Not started |
 | **13** | Local production-style validation | ❌ Not started |
 
 ### Future Phases (out of current scope)
@@ -203,7 +203,7 @@ Those are historical and must remain historically accurate.
 
 ---
 
-### Phase 12B — UI Fixes & Minor Code Cleanup ❌ NOT STARTED
+### Phase 12B — UI Fixes & Minor Code Cleanup ✅ COMPLETE
 
 **Goal:** Fix broken URLs, placeholder images, and minor code issues found during workspace analysis.
 
@@ -263,12 +263,12 @@ and any other current retrieval/index path files required by the real architectu
 
 #### Success criteria for 12B
 
-- [ ] Zero grep hits for `your-org` or `yourusername`
-- [ ] Zero grep hits for `via.placeholder.com`
-- [ ] `chat_page.py` uses real study name, not `"default"`
-- [ ] `_embed_query()` does not rebuild `SentenceTransformer` on every call
-- [ ] `make verify` checks embedder + retriever files
-- [ ] All 680 tests still pass
+- [x] Zero grep hits for `your-org` or `yourusername`
+- [x] Zero grep hits for `via.placeholder.com`
+- [x] `chat_page.py` uses real study name, not `"default"`
+- [x] `_embed_query()` does not rebuild `SentenceTransformer` on every call
+- [x] `make verify` checks embedder + retriever files
+- [x] All 680 tests still pass
 - [ ] Commit message:
   - `fix: broken URLs, placeholder images, chat study_id, retriever model caching`
 

@@ -13,6 +13,8 @@ import base64
 import httpx
 import streamlit as st
 
+import config
+
 API_BASE = st.session_state.get("api_base_url", "http://localhost:8000")
 
 
@@ -77,7 +79,7 @@ def render_chat_page() -> None:
     """Render the API-backed chat page."""
     st.title("💬 Chat with RePORTaLiN")
 
-    study_id = st.session_state.get("study_id", "default")
+    study_id = st.session_state.get("study_id", config.STUDY_NAME)
 
     # Chat history
     if "chat_history" not in st.session_state:

@@ -32,8 +32,8 @@ Installation Steps
 
 .. code-block:: bash
 
-   git clone https://github.com/your-org/RePORTaLiN.git
-   cd RePORTaLiN
+   git clone https://github.com/solomonsjoseph/RePORTaLiN-RAG.git
+   cd RePORTaLiN-RAG
 
 3. Quick Start (Recommended)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

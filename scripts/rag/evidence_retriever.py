@@ -102,14 +102,21 @@ def load_study_index(index_dir: str) -> StudyIndex:
 # ---------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=2)
+def _get_sentence_transformer(model_name: str):
+    """Return a cached SentenceTransformer instance (one per model name)."""
+    from sentence_transformers import SentenceTransformer
+
+    logger.info("Loading SentenceTransformer '%s' (first load — will be cached)...", model_name)
+    return SentenceTransformer(model_name)
+
+
 def _embed_query(query: str, model_name: str) -> np.ndarray:
     """Embed a single query string using the same model as the index.
 
     Returns a (1, dim) float32 array, L2-normalized for cosine via inner product.
     """
-    from sentence_transformers import SentenceTransformer
-
-    model = SentenceTransformer(model_name)
+    model = _get_sentence_transformer(model_name)
     vec = model.encode(
         [query],
         normalize_embeddings=True,

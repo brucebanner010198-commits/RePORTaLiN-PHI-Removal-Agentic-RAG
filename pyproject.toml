@@ -124,10 +124,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/your-org/reportalin"
-Documentation = "https://reportalin.readthedocs.io"
-Repository = "https://github.com/your-org/reportalin"
-Issues = "https://github.com/your-org/reportalin/issues"
+Homepage = "https://github.com/solomonsjoseph/RePORTaLiN-RAG"
+Documentation = "https://solomonsjoseph.github.io/RePORTaLiN/"
+Repository = "https://github.com/solomonsjoseph/RePORTaLiN-RAG"
+Issues = "https://github.com/solomonsjoseph/RePORTaLiN-RAG/issues"
 
 [project.scripts]
 reportalin = "main:main"

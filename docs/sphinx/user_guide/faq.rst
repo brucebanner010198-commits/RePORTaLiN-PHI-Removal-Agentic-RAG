@@ -47,7 +47,7 @@ How do I install RePORTaLiN?
    curl -LsSf https://astral.sh/uv/install.sh | sh
 
    # Clone and setup
-   git clone https://github.com/your-org/RePORTaLiN.git
+   git clone https://github.com/solomonsjoseph/RePORTaLiN-RAG.git
    cd RePORTaLiN
    make quickstart    # Syncs dependencies and launches the app
 
@@ -302,7 +302,7 @@ Where can I get help?
 ~~~~~~~~~~~~~~~~~~~~~
 
 * **Documentation**: https://reportalin.readthedocs.io
-* **GitHub Issues**: https://github.com/your-org/RePORTaLiN/issues
+* **GitHub Issues**: https://github.com/solomonsjoseph/RePORTaLiN-RAG/issues
 * **Email**: support@reportalin.org
 
 Performance & Scaling
