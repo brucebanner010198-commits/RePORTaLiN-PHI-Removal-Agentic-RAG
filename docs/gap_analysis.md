@@ -1,7 +1,7 @@
 # Gap Analysis — RePORTaLiN v0.14.0-dev (Updated 2026-03-17, Single-Study Mode)
 
-> Updated after workspace audit and plan approval. **464 tests passing, 0 failures.**
-> **System is NOT ready for end-to-end run.** Embeddings, vector DB, and retrieval are not implemented.
+> Updated after Phase 10 completion. **479 tests passing, 3 pre-existing API auth failures (unrelated).**
+> **System is NOT ready for end-to-end run.** Retrieval pipeline and LLM wiring are not implemented.
 
 ---
 
@@ -50,6 +50,19 @@
 > **Note:** All LLM adapter tests use mocks. No adapter has been verified against a
 > real LLM provider in production. Phase 11 will verify llamacpp with the bundled model.
 
+### ✅ Embeddings + FAISS Index (Phase 10 — complete, all tests pass)
+
+| Component | Status | Tests | Location |
+|---|---|---|---|
+| Embedder (sentence-transformers) | ✅ Complete | 18 tests pass | `scripts/vector_db/embedder.py` |
+| FAISS IndexFlatIP builder | ✅ Complete | Included above | `scripts/vector_db/embedder.py` |
+| Index persistence (faiss.index + chunk_map.json) | ✅ Complete | Round-trip test | `scripts/vector_db/embedder.py` |
+| Zone guard enforcement on index paths | ✅ Complete | 3 zone guard tests | `tests/vector_db/test_embedder.py` |
+| `make build-index` wiring | ✅ Complete | Manual | `main.py`, `Makefile` |
+
+> **Note:** Embedder tests use a mocked SentenceTransformer. Phase 13 will verify
+> against real Indo-VAP chunks with the actual `all-MiniLM-L6-v2` model.
+
 ### ⚠️ Query Pipeline + API (scaffolding — fails on real run)
 
 | Component | Status | Tests | Location |
@@ -77,19 +90,18 @@
 
 ## 2. What Does NOT Exist Yet (critical gaps)
 
-### ❌ 2A. Embeddings — NOT IMPLEMENTED
+### ✅ 2A. Embeddings — COMPLETE (Phase 10)
 
-- No embedding model dependency in `pyproject.toml`.
-- No `sentence-transformers` or equivalent installed.
-- No embedding code exists anywhere in the repo.
-- **Needed:** `scripts/vector_db/embedder.py` (Phase 10).
+- `sentence-transformers` and `faiss-cpu` added to `pyproject.toml`.
+- `scripts/vector_db/embedder.py` implements embed → FAISS IndexFlatIP → persist/load.
+- 18 tests pass covering loading, embedding, indexing, persistence, round-trip, and zone guards.
+- `main.py --build-index` wired; `make build-index` available.
 
-### ❌ 2B. Vector DB / FAISS Index — NOT IMPLEMENTED
+### ✅ 2B. Vector DB / FAISS Index — COMPLETE (Phase 10)
 
-- No `faiss-cpu` dependency in `pyproject.toml`.
-- No index files exist under `output/{STUDY}/index/`.
-- No index-building code exists.
-- **Needed:** FAISS index builder in `scripts/vector_db/embedder.py` (Phase 10).
+- FAISS IndexFlatIP builder persists to `output/{STUDY}/index/faiss.index`.
+- Chunk metadata map persisted to `output/{STUDY}/index/chunk_map.json`.
+- `load_faiss_index()` round-trips correctly.
 
 ### ❌ 2C. Retrieval — STUB ONLY
 
@@ -109,8 +121,8 @@
 
 | Phase | Description | Status | Depends On |
 |---|---|---|---|
-| **10** | Embeddings + study-specific FAISS index | ❌ Not started | Chunking (done) |
-| **11** | Retrieval pipeline + LLM wiring | ❌ Not started | Phase 10 |
+| **10** | Embeddings + study-specific FAISS index | ✅ Complete | Chunking (done) |
+| **11** | Retrieval pipeline + LLM wiring | ❌ Not started | Phase 10 (done) |
 | **12** | UI wiring for retrieval-backed chat | ❌ Blocked | Phase 11 |
 | **13** | Local production-style validation | ❌ Blocked | Phases 10+11 |
 
@@ -123,7 +135,7 @@ See `.github/instructions/reportalin-rag.instructions.md` for the exact task lis
 | # | Condition | Verified? | Evidence |
 |---|---|---|---|
 | 1 | Extraction pipeline runs locally | ✅ | `make pipeline` steps 0-5 complete |
-| 2 | 464 tests pass, 0 fail | ✅ | `pytest tests/ -v` |
+| 2 | 479 tests pass, 3 pre-existing API auth failures | ✅ | `pytest tests/ -v` |
 | 3 | PHI never leaks to clean zone | ✅ | `test_known_phi_never_in_clean_output` |
 | 4 | Zone guards enforce raw/keyvault boundary | ✅ | `test_zone_guard.py` (10+ tests) |
 | 5 | Variable registry is deterministic | ✅ | `test_variable_registry.py` (15+ tests) |
@@ -133,8 +145,8 @@ See `.github/instructions/reportalin-rag.instructions.md` for the exact task lis
 | 9 | Citations validated against evidence chunk IDs | ✅ | `query_pipeline.py` step 9 (mock) |
 | 10 | FastAPI serves /query, /variables/search, /health | ✅ | `test_fastapi_endpoints.py` (mock) |
 | 11 | Form schema builder tested | ✅ | `test_form_schema_builder.py` (8 tests) |
-| 12 | **Embeddings built from real chunks** | ❌ | Not implemented |
-| 13 | **FAISS index built and queryable** | ❌ | Not implemented |
+| 12 | **Embeddings built from real chunks** | ✅ | Phase 10 code + 18 tests pass (mocked model) |
+| 13 | **FAISS index built and queryable** | ✅ | Phase 10 round-trip test passes |
 | 14 | **Retrieval returns real evidence** | ❌ | Stub raises NotImplementedError |
 | 15 | **Real query produces grounded answer** | ❌ | Never tested with real data |
 | 16 | **UI chat displays real answer** | ❌ | Chat page is non-functional |

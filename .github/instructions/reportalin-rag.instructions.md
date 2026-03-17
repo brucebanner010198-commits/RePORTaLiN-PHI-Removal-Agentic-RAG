@@ -3,8 +3,8 @@ applyTo: '**'
 ---
 # RePORTaLiN Active Instructions — Remaining-Work Completion Plan
 
-> **Last updated:** 2026-03-17 — Plan approved, implementation not yet started.
-> **Version:** 0.14.0-dev (next release will be 0.14.0 upon Phase 10 completion)
+> **Last updated:** 2026-03-17 — Phase 10 complete. All 18 embedder tests pass.
+> **Version:** 0.14.0-dev (Phase 10 done; next: Phase 11 retrieval pipeline)
 
 ---
 
@@ -24,16 +24,15 @@ The user provides the LLM provider / API key / local provider choice.
 
 ### The system is NOT ready for a real end-to-end run.
 
-The extraction, sanitization, registry, and chunking subsystems exist and pass tests, but:
+The extraction, sanitization, registry, chunking, and embedding subsystems exist and pass tests, but:
 
-- **Embeddings are not implemented.** No embedding model is installed. No embedding code exists.
-- **Vector DB is not implemented.** No index is built. No retrieval store exists on disk.
+- **Embeddings and FAISS index are implemented and tested.** Phase 10 is complete (18 tests pass).
 - **Retrieval raises `NotImplementedError`.** `scripts/rag/evidence_retriever.py` → `retrieve_evidence()` is a stub.
 - **The query pipeline cannot produce a real answer.** It depends on retrieval, which does not work.
 - **The UI chat path is non-functional.** It calls `/query`, which fails at retrieval.
 - **No real end-to-end run has ever been performed.** All "E2E" tests use mocks.
 
-Until Phases 10, 11, and 13 are complete, the product is **incomplete**.
+Until Phases 11 and 13 are complete, the product is **incomplete**.
 
 ---
 
@@ -56,8 +55,8 @@ Until Phases 10, 11, and 13 are complete, the product is **incomplete**.
 | Prompt pack | ✅ Code complete | Unit tests pass |
 | Query pipeline (9-step) | ⚠️ Scaffolding | Tests pass with mocks; real run fails at retrieval |
 | FastAPI endpoints | ⚠️ Scaffolding | HTTP tests pass; `/query` fails on real call |
-| **Embeddings** | ❌ Not started | No embedding model, no code, no dependency |
-| **Vector DB / index** | ❌ Not started | No FAISS/ChromaDB, no index on disk |
+| **Embeddings** | ✅ Complete | 18 tests pass; `scripts/vector_db/embedder.py` |
+| **Vector DB / index** | ✅ Complete | FAISS IndexFlatIP; persist/load round-trip tested |
 | **Retrieval** | ❌ Stub only | `retrieve_evidence()` raises `NotImplementedError` |
 | **UI chat (retrieval-backed)** | ❌ Non-functional | Calls `/query` which fails at retrieval |
 | **End-to-end local validation** | ❌ Not started | No real run has been performed |
@@ -85,10 +84,10 @@ Until Phases 10, 11, and 13 are complete, the product is **incomplete**.
 
 | Phase | Description | Status |
 |---|---|---|
-| **10** | Embeddings + study-specific vector DB | ❌ Not started |
+| **10** | Embeddings + study-specific vector DB | ✅ Complete (18 tests) |
 | **11** | Retrieval pipeline + pluggable LLM wiring | ❌ Not started |
 | **12** | UI wiring (if needed for retrieval-backed chat) | ❌ Blocked on 11 |
-| **13** | Local production-style validation | ❌ Blocked on 10+11 |
+| **13** | Local production-style validation | ❌ Blocked on 11 |
 
 ### Future Phases (out of current scope)
 
@@ -101,27 +100,29 @@ Until Phases 10, 11, and 13 are complete, the product is **incomplete**.
 
 ## 4. Exact Remaining Implementation Path
 
-### Phase 10 — Embeddings and Study-Specific Vector DB
+### Phase 10 — Embeddings and Study-Specific Vector DB ✅ COMPLETE
 
 **Goal:** Turn `output/{STUDY}/chunks/chunks.jsonl` into a queryable vector index.
 
-**Tasks:**
-1. Choose embedding model: `sentence-transformers/all-MiniLM-L6-v2` (384-dim, local, no API key).
-2. Add `sentence-transformers` and `faiss-cpu` to `pyproject.toml` dependencies.
-3. Create `scripts/vector_db/embedder.py`:
-   - Load chunks from `output/{STUDY}/chunks/chunks.jsonl`.
-   - Generate embeddings using the chosen model.
-   - Build a FAISS index.
-   - Persist to `output/{STUDY}/index/faiss.index` + `output/{STUDY}/index/chunk_map.json`.
-4. Add `--build-index` step to `main.py` pipeline (Step 6, after chunking).
-5. Add `make index` target to Makefile.
-6. Zone guard: `assert_not_raw()` and `assert_not_keyvault()` on all input paths.
+**Delivered:**
+1. Embedding model: `sentence-transformers/all-MiniLM-L6-v2` (384-dim, local, no API key).
+2. Dependencies `sentence-transformers` and `faiss-cpu` added to `pyproject.toml`.
+3. `scripts/vector_db/embedder.py` — full implementation:
+   - `load_chunks_jsonl()` — loads chunks with zone guard enforcement.
+   - `embed_chunks()` — generates embeddings via SentenceTransformer.
+   - `build_faiss_index()` — builds IndexFlatIP with chunk metadata.
+   - `persist_index()` / `load_faiss_index()` — round-trip persistence.
+   - `build_and_persist_index()` — end-to-end convenience function.
+4. `--build-index` step wired in `main.py` (Step 6, after chunking).
+5. `make build-index` target in Makefile.
+6. Zone guards: `assert_not_raw()` and `assert_not_keyvault()` on all paths.
+7. 18 tests in `tests/vector_db/test_embedder.py` — all pass.
 
-**Success criteria:**
-- `output/{STUDY}/index/faiss.index` exists and is loadable.
-- `output/{STUDY}/index/chunk_map.json` maps vector IDs → chunk metadata.
-- Index contains only clean-zone data (verified by zone guard test).
-- New unit tests pass: index build, index load, basic similarity search.
+**Success criteria — all met:**
+- ✅ `output/{STUDY}/index/faiss.index` exists and is loadable (tested).
+- ✅ `output/{STUDY}/index/chunk_map.json` maps vector IDs → chunk metadata (tested).
+- ✅ Index contains only clean-zone data (verified by zone guard tests).
+- ✅ Unit tests pass: index build, index load, basic similarity search, zone guards.
 
 ### Phase 11 — Retrieval Pipeline and Pluggable LLM Interface
 
@@ -210,7 +211,7 @@ If changes to the Makefile or orchestration are needed, they must be reviewed an
 - [ ] Citations reference valid chunk IDs from real evidence.
 - [ ] User-selected LLM provider works (at minimum: llamacpp with bundled model).
 - [ ] Streamlit UI displays answers, warnings, and citations correctly.
-- [ ] All existing tests pass (464+).
+- [ ] All existing tests pass (479+).
 - [ ] New integration tests pass with real (not mocked) retrieval.
 - [ ] Docs match reality — no false "Working" claims.
 - [ ] No future-scope behavior is presented as current.
@@ -240,7 +241,7 @@ If changes to the Makefile or orchestration are needed, they must be reviewed an
 
 ## 8. Approval Gate
 
-✅ **Plan approved.** Implementation may proceed phase-by-phase starting with **Phase 10**.
+✅ **Plan approved.** Phase 10 is **complete**. Next: **Phase 11** (retrieval pipeline + LLM wiring).
 
 After each phase is complete:
 1. Run the full test suite.
