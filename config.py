@@ -136,6 +136,7 @@ __all__ = [
     "STUDY_INDEX_DIR",
     "STUDY_KEYVAULT_DIR",
     "SESSION_TMP_DIR",
+    "STUDY_CLEAN_DATASETS_DIR",
     "STUDY_FORM_SCHEMAS_DIR",
     # Study configuration
     "STUDY_NAME",
@@ -242,7 +243,7 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 #
 # Study-scoped layout:
 #   output/{STUDY}/clean/jsonl/data_dictionary_mappings/ — parsed dict JSONL
-#   output/{STUDY}/clean/jsonl/datasets/cleaned/         — sanitized dataset JSONL
+#   output/{STUDY}/clean/jsonl/datasets/cleaned/         — sanitized dataset JSONL (Phase 6 only)
 #   output/{STUDY}/clean/jsonl/pdf_extractions/          — PDF-to-JSONL extraction output (flat)
 #   output/{STUDY}/clean/audit/                          — PHI audit reports
 #   output/{STUDY}/clean/variables/                      — variable registry
@@ -367,6 +368,14 @@ STUDY_CLEAN_DIR = os.path.join(STUDY_OUTPUT_DIR, "clean")
 
 STUDY_CLEAN_JSONL_DIR = os.path.join(STUDY_CLEAN_DIR, "jsonl")
 """output/{STUDY_NAME}/clean/jsonl/ — sanitized JSONL for the active study."""
+
+STUDY_CLEAN_DATASETS_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "datasets", "cleaned")
+"""output/{STUDY_NAME}/clean/jsonl/datasets/cleaned/ — permanent home for sanitized dataset JSONL.
+
+**Phase 6 only.**  Phase 5 extraction writes to an OS-managed temporary
+directory; Phase 6 sanitization promotes clean outputs here.  This path must
+NOT be written to during Phase 5.
+"""
 
 STUDY_CLEAN_AUDIT_DIR = os.path.join(STUDY_CLEAN_DIR, "audit")
 """output/{STUDY_NAME}/clean/audit/ — PHI audit reports for the active study."""
@@ -579,7 +588,7 @@ LLM_BATCH_SIZE = 512
 # Provider Configuration
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "")
 """
-Active LLM provider.  Empty string means "not yet configured".
+Active LLM provider.  Empty string means "not yet configured"
 
 Set via:
   - ``LLM_PROVIDER`` environment variable
@@ -784,6 +793,7 @@ def ensure_directories() -> None:
         DICTIONARY_JSON_OUTPUT_DIR,
         PDF_EXTRACTIONS_DIR,
         TRIO_BUNDLE_DIR,
+        # NOTE: STUDY_CLEAN_DATASETS_DIR is NOT created here — Phase 6 only.
     ]
     for directory in directories:
         os.makedirs(directory, exist_ok=True)

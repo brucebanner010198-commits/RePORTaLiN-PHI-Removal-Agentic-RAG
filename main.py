@@ -72,6 +72,7 @@ from typing import Any
 
 import config
 from scripts.extract_data import extract_excel_to_jsonl
+from scripts.extract_dataset import extract_datasets_to_session_tmp
 from scripts.extract_pdf_data import extract_pdfs_to_jsonl
 from scripts.intake.trio_bundle import build_initial_trio_bundle
 from scripts.load_dictionary import load_study_dictionary
@@ -326,6 +327,12 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--extract-pdfs", action="store_true", help="Extract annotated PDFs to JSONL format"
     )
+    # Phase 5: Dataset extraction to secure temporary processing environment
+    parser.add_argument(
+        "--extract-datasets",
+        action="store_true",
+        help="Phase 5: Extract raw datasets to OS-managed secure temp dir (not permanent output tree)",
+    )
     # Enable shell completion if available
     if ARGCOMPLETE_AVAILABLE:
         argcomplete.autocomplete(parser)
@@ -346,6 +353,7 @@ For detailed documentation, see the Sphinx docs or README.md
         args.skip_dictionary = False
         args.skip_extraction = False
         args.extract_pdfs = True
+        args.extract_datasets = True
         args.build_bundle = True
         args.sanitize = True
         args.build_registry = True
@@ -409,6 +417,20 @@ For detailed documentation, see the Sphinx docs or README.md
     # PDF extraction step (opt-in)
     if args.extract_pdfs:
         run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
+
+    # Phase 5: Extract raw datasets to secure OS-managed temporary directory.
+    # Outputs go to a tempfile.TemporaryDirectory — NOT to the permanent output tree.
+    # These are still sensitive and must go through Phase 6 sanitization.
+    # The temp dir is kept alive for Phase 6 to consume, then cleaned up.
+    phase5_result = None
+    if args.extract_datasets:
+        phase5_result = run_step(
+            "Phase 5: Dataset Extraction to Secure Temp",
+            extract_datasets_to_session_tmp,
+        )
+        if phase5_result and phase5_result.get("output_dir"):
+            log.info(f"Phase 5 temp workspace: {phase5_result['output_dir']}")
+            log.info("Temp dir will persist until Phase 6 consumes it or pipeline exits.")
 
     # Phase 4: Build initial Trio bundle skeleton (dictionary + PDF only, no dataset)
     if args.build_bundle:
@@ -499,6 +521,11 @@ For detailed documentation, see the Sphinx docs or README.md
         run_step("Step 5: Chunking Full Trio (Dataset + PDF + Dictionary)", run_indexing)
 
     log.info("RePORTaLiN pipeline finished.")
+
+    # Clean up Phase 5 temp workspace (if it was auto-created)
+    if phase5_result and phase5_result.get("_tmpdir") is not None:
+        phase5_result["_tmpdir"].cleanup()
+        log.info("Phase 5 temp workspace cleaned up.")
 
 
 if __name__ == "__main__":
