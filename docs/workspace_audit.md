@@ -1,10 +1,10 @@
 # Workspace Audit — RePORTaLiN Local Baseline (Single-Study Mode)
 
 **Generated:** 2026-03-09 | **Updated:** 2026-03-17 (Post audit + plan approval)
-**Test suite:** 464 passed / 0 failed
+**Test suite:** 680 passed / 0 failed
 **Study:** Indo-VAP (single active study, auto-detected from `data/raw/Indo-VAP/`)
 **Architecture:** Single-study mode — one fixed study, user provides LLM
-**System status:** ⚠️ **NOT ready for end-to-end run** — embeddings, vector DB, and retrieval are not implemented.
+**System status:** ⚠️ **NOT ready for end-to-end run** — embeddings and retrieval are implemented and tested, but no real end-to-end run has been performed yet (Phase 13 pending).
 
 ---
 
@@ -13,8 +13,8 @@
 | Entry Point | File | Purpose | Status |
 |---|---|---|---|
 | Pipeline CLI | `main.py` | Extract → Sanitize → Registry → Chunk | ✅ Working |
-| FastAPI server | `scripts/api/app.py` | Q&A + variable endpoints | ⚠️ `/query` fails (no retrieval) |
-| Streamlit UI | `app/main.py` | Web interface (calls API only) | ⚠️ Chat non-functional |
+| FastAPI server | `scripts/api/app.py` | Q&A + variable endpoints | ✅ Working (retrieval wired) |
+| Streamlit UI | `app/main.py` | Web interface (calls API only) | ⚠️ Chat untested with real retrieval |
 | PDF extractor | `scripts/extract_pdf_data.py` | Annotated PDF → JSONL | ✅ Working |
 | Dictionary loader | `scripts/load_dictionary.py` | Data dictionary → JSONL | ✅ Working |
 | Dataset extractor | `scripts/extract_data.py` | Excel datasets → JSONL | ✅ Working |
@@ -34,7 +34,7 @@ make pipeline  →  python main.py --pipeline
   ├── Step 4b: build_form_schemas → output/Indo-VAP/clean/variables/form_schemas/*.schema.json
   └── Step 5: chunk_trio → output/Indo-VAP/chunks/chunks.jsonl
       ┊
-      ╰── Step 6: build_index → output/Indo-VAP/index/faiss.index  ❌ NOT IMPLEMENTED (Phase 10)
+      ╰── Step 6: build_index → output/Indo-VAP/index/faiss.index  ✅ Implemented (Phase 10)
 ```
 
 ## 3. Data Zones (enforced by `scripts/security/zone_guard.py`)
@@ -47,7 +47,7 @@ make pipeline  →  python main.py --pipeline
 | Variables | `output/{STUDY}/clean/variables/` | Registry + form schemas | Read at query time |
 | Audit | `output/{STUDY}/clean/audit/` | PHI sanitization report | Not accessed at query |
 | Chunks | `output/{STUDY}/chunks/` | Chunked JSONL for indexing | Read at index time |
-| Index Zone | `output/{STUDY}/index/` | FAISS index (reserved) | Read at query time — ❌ NOT BUILT YET |
+| Index Zone | `output/{STUDY}/index/` | FAISS index | Read at query time — ✅ Implemented (Phase 10) |
 | Key Vault | `output/{STUDY}/keyvault/` | Encrypted PHI mappings | **FORBIDDEN** |
 | Session tmp | `output/session_tmp/` | Ephemeral | Wipeable |
 
@@ -64,7 +64,7 @@ make pipeline  →  python main.py --pipeline
 `scripts/api/query_pipeline.py` implements exactly:
 
 1. PHI gate on user question
-2. **Retrieve evidence chunks** ← ❌ RAISES `NotImplementedError` (Phase 11)
+2. **Retrieve evidence chunks** ← ✅ FAISS-backed retrieval via `scripts/rag/evidence_retriever.py` (Phase 11 complete)
 3. PHI gate on evidence chunks
 4. Compute ALLOWED_VARIABLES from registry + evidence (exact match)
 5. Call LLM using prompt pack (system + user prompt)
@@ -73,9 +73,9 @@ make pipeline  →  python main.py --pipeline
 8. Compute variable warnings deterministically (code, not LLM)
 9. Return response
 
-> **Note:** Steps 1, 3–9 are code-complete and tested with mocks.
-> Step 2 is the critical missing piece — it requires a real FAISS index (Phase 10)
-> and a real retriever implementation (Phase 11).
+> **Note:** All 9 steps are code-complete and tested.
+> Step 2 uses the FAISS-backed retriever in `scripts/rag/evidence_retriever.py`
+> (Phase 10 built the index, Phase 11 wired the retriever).
 
 ## 6. Variable Warning Policy
 
@@ -94,9 +94,9 @@ make pipeline  →  python main.py --pipeline
 - Echo fallback if LLM unavailable
 
 > **Note:** All LLM adapters are code-complete and tested with mocks.
-> No real LLM call has been verified yet. Phase 11 will validate this.
+> No real LLM call has been verified yet. Phase 13 will validate this.
 
-## 8. Test Summary (464 passing)
+## 8. Test Summary (680 passing)
 
 | Area | Tests | Real or Mocked? |
 |---|---|---|
@@ -107,7 +107,7 @@ make pipeline  →  python main.py --pipeline
 | Form schema builder | Schema structure, fields, determinism | ✅ Real logic |
 | Query pipeline | Full 9-step pipeline | ⚠️ Mocked retrieval + LLM |
 | FastAPI endpoints | /query, /variables/search, /health | ⚠️ Mocked retrieval + LLM |
-| FAISS/vector_db | Chunking only | ⚠️ No real index tests |
+| FAISS/vector_db | Embedder + index + retriever | ✅ 40 tests (Phase 10+11) |
 | Security | Prompt injection, RBAC, zone violations | ✅ Real logic |
 | UI | Page rendering, API wiring | ⚠️ Mocked API |
 
@@ -124,7 +124,8 @@ make pipeline  →  python main.py --pipeline
 
 See `.github/instructions/reportalin-rag.instructions.md` for the approved Remaining-Work Completion Plan:
 
-1. **Phase 10:** Embeddings + study-specific FAISS index
-2. **Phase 11:** Retrieval pipeline + LLM wiring
-3. **Phase 12:** UI wiring (if needed)
-4. **Phase 13:** Local production-style validation
+1. **Phase 10:** Embeddings + study-specific FAISS index — ✅ Complete
+2. **Phase 11:** Retrieval pipeline + LLM wiring — ✅ Complete
+3. **Phase 12A:** Documentation & stale-reference cleanup — 🔄 In progress
+4. **Phase 12B:** UI wiring + minor code fixes
+5. **Phase 13:** Local production-style validation

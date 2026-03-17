@@ -130,8 +130,8 @@ _COMMON_FIELD_RULES: FieldRuleList = [
 # ============================================================================
 
 _IN_BLOCKING: PatternList = [
-    # Aadhaar number: 12 digits, optionally space-separated in groups of 4
-    ("AADHAAR", re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b")),
+    # Aadhaar number: 12 digits, optionally space/dash-separated in groups of 4
+    ("AADHAAR", re.compile(r"\b\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b")),
     # PAN (Permanent Account Number): 5 uppercase + 4 digits + 1 uppercase
     ("PAN", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
     # EPIC / Voter ID: 3 uppercase letters + 7 digits

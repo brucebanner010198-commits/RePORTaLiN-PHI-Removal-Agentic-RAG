@@ -37,7 +37,8 @@ This runs `uv run python main.py --pipeline` which executes in strict order:
 3. **Step 1b — PDF extraction**: annotated PDFs → `output/{study}/clean/jsonl/pdf_extractions/`
 4. **Step 3 — PHI sanitization**: raw JSONL → `output/{study}/clean/jsonl/`
 5. **Step 4 — Variable registry**: clean JSONL → `output/{study}/clean/variables/variables.jsonl`
-6. **Step 5 — Chunking**: clean Trio → `output/{study}/chunks/chunks.jsonl` (FAISS indexing removed in v0.12)
+6. **Step 5 — Chunking**: clean Trio → `output/{study}/chunks/chunks.jsonl`
+7. **Step 6 — Index build**: chunks → `output/{study}/index/faiss.index` (FAISS `IndexFlatIP`, Phase 10)
 
 ### 2B. Individual steps
 
@@ -283,7 +284,7 @@ Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data
 |---|---|---|
 | `uv is required but not found` | `uv` not installed | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | `No study directory found` | Missing `data/raw/{study}/datasets/` | Place Trio data in correct structure |
-| `IndexError: FAISS index not found` | FAISS removed in v0.12 | Use chunking pipeline; see developer guide |
+| `IndexError: FAISS index not found` | Index not built yet | Run `make build-index STUDY=<name>` to rebuild the FAISS index |
 | `PHI gate blocked query` | PHI-like tokens in question | Rephrase question without identifiers |
 | `LLM adapter unavailable` | `OPENAI_API_KEY` not set | `export OPENAI_API_KEY=sk-...` |
 | Stale bytecode import errors | `__pycache__` out of date | `make clean` |

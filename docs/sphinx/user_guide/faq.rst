@@ -211,9 +211,9 @@ What is the chunking pipeline used for?
 
 .. note::
 
-   FAISS, sentence-transformers, and BM25 were removed in v0.12.
-   The pipeline now produces chunked JSONL only. To integrate an external
-   search backend, see the developer guide.
+   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
+   ``make build-index`` chunks clean JSONL, embeds with sentence-transformers,
+   and writes a FAISS ``IndexFlatIP`` index.
 
 How do I chunk clean JSONL?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -230,9 +230,10 @@ How do I add a custom search backend?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The ``retrieve_evidence`` function in ``scripts/rag/evidence_retriever.py``
-currently raises ``NotImplementedError``. To add a new backend, implement
-a retrieval adapter and wire it into the evidence retriever. See the
-developer guide for architecture details.
+performs FAISS-backed similarity search over the index built by
+``make build-index``. To add a different backend, implement a retrieval
+adapter and wire it into the evidence retriever. See the developer guide
+for architecture details.
 
 Troubleshooting
 ---------------

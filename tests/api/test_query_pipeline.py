@@ -2,7 +2,7 @@
 
 Verifies the exact 9-step execution order from §7.2:
   1. PHI gate on user question → blocks PHI
-  2. Retrieve evidence (mocked — FAISS removed in v0.12)
+  2. Retrieve evidence (mocked — real retriever in scripts/rag/evidence_retriever.py)
   3. PHI gate on evidence → blocks PHI
   4. Compute ALLOWED_VARIABLES
   5. Call LLM with Prompt Pack

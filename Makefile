@@ -51,7 +51,7 @@ help:
 	@echo ""
 	@echo "$(G)Pipeline:$(N)"
 	@echo "  make pipeline      — Extract → Sanitize → Registry → Chunk"
-	@echo "  make build-index   — Chunk clean JSONL only"
+	@echo "  make build-index   — Chunk + embed + build FAISS index"
 	@echo ""
 	@echo "$(G)Services:$(N)"
 	@echo "  make serve         — FastAPI only  (port $(FASTAPI_PORT))"
@@ -91,9 +91,9 @@ pipeline:
 	@echo "$(G)✓ Pipeline complete — ready to serve$(N)"
 
 build-index:
-	@echo "$(C)Chunking clean JSONL...$(N)"
+	@echo "$(C)Building FAISS index from clean chunks...$(N)"
 	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG)
-	@echo "$(G)✓ Chunking complete$(N)"
+	@echo "$(G)✓ FAISS index built$(N)"
 
 # ═══════════════════════════════════════════════════════════════════════
 # SERVICES

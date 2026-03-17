@@ -184,8 +184,8 @@ Vector Database Service
 **Purpose:** Document chunking for retrieval
 
 .. note::
-   FAISS, sentence-transformers, and BM25 were removed in v0.12.
-   Only chunking utilities remain.
+   FAISS ``IndexFlatIP`` and sentence-transformers were re-added in v0.13
+   (Phase 10). The embedder lives in ``scripts/vector_db/embedder.py``.
 
 **Key Modules:**
 
@@ -362,7 +362,7 @@ Document Chunking
 * **langchain-text-splitters**: Document splitting
 
 .. note::
-   FAISS, sentence-transformers, and BM25 were removed in v0.12.
+   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
 
 Development Tools
 ~~~~~~~~~~~~~~~~~

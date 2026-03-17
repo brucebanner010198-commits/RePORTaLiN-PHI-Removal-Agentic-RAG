@@ -53,8 +53,9 @@ The toolkit includes a text chunking system for:
 
 .. note::
 
-   FAISS indexing and embedding were removed in v0.12. The pipeline now
-   produces chunked JSONL only.
+   FAISS indexing and sentence-transformers were re-added in v0.13
+   (Phase 10). ``make build-index`` produces a FAISS ``IndexFlatIP``
+   index alongside chunked JSONL.
 
 LLM Integration
 ~~~~~~~~~~~~~~~
@@ -82,7 +83,6 @@ Current Version: |version|
 
 The project is in **single-study mode** with ongoing development of:
 
-* Embeddings and study-specific vector DB (Phase 10)
-* Retrieval pipeline and pluggable LLM interface (Phase 11)
-* Simple login + clean UI (Phase 12)
+* Documentation & stale-reference cleanup (Phase 12A)
+* UI wiring and minor code fixes (Phase 12B)
 * Local production-style validation (Phase 13)

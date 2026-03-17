@@ -58,8 +58,10 @@ Study Detection Algorithm:
     6. Only one study is active at a time (single-study mode)
 
 Vector Database Integration:
-    FAISS, sentence-transformers, and BM25 were removed in v0.12.
-    Chunking utilities remain for future indexing integrations.
+    Chunking utilities produce study-specific JSONL chunks.
+    FAISS ``IndexFlatIP`` and ``sentence-transformers`` embeddings were
+    re-added in v0.13 (Phase 10).  ``make build-index`` builds the index;
+    the evidence retriever (Phase 11) queries it at runtime.
 
 Configuration Categories:
     - **Base Paths**: Project root, data, output, logs, temp directories
@@ -453,10 +455,16 @@ VECTOR_DB_DIR = os.path.join(OUTPUT_DIR, "vector_db")
 """Base directory for vector database storage."""
 
 # ============================================================================
-# NOTE: FAISS indexing / embedding configuration removed in v0.12.
-# Legacy BM25/hybrid/reranker modules were removed earlier.
-# Chunking parameters retained for any future indexing integration.
+# Embedding & FAISS Configuration (Phase 10)
 # ============================================================================
+
+EMBEDDING_MODEL = os.environ.get(
+    "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+)
+"""Sentence-transformers model for chunk embeddings (384-dim, local, no API key)."""
+
+EMBEDDING_BATCH_SIZE = int(os.environ.get("EMBEDDING_BATCH_SIZE", "64"))
+"""Batch size for embedding generation."""
 
 # Chunking parameters (based on Pinecone best practices for document chunking)
 CHUNK_SIZE = 1024

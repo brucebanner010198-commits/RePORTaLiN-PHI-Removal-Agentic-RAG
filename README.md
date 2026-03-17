@@ -2,7 +2,7 @@
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Status](https://img.shields.io/badge/status-beta-blue.svg)](https://github.com/yourusername/RePORTaLiN)
+[![Status](https://img.shields.io/badge/status-beta-blue.svg)](https://github.com/solomonsjoseph/RePORTaLiN)
 [![Documentation](https://img.shields.io/badge/docs-sphinx-blue.svg)](docs/sphinx/)
 [![Privacy-Aware](https://img.shields.io/badge/Privacy-Aware-blue.svg)](https://www.hhs.gov/hipaa/index.html)
 [![Multi-Regulation Support](https://img.shields.io/badge/Regulations-14%20Countries-green.svg)](https://gdpr.eu/)
@@ -57,14 +57,13 @@ RePORTaLiN is a **single-study, privacy-first, local-first RAG system** for one 
 - **Duplicate detection** and intelligent column handling
 - **Type conversion** with validation and error handling
 
-### 🔍 Document Chunking
+### 🔍 Document Chunking & Retrieval
 - **PDF chunking**: Structure-aware chunking for annotated clinical forms
 - **JSONL chunking**: Convert clinical records to natural language for retrieval
 - **Dynamic chunking**: Context-aware chunking with automatic document structure detection
 - **Batch processing**: Efficient chunking with progress tracking and error recovery
-
-> **Note**: FAISS, sentence-transformers, and BM25 were removed in v0.12.
-> Chunking utilities remain for integration with external search backends.
+- **FAISS indexing**: ``IndexFlatIP`` similarity search over sentence-transformer embeddings (Phase 10)
+- **Evidence retrieval**: FAISS-backed retrieval with PHI gate enforcement (Phase 11)
 
 ### 🔧 Robust Configuration
 - **Enhanced error handling** - Gracefully handles missing directories and files

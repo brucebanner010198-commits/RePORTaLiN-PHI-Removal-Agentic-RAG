@@ -104,7 +104,8 @@ Clean Chunker
    :show-inheritance:
 
 .. note::
-   FAISS indexer module was removed in v0.12.
+   FAISS ``IndexFlatIP`` and sentence-transformers were re-added in v0.13.
+   See ``scripts/vector_db/embedder.py`` for the embedding and indexing module.
 
 PDF Chunking
 ~~~~~~~~~~~~

@@ -241,14 +241,27 @@ def sanitize_raw_jsonl(
         rel = src.relative_to(raw_dir)
         files_processed += 1
 
+        # Skip files already in the clean zone, keyvault, index, or chunks
+        # (they would be picked up when raw_dir is the entire study output root)
+        rel_parts = rel.parts
+        if rel_parts and rel_parts[0] in ("clean", "keyvault", "index", "chunks"):
+            log.debug("Skipping already-processed file: %s", rel)
+            files_processed -= 1
+            continue
+
         # Determine if this file is from a dataset path (needs sanitization)
         # or a non-PHI path (PDF/dictionary — forward as-is, flat structure)
-        # Dataset files live under datasets/original/ and datasets/cleaned/
-        rel_parts = rel.parts
+        # Dataset files live under original/ and cleaned/ subdirectories.
+        # When raw_dir is output/{STUDY}/datasets/, rel_parts[0] is the subdir.
+        # When raw_dir is output/{STUDY}/, rel_parts starts with "datasets/".
         is_dataset = (
             len(rel_parts) >= 2
-            and rel_parts[0] == "datasets"
-            and rel_parts[1] in ("cleaned", "original")
+            and (
+                # raw_dir = output/{STUDY}/ → rel = datasets/original/foo.jsonl
+                (rel_parts[0] == "datasets" and rel_parts[1] in ("cleaned", "original"))
+                # raw_dir = output/{STUDY}/datasets/ → rel = original/foo.jsonl
+                or rel_parts[0] in ("cleaned", "original")
+            )
         )
         is_pdf = "pdf_extractions" in rel_parts
 
@@ -256,7 +269,8 @@ def sanitize_raw_jsonl(
             # Forward flat PDF JSONL as-is (no subdirectory split)
             dst = clean_jsonl_dir / "pdf_extractions" / rel_parts[-1]
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
+            if src.resolve() != dst.resolve():
+                shutil.copy2(src, dst)
             output_hashes[dst.name] = _sha256_file(dst)
             continue
 
@@ -264,12 +278,16 @@ def sanitize_raw_jsonl(
             # Unknown path structure — forward as-is preserving relative path
             dst = clean_jsonl_dir / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
+            if src.resolve() != dst.resolve():
+                shutil.copy2(src, dst)
             output_hashes[dst.name] = _sha256_file(dst)
             continue
 
         # Dataset file — sanitize
-        dst = clean_jsonl_dir / rel
+        # All sanitized datasets go to datasets/cleaned/ in the clean zone,
+        # regardless of whether the source was original/ or cleaned/.
+        clean_rel = Path("datasets") / "cleaned" / rel_parts[-1]
+        dst = clean_jsonl_dir / clean_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
 
         out_lines: list[str] = []

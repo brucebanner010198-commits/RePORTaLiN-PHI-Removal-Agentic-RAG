@@ -103,16 +103,17 @@ The pipeline produces chunked JSONL from clean data:
 
 .. note::
 
-   FAISS indexing and sentence-transformers were removed in v0.12.
-   ``make build-index`` now produces chunked JSONL without indexing.
-   To integrate a search backend, see the developer guide.
+   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
+   ``make build-index`` chunks the clean JSONL, embeds it with
+   ``sentence-transformers``, and writes a FAISS ``IndexFlatIP`` to
+   ``output/{STUDY}/index/``.
 
-Use the API (Retrieval Stub)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Use the API (Retrieval)
+~~~~~~~~~~~~~~~~~~~~~~~
 
-The evidence retriever interface is preserved but raises
-``NotImplementedError`` since the FAISS backend was removed in v0.12.
-Query the LLM directly via the API instead:
+The evidence retriever in ``scripts/rag/evidence_retriever.py`` performs
+FAISS-backed similarity search over the index built above.
+Query the pipeline via the API:
 
 .. code-block:: python
 

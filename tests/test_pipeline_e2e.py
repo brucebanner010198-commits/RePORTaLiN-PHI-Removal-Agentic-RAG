@@ -3,8 +3,8 @@
 Validates the complete local flow against trio_min fixtures:
   Extract → Sanitize → Build Registry → Chunk → Query
 
-FAISS and sentence-transformers were removed in v0.12.  Index-dependent
-tests (retrieval, FAISS index validation) have been removed or refactored.
+FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
+Retrieval is mocked here; see retriever tests for real retriever coverage.
 No real LLM calls — uses a mock.
 """
 
@@ -173,8 +173,8 @@ class TestPipelineQuery:
         from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk
         from scripts.security.phi_gate import PHIGateResult
 
-        # Mock LLM + PHI gate + retriever.  Retrieval is fully mocked since
-        # FAISS was removed in v0.12.
+        # Mock LLM + PHI gate + retriever.
+        # Retrieval is mocked here; see retriever tests for real retriever coverage.
         llm_fn = MagicMock(return_value=self._mock_llm_response())
         phi_pass = PHIGateResult(blocked=False, findings=())
         fake_evidence = EvidenceBlock(

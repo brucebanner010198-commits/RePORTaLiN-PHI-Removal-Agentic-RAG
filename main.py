@@ -24,7 +24,8 @@ The pipeline consists of the following stages:
     5. **Variable Registry & Schemas (Step 4):** Build variable registry and
        per-form schemas from clean Trio sources.
     6. **Chunking (Step 5):** Chunk clean JSONL for downstream indexing.
-       (FAISS/embedding backend removed in v0.12; chunks produced only.)
+    7. **Index Build (Step 6):** Embed chunks with sentence-transformers and
+       persist a FAISS ``IndexFlatIP`` index for retrieval (Phase 10).
 
 Architecture:
     The pipeline follows a fail-fast philosophy. Each step is wrapped in error
@@ -86,6 +87,7 @@ from scripts.utils import logging_system as log
 from scripts.variables.form_schema_builder import build_form_schemas
 from scripts.variables.registry_builder import build_variable_registry
 from scripts.vector_db.clean_chunker import chunk_trio, persist_chunks
+from scripts.vector_db.embedder import build_and_persist_index
 
 try:
     import argcomplete
@@ -320,7 +322,7 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-index",
         action="store_true",
-        help="Chunk clean JSONL (indexing backend removed in v0.12; chunks only)",
+        help="Chunk clean JSONL and build FAISS index for retrieval (Phase 10)",
     )
     parser.add_argument(
         "--pipeline",
@@ -465,7 +467,10 @@ For detailed documentation, see the Sphinx docs or README.md
     if args.sanitize:
 
         def run_sanitization():
-            raw = Path(config.OUTPUT_DIR) / config.STUDY_NAME
+            # Only walk the raw dataset extractions dir — NOT the entire study
+            # output root (which would re-walk already-clean artifacts and
+            # cause double-nesting under clean/jsonl/clean/jsonl/...).
+            raw = Path(config.DATASET_EXTRACTIONS_DIR)  # output/{STUDY}/datasets/
             clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
             audit = Path(config.STUDY_CLEAN_AUDIT_DIR)
             vault = Path(config.STUDY_KEYVAULT_DIR)
@@ -524,6 +529,30 @@ For detailed documentation, see the Sphinx docs or README.md
             return chunks
 
         run_step("Step 5: Chunking Full Trio (Dataset + PDF + Dictionary)", run_indexing)
+
+        # Step 6: Build FAISS index from chunks (Phase 10)
+        def run_faiss_index():
+            chunks_file = Path(config.STUDY_CHUNKS_DIR) / "chunks.jsonl"
+            index_dir = Path(config.STUDY_INDEX_DIR)
+            model_name = config.EMBEDDING_MODEL
+            batch_size = config.EMBEDDING_BATCH_SIZE
+            log.info(
+                "Building FAISS index: chunks=%s → index=%s (model=%s)",
+                chunks_file,
+                index_dir,
+                model_name,
+            )
+            study_index = build_and_persist_index(
+                chunks_file, index_dir, model_name, batch_size=batch_size
+            )
+            log.info(
+                "FAISS index built: %d vectors, dim=%d",
+                len(study_index),
+                study_index.dimension,
+            )
+            return study_index
+
+        run_step("Step 6: Building FAISS Index (Embeddings)", run_faiss_index)
 
     log.info("RePORTaLiN pipeline finished.")
 

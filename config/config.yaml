@@ -74,8 +74,9 @@ llm:
     # Set CUSTOM_LLM_API_KEY env var for authentication
 
 # ============================================================
-# NOTE: Embedding/FAISS/BM25 configuration removed in v0.12.
-# Chunking utilities remain; vector search is no longer bundled.
+# Embedding / FAISS Configuration (Phase 10)
+# sentence-transformers + FAISS IndexFlatIP re-added in v0.13.
+# See scripts/vector_db/embedder.py for the indexing module.
 # ============================================================
 
 # ============================================================

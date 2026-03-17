@@ -73,7 +73,7 @@ Example:
 Chunking Configuration
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Configure text chunking settings (vector search backend was removed in v0.12):
+Configure text chunking settings for the FAISS-backed retrieval pipeline:
 
 * ``CHUNK_SIZE``: Size of text chunks for downstream processing
 * ``CHUNK_OVERLAP``: Overlap between chunks
@@ -87,9 +87,9 @@ Example:
 
 .. note::
 
-   FAISS, sentence-transformers, and BM25 were removed in v0.12.
-   The pipeline now produces chunked JSONL only. To add a search backend,
-   see the developer guide.
+   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
+   See ``config.py`` for ``EMBEDDING_MODEL`` and ``EMBEDDING_BATCH_SIZE``
+   settings that control the embedding and indexing pipeline.
 
 De-identification Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

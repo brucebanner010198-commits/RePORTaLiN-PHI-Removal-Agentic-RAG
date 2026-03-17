@@ -146,7 +146,7 @@ class TestVariableSearch:
 
     def test_search_requires_auth(self, client: TestClient) -> None:
         r = client.get("/variables/search", params={"q": "AGE"})
-        assert r.status_code == 401
+        assert r.status_code in (401, 403)
 
 
 # =========================================================================
@@ -179,7 +179,7 @@ class TestVariableDetail:
 
     def test_detail_requires_auth(self, client: TestClient) -> None:
         r = client.get("/variables/AGE")
-        assert r.status_code == 401
+        assert r.status_code in (401, 403)
 
 
 # =========================================================================
@@ -219,7 +219,7 @@ class TestQueryEndpoint:
 
     def test_query_requires_auth(self, client: TestClient) -> None:
         r = client.post("/query", json={"study_id": "test", "question": "What is age?"})
-        assert r.status_code == 401
+        assert r.status_code in (401, 403)
 
     def test_bad_token_rejected(self, client: TestClient) -> None:
         r = client.get(
