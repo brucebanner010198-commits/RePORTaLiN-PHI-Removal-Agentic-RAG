@@ -206,6 +206,48 @@ def _build_google(cfg: dict[str, object]) -> Callable[[str, str], str]:
     return generate
 
 
+def _build_llamacpp(cfg: dict[str, object]) -> Callable[[str, str], str]:
+    """Build callable for local llama-cpp-python GGUF inference."""
+    try:
+        from llama_cpp import Llama
+    except ImportError as exc:
+        raise ImportError(
+            "llama-cpp-python package required: pip install llama-cpp-python"
+        ) from exc
+
+    model_path = str(cfg.get("model_path", cfg.get("model", "")))
+    if not model_path:
+        # Default to the bundled model
+        model_path = str(Path(__file__).resolve().parents[2] / "models" / "qwen2-0_5b-instruct-q4_k_m.gguf")
+
+    n_ctx = int(cfg.get("n_ctx", 4096))  # type: ignore[arg-type]
+    n_gpu_layers = int(cfg.get("n_gpu_layers", 0))  # type: ignore[arg-type]
+    max_tokens = int(cfg.get("max_tokens", 1024))  # type: ignore[arg-type]
+    temperature = float(cfg.get("temperature", 0.7))  # type: ignore[arg-type]
+    verbose = bool(cfg.get("verbose", False))
+
+    logger.info(
+        "LLM client: provider=llamacpp model=%s n_ctx=%d n_gpu_layers=%d",
+        model_path,
+        n_ctx,
+        n_gpu_layers,
+    )
+    llm = Llama(model_path=model_path, n_ctx=n_ctx, n_gpu_layers=n_gpu_layers, verbose=verbose)
+
+    def generate(system_prompt: str, user_prompt: str) -> str:
+        resp = llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+        return resp["choices"][0]["message"]["content"] or ""  # type: ignore[index,return-value]
+
+    return generate
+
+
 # ------------------------------------------------------------------
 # Public API
 # ------------------------------------------------------------------
@@ -217,6 +259,7 @@ _BUILDERS: dict[str, Callable[[dict[str, object]], Callable[[str, str], str]]] =
     "custom": _build_openai_compatible,
     "anthropic": _build_anthropic,
     "google": _build_google,
+    "llamacpp": _build_llamacpp,
 }
 
 

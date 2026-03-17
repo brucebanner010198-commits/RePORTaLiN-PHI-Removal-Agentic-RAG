@@ -227,7 +227,7 @@ class TestGoogleCallable:
 
 class TestBuilderRegistry:
     def test_all_documented_providers_have_builders(self) -> None:
-        expected = {"openai", "vllm", "ollama", "custom", "anthropic", "google"}
+        expected = {"openai", "vllm", "ollama", "custom", "anthropic", "google", "llamacpp"}
         assert expected == set(_BUILDERS.keys())
 
     def test_openai_compatible_share_same_builder(self) -> None:
