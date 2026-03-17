@@ -149,6 +149,7 @@ __all__ = [
     "DICTIONARY_JSON_OUTPUT_DIR",
     "DATASET_EXTRACTIONS_DIR",
     "PDF_EXTRACTIONS_DIR",
+    "TRIO_BUNDLE_DIR",
     # Vector database configuration (legacy — retained for directory layout)
     "VECTOR_DB_DIR",
     "CHUNK_SIZE",
@@ -422,6 +423,14 @@ PDF_EXTRACTIONS_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "pdf_extractions")
 """Output directory for PDF-to-JSONL extraction results (flat, one per PDF).
 
 Canonical path: ``output/{STUDY}/clean/jsonl/pdf_extractions/``
+"""
+
+TRIO_BUNDLE_DIR = os.path.join(STUDY_CLEAN_JSONL_DIR, "trio_bundle")
+"""Output directory for the initial Trio bundle skeleton (Phase 4).
+
+Canonical path: ``output/{STUDY}/clean/jsonl/trio_bundle/``
+Contains ``manifest.jsonl`` — the pre-dataset semantic/context bundle
+assembled from dictionary and PDF extraction legs only.
 """
 
 
@@ -779,6 +788,7 @@ def ensure_directories() -> None:
         # Study-scoped output directories (all under output/{STUDY_NAME}/)
         DATASET_EXTRACTIONS_DIR,
         PDF_EXTRACTIONS_DIR,
+        TRIO_BUNDLE_DIR,
         DICTIONARY_JSON_OUTPUT_DIR,
         STUDY_CLEAN_JSONL_DIR,
         STUDY_CLEAN_AUDIT_DIR,

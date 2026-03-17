@@ -73,15 +73,12 @@ from typing import Any
 import config
 from scripts.extract_data import extract_excel_to_jsonl
 from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+from scripts.intake.trio_bundle import build_initial_trio_bundle
 from scripts.load_dictionary import load_study_dictionary
-
-# Phase 3/4 pipeline modules
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 from scripts.utils import logging_system as log
 from scripts.variables.form_schema_builder import build_form_schemas
 from scripts.variables.registry_builder import build_variable_registry
-
-# Phase 5: Chunking modules (FAISS indexer removed in v0.12)
 from scripts.vector_db.clean_chunker import chunk_trio, persist_chunks
 
 try:
@@ -295,6 +292,11 @@ For detailed documentation, see the Sphinx docs or README.md
 
     # Phase 3/4/5: PHI sanitization + Variable registry + Indexing
     parser.add_argument(
+        "--build-bundle",
+        action="store_true",
+        help="Build initial Trio bundle skeleton from dictionary + PDF outputs (Phase 4)",
+    )
+    parser.add_argument(
         "--sanitize",
         action="store_true",
         help="Run offline PHI sanitization (raw → clean dataset JSONL)",
@@ -336,6 +338,7 @@ For detailed documentation, see the Sphinx docs or README.md
         args.skip_dictionary = False
         args.skip_extraction = False
         args.extract_pdfs = True
+        args.build_bundle = True
         args.sanitize = True
         args.build_registry = True
         args.build_schemas = True
@@ -398,6 +401,30 @@ For detailed documentation, see the Sphinx docs or README.md
     # PDF extraction step (opt-in)
     if args.extract_pdfs:
         run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
+
+    # Phase 4: Build initial Trio bundle skeleton (dictionary + PDF only, no dataset)
+    if args.build_bundle:
+
+        def run_bundle():
+            dict_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
+            pdf_dir = Path(config.PDF_EXTRACTIONS_DIR)
+            out = Path(config.TRIO_BUNDLE_DIR)
+            log.info(
+                "Building initial Trio bundle: dict=%s, pdf=%s → %s",
+                dict_dir,
+                pdf_dir,
+                out,
+            )
+            manifest_path = build_initial_trio_bundle(
+                study_name=config.STUDY_NAME,
+                dictionary_dir=dict_dir,
+                pdf_dir=pdf_dir,
+                output_dir=out,
+            )
+            log.info(f"Trio bundle manifest written to {manifest_path}")
+            return manifest_path
+
+        run_step("Step 2: Building Initial Trio Bundle Skeleton", run_bundle)
 
     # Phase 3: Offline PHI sanitization (raw → clean dataset JSONL)
     if args.sanitize:
