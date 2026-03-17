@@ -144,7 +144,6 @@ class TestSessionExporter:
         config = {
             "llm_provider": "anthropic",
             "llm_model": "claude-3-opus",
-            "user_data_path": "/data/study",
             "output_path": "/output",
         }
 
@@ -195,31 +194,6 @@ class TestSessionExporter:
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-    def test_export_to_zip_with_uploads(self):
-        """Test export includes uploads directory."""
-        from app.components.export import SessionExporter
-
-        exporter = SessionExporter("test123")
-
-        # Create temporary uploads
-        uploads_dir = Path(tempfile.mkdtemp())
-        try:
-            (uploads_dir / "data.csv").write_text("a,b,c\n1,2,3")
-            (uploads_dir / "notes.txt").write_text("notes")
-
-            zip_bytes = exporter.export_to_zip(
-                [], [], {}, include_uploads=True, uploads_path=uploads_dir
-            )
-
-            zip_buffer = io.BytesIO(zip_bytes)
-            with zipfile.ZipFile(zip_buffer, "r") as zf:
-                names = zf.namelist()
-
-                assert "uploads/data.csv" in names
-                assert "uploads/notes.txt" in names
-        finally:
-            shutil.rmtree(uploads_dir, ignore_errors=True)
-
     def test_export_readme_content(self):
         """Test README content in export."""
         from app.components.export import SessionExporter
@@ -260,9 +234,7 @@ class TestExportHelpers:
                 "artifacts": [],
                 "llm_provider": "openai",
                 "llm_model": "gpt-4",
-                "user_data_path": None,
                 "output_path": None,
-                "session_manager": None,
             }
 
             from app.components.export import export_current_session

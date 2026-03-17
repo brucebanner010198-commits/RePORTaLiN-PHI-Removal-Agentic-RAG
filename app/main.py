@@ -1,7 +1,9 @@
 """
-RePORTaLiN v2.0 Streamlit Application
+RePORTaLiN v2.0 Streamlit Application (Single-Study Mode)
 
 Main entry point for the web interface.
+After login, users land directly in chat (no upload page, no study chooser).
+The active study is auto-detected from data/raw/{STUDY_NAME}/ by config.py.
 
 Usage:
     streamlit run app/main.py
@@ -27,7 +29,7 @@ st.set_page_config(
     menu_items={
         "Get Help": "https://github.com/your-org/RePORTaLiN",
         "Report a bug": "https://github.com/your-org/RePORTaLiN/issues",
-        "About": "RePORTaLiN v2.0 - Secure Agentic RAG for Clinical Research",
+        "About": "RePORTaLiN v2.0 - Single-Study Privacy-First RAG for Clinical Research",
     },
 )
 
@@ -47,11 +49,9 @@ def init_session_state():
         "authenticated": False,
         "user_role": None,  # "admin" | "analyst" | "clinician"
         "username": None,
-        # Study intake (Phase 1)
-        "intake_complete": False,
+        # Single-study mode — study is auto-detected from data/raw/, not user-selected
         "active_study_name": None,
         "active_study_path": None,
-        "intake_action": None,
         # Configuration
         "setup_complete": False,
         "llm_provider": None,
@@ -88,13 +88,10 @@ def render_sidebar():
         # Determine available pages based on state
         if not st.session_state.authenticated:
             pages = ["🔐 Login"]
-        elif not st.session_state.get("intake_complete", False):
-            pages = ["📂 Study Intake", "🔐 Logout"]
         elif not st.session_state.setup_complete:
-            pages = ["📂 Study Intake", "⚙️ Setup Wizard", "🔐 Logout"]
+            pages = ["⚙️ Setup Wizard", "🔐 Logout"]
         else:
             pages = [
-                "📂 Study Intake",
                 "💬 Chat",
                 "📋 Variables",
                 "📊 Analyst Dashboard",
@@ -149,11 +146,6 @@ def main():
             del st.session_state[key]
         st.rerun()
 
-    elif selected_page == "📂 Study Intake":
-        from app.pages.study_intake import render_study_intake
-
-        render_study_intake()
-
     elif selected_page == "⚙️ Setup Wizard":
         from app.pages.setup_wizard import render_setup_wizard
 
@@ -189,24 +181,26 @@ def render_welcome():
     st.title("🔬 Welcome to RePORTaLiN v2.0")
 
     st.markdown("""
-    ### Secure Agentic RAG for Clinical Research
+    ### Single-Study, Privacy-First RAG for Clinical Research
 
     RePORTaLiN is a **Retrieval-Augmented Generation (RAG)** system designed for
-    secure analysis of clinical research data in **air-gapped HPC environments**.
+    secure analysis of one clinical research study. The system provides
+    study-specific RAG, grounded retrieval, citations, and deterministic warnings.
+    **You provide the LLM; the system provides the study context.**
 
     #### Key Features
 
-    - 🔍 **Semantic Search**: Chunked clinical documents for retrieval
-    - 🤖 **Agentic RAG**: Self-correcting answers with hallucination detection
-    - 🔐 **Secure by Design**: Role-based access, encrypted logs, nuclear clean
-    - 📊 **Data Analysis**: Built-in analyst agent for visualizations
-    - 🖥️ **HPC Ready**: Singularity containers, SLURM integration
+    - 🔍 **Grounded Retrieval**: Study-specific evidence with citations
+    - 🤖 **Pluggable LLM**: Bring your own provider (OpenAI, Anthropic, Google, Ollama, LlamaCpp)
+    - 🔐 **Secure by Design**: PHI sanitization, zone guards, encrypted keyvault
+    - 📊 **Variable Registry**: Deterministic variable catalog with presence warnings
+    - � **Study-Specific**: One study, fully processed, always available
 
     #### Getting Started
 
     1. **Login** with your credentials
-    2. **Configure** your LLM and data sources
-    3. **Ask questions** about your clinical data
+    2. **Configure** your LLM provider (Setup Wizard)
+    3. **Ask questions** about the study data
     4. **Analyze** and export your findings
     """)
 

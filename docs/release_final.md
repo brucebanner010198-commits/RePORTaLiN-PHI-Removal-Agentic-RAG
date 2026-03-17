@@ -7,11 +7,13 @@
 ## Overview
 
 RePORTaLiN v0.12.0 is the first production-ready release of the **local mode** pipeline.
-It converts a clinical-trial Trio (Dataset, Annotated PDF, Data Dictionary) into a
+It converts a single clinical-trial Trio (Dataset, Annotated PDF, Data Dictionary) into a
 privacy-compliant, de-identified, semantically searchable knowledge base with
 evidence-grounded Q&A and variable exposure.
 
-**This release covers local mode only (§1A).** HPC mode (§1B) is deferred to v0.13.0 / RC2.
+**This release covers single-study local mode only.** The user provides the LLM;
+the system provides study-specific RAG, grounded retrieval, and deterministic warnings.
+HPC mode, upload flow, and multi-study support are deferred to future phases.
 
 ---
 
@@ -143,5 +145,7 @@ make ci       # lint + typecheck + test + audit
 | Item | Target |
 |---|---|
 | Dependency version bumps (cryptography, pypdf, Pillow, etc.) | v0.12.1 |
-| HPC mode validation (Singularity, SLURM, vLLM) | v0.13.0 / RC2 |
-| Full Indo-VAP data run with captured artifacts | v0.13.0 |
+| Single-study architecture rewrite (Phase 0) | v0.13.0 |
+| Embeddings + vector DB (Phase 10) | v0.13.0 |
+| Retrieval pipeline + pluggable LLM (Phase 11) | v0.13.0 |
+| Upload flow, multi-study, HPC (Phase 14 — future) | TBD |

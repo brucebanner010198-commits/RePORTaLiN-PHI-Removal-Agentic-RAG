@@ -1,5 +1,5 @@
 # RePORTaLiN v2.0 Configuration
-# YAML-based runtime configuration for HPC deployment
+# YAML-based runtime configuration (single-study local mode)
 
 # ============================================================
 # Application Settings
@@ -57,7 +57,7 @@ llm:
     max_tokens: 4096
     temperature: 0.7
 
-  # vLLM settings (HPC mode — OpenAI-compatible endpoint)
+  # vLLM settings (Future — Phase 14, HPC mode — OpenAI-compatible endpoint)
   vllm:
     base_url: http://localhost:8000/v1
     model: meta-llama/Llama-3-8B-Instruct
@@ -145,17 +145,6 @@ web:
     timeout_minutes: 60
     max_sessions_per_user: 5
 
-  # Upload settings
-  upload:
-    max_file_size_mb: 100
-    allowed_extensions:
-      - csv
-      - xlsx
-      - xls
-      - json
-      - pdf
-      - txt
-
 # ============================================================
 # Security Configuration
 # ============================================================
@@ -210,7 +199,7 @@ paths:
   sessions_dir: /tmp/reportalin_sessions
 
 # ============================================================
-# HPC/SLURM Configuration
+# HPC/SLURM Configuration (Future — Phase 14, not used in single-study mode)
 # ============================================================
 hpc:
   # SLURM settings

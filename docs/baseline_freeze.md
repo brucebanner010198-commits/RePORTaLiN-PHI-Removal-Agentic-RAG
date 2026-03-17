@@ -58,16 +58,16 @@ uv run python main.py --enable-deidentification # Legacy Step 2 (Fernet)
 
 ---
 
-## 3. Current HPC Run Flow
+## 3. HPC Run Flow (Future — Phase 14)
 
 | Component | Location | Status |
 |---|---|---|
-| Singularity definition | `singularity/reportalin_v2.def` | Present (not yet validated on HPC) |
+| Singularity definition | `singularity/reportalin_v2.def` | Present (not validated; deferred to Phase 14) |
 | Entrypoint | `singularity/entrypoint.sh` | Present |
 | SLURM submit script | `slurm/submit_reportalin.sbatch` | Present |
 | vLLM config | `config/config.yaml` → `llm.vllm` | `base_url: http://localhost:8000/v1` |
 
-**HPC is not yet tested end-to-end. Local mode is the current focus.**
+**HPC, upload flow, and multi-study support are future work (Phase 14). Single-study local mode is the current focus.**
 
 ---
 

@@ -18,7 +18,7 @@
 [project]
 name = "reportalin"
 dynamic = ["version"]
-description = "RePORTaLiN: Clinical Research Data De-identification and Analysis Platform with Agentic RAG"
+description = "RePORTaLiN: Single-Study Privacy-First RAG for Clinical Research Data"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
@@ -103,7 +103,7 @@ dependencies = [
     "google-generativeai>=0.8.3,<1.0.0",
     "httpx>=0.27.0,<1.0.0",
     # -------------------------------------------------------------------------
-    # Agentic RAG Orchestration (v2.0)
+    # RAG Orchestration (v2.0)
     # -------------------------------------------------------------------------
     "langgraph>=0.2.0,<1.0.0",
     "langchain-core>=0.3.0,<1.0.0",

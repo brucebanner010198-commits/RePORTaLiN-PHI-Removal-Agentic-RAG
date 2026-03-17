@@ -7,14 +7,18 @@ General Questions
 What is RePORTaLiN?
 ~~~~~~~~~~~~~~~~~~~
 
-RePORTaLiN (Regional Prospective Observational Research for Tuberculosis Analysis in India) is a comprehensive data extraction and harmonization pipeline for tuberculosis research studies. It automates the extraction, validation, and de-identification of clinical trial data from PDF forms and Excel datasets.
+RePORTaLiN is a **single-study, privacy-first, local-first RAG system** for one
+already-existing clinical research study. It processes one fixed study under
+``data/raw/{STUDY_NAME}/`` and provides extraction, sanitization, chunking,
+retrieval, and grounded Q&A. The user provides the LLM; the system provides
+study-specific RAG context.
 
 Who should use RePORTaLiN?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Clinical research teams conducting TB studies
-* Data managers handling multi-center trials
-* Researchers requiring de-identified datasets
+* Clinical research teams analysing one study's data via grounded RAG
+* Data managers requiring de-identified datasets with audit trails
+* Researchers needing privacy-compliant, citation-backed answers
 * Organizations needing regulatory-compliant data processing
 
 What data formats does it support?

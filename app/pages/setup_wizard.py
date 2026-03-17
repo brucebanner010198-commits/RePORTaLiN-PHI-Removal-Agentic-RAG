@@ -225,11 +225,11 @@ def render_data_config_step():
     st.subheader("Step 2: Configure Data Sources")
 
     st.markdown("""
-    Configure paths to your data indexes and user data.
+    Configure paths to your study data and indexes.
 
     **Index Types:**
     - **Global Index**: Pre-built index of study protocols and documentation (read-only)
-    - **Session Index**: Temporary index for BYO-Data (created per session)
+    - **Session Index**: Temporary index for the current session
     """)
 
     # Global index configuration
@@ -251,7 +251,7 @@ def render_data_config_step():
         st.warning("⚠️ Global index not found at this path")
 
     # User data configuration
-    st.markdown("### User Data (BYO-Data)")
+    st.markdown("### Study Data Path")
 
     default_data = PROJECT_ROOT / "data"
     user_data_path = st.text_input(

@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Clinical data processing pipeline for RePORTaLiN.
+"""Clinical data processing pipeline for RePORTaLiN (single-study mode).
 
-This module provides the main entry point for the RePORTaLiN (Report India)
-clinical study data processing pipeline. It orchestrates a multi-step workflow
-that transforms raw Excel datasets into clean, structured, de-identified JSONL
-records suitable for analysis and vector database ingestion.
+This module provides the main entry point for the RePORTaLiN clinical study
+data processing pipeline. It orchestrates a multi-step workflow that transforms
+raw study data from one fixed study under ``data/raw/{STUDY_NAME}/`` into clean,
+structured, de-identified JSONL records suitable for analysis and vector database
+ingestion.
+
+The system processes one study only. The user provides the LLM; the system
+provides study-specific RAG, chunking, vector DB, retrieval, grounding, and
+deterministic warnings.
 
 The pipeline consists of the following stages:
     1. **Dictionary Loading (Step 0):** Parse and validate the data dictionary

@@ -1,5 +1,5 @@
 # config.py
-"""Centralized configuration management for RePORTaLiN with dynamic study detection.
+"""Centralized configuration management for RePORTaLiN (single-study mode).
 
 This module serves as the single source of truth for all configuration settings,
 file paths, and directory structures used throughout the RePORTaLiN pipeline. It
@@ -7,10 +7,11 @@ implements a fail-fast validation philosophy to catch configuration errors early
 before any data processing begins.
 
 Architecture Philosophy:
-    **Convention over Configuration**: The module auto-detects the active study
-    from the directory structure (e.g., `data/raw/Indo-VAP/`) rather than requiring
-    manual configuration. This reduces setup friction while maintaining flexibility
-    for multi-study deployments.
+    **Single-Study Mode**: The module auto-detects the one active study
+    from the directory structure (e.g., `data/raw/Indo-VAP/`). There is only
+    one active study at a time. The user provides the LLM; the system provides
+    study-specific RAG, chunking, vector DB, retrieval, grounding, and
+    deterministic warnings.
 
     **Fail-Fast Validation**: The `validate_config()` function checks all critical
     paths at startup and raises descriptive errors immediately if anything is
@@ -52,8 +53,9 @@ Study Detection Algorithm:
     1. Scan `data/raw/` directory for subdirectories
     2. Exclude system directories (`.backup`, `.DS_Store`, etc.)
     3. Check each candidate for a `datasets/` subdirectory
-    4. Return first valid study name (alphabetically sorted)
+    4. Return the single valid study name (alphabetically sorted, first match)
     5. Fall back to `DEFAULT_DATASET_NAME` ("Indo-VAP") if none found
+    6. Only one study is active at a time (single-study mode)
 
 Vector Database Integration:
     FAISS, sentence-transformers, and BM25 were removed in v0.12.
@@ -493,7 +495,7 @@ DEFAULT_SEARCH_LIMIT = 10
 # LOCAL LLM CONFIGURATION (llama-cpp-python)
 # ============================================================================
 # Added: December 8, 2025
-# Purpose: Phase 3 local LLM inference for air-gapped HPC environments
+# Purpose: Local LLM inference via llama-cpp-python (user-provided model)
 
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 """Directory containing GGUF model files."""
@@ -559,7 +561,7 @@ LLM_CPU_THREADS = None
 """
 Number of CPU threads for inference.
 None = auto-detect (uses all available cores).
-Set explicitly for HPC job scheduler compatibility.
+Set explicitly if needed for resource-constrained environments.
 """
 
 # Generation Parameters

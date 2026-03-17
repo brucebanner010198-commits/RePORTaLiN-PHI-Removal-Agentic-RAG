@@ -1,6 +1,6 @@
-# Gap Analysis — RePORTaLiN v0.11.0 (Updated 2026-03-09)
+# Gap Analysis — RePORTaLiN v0.11.0 (Updated 2026-03-17, Single-Study Mode)
 
-> Updated after test-fixing iteration. **590 tests passing, 0 failures.**
+> Updated after single-study rewrite. **590 tests passing, 0 failures.**
 
 ---
 
@@ -61,6 +61,7 @@
 | Variables (API-backed) | ✅ Working | `app/pages/variables_page.py` |
 | Analyst Dashboard | ✅ Working | `app/pages/analyst_dashboard.py` |
 | Setup Wizard | ✅ Working | `app/pages/setup_wizard.py` |
+| Study Intake | ⛔ Deleted | Removed — not used in single-study mode |
 
 ---
 

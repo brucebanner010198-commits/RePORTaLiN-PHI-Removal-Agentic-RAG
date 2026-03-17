@@ -6,8 +6,8 @@
 
 ## 1. Scope
 
-RC1 covers **local mode only** (§1A of `main.instructions.md`).
-HPC mode (§1B) is deferred to RC2.
+RC1 covers **single-study local mode only**.
+HPC mode, upload flow, and multi-study support are deferred to future phases (Phase 14).
 
 ### What RC1 includes
 
@@ -33,10 +33,11 @@ HPC mode (§1B) is deferred to RC2.
 
 | Component | Status | Target |
 |---|---|---|
-| HPC deployment (Singularity/SLURM) | Not validated | RC2 |
-| vLLM backend integration testing | Not validated | RC2 |
-| Full Indo-VAP data run (artifacts) | Not yet captured | RC2 |
-| `pip-audit` CI gate | Makefile target exists | RC2 |
+| Upload flow / multi-study | Not in scope | Phase 14 (future) |
+| HPC deployment (Singularity/SLURM) | Not validated | Phase 14 (future) |
+| vLLM backend integration testing | Not validated | Phase 14 (future) |
+| Full Indo-VAP data run (artifacts) | Not yet captured | Next phase |
+| `pip-audit` CI gate | Makefile target exists | Next phase |
 
 ---
 
@@ -173,4 +174,4 @@ Source of truth: `scripts/artifact_versions.py`
 - [x] **Step 8:** Update operational docs (pipeline, rebuild, cleanup, security verification)
 - [x] **Step 9:** Focused security review (path controls, keyvault isolation, API logging, prompt integrity, dep scan)
 - [x] **Step 10:** Final release + handoff
-- [ ] **RC2:** HPC mode validation (Singularity, SLURM, vLLM backend)
+- [ ] **RC2:** HPC mode and multi-study generalization (Phase 14 — future)

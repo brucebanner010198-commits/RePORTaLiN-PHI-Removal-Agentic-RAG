@@ -7,7 +7,7 @@
 [![Privacy-Aware](https://img.shields.io/badge/Privacy-Aware-blue.svg)](https://www.hhs.gov/hipaa/index.html)
 [![Multi-Regulation Support](https://img.shields.io/badge/Regulations-14%20Countries-green.svg)](https://gdpr.eu/)
 
-A robust data processing pipeline for clinical research data with advanced de-identification and privacy compliance features.
+A single-study, privacy-first, local-first RAG system for clinical research data with advanced de-identification and retrieval-augmented generation.
 
 > 📚 **For comprehensive documentation, usage guides, and API references, see [Documentation](#documentation)**
 
@@ -26,11 +26,15 @@ A robust data processing pipeline for clinical research data with advanced de-id
 
 ## Overview
 
-RePORTaLiN is a comprehensive data processing system designed for handling sensitive clinical research data. It provides:
+RePORTaLiN is a **single-study, privacy-first, local-first RAG system** for one already-existing clinical study. It processes one fixed study under `data/raw/{STUDY_NAME}/` and provides:
 
-- **Data Dictionary Processing**: Automated loading and validation of study data dictionaries
+- **Data Dictionary Processing**: Automated loading and validation of the study data dictionary
 - **Data Extraction**: Excel to JSONL conversion with validation
+- **PDF Extraction**: Annotated PDF forms to structured JSONL
 - **De-identification**: Advanced PHI/PII detection and pseudonymization with country-specific privacy regulations
+- **Variable Registry**: Deterministic variable catalog with presence flags
+- **Chunking**: Structure-aware chunking for retrieval
+- **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific RAG, grounded retrieval, citations, and deterministic warnings
 - **Security**: Encryption by default, secure key management, and audit trails
 
 ## Key Features
@@ -502,24 +506,14 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ---
 
-**Version**: See `__version__.py` | **Status**: Beta (Active Development)
+**Version**: See `__version__.py` | **Status**: Beta (Active Development — Single-Study Mode)
 
 **Latest Updates**:
 
-- **Documentation Enhancement**: Complete Sphinx documentation audit and version alignment
-- **Version Management**: Hybrid version management system with conventional commits
-- **Public API**: Explicit ``__all__`` exports across all modules
-- **Type Safety**: Complete type annotations and validation
-- **Configuration**: Enhanced validation and error handling utilities
+- **Single-Study Mode**: Architecture aligned to one fixed study under `data/raw/{STUDY_NAME}/`
+- **Pluggable LLM**: User provides the LLM; system provides study-specific RAG and grounded retrieval
+- **Upload flow removed**: Multi-study support, upload, merge/skip deferred to Phase 14 (future)
 - **De-identification**: Country-specific privacy compliance (14 countries)
-- **Logging**: Thread-safe, optimized logging with verbose mode
 - **Pipeline**: Complete end-to-end workflow with error recovery
-- See [Changelog](docs/sphinx/changelog.rst) for complete version history
-
-**Previous Updates**:
-- v0.2.0: Hybrid version management system implementation
-- Enhanced modules with explicit public APIs and comprehensive documentation
-- Security enhancements and country-specific privacy compliance
-- Performance optimizations and type safety improvements
 
 This project is part of the RePORTaLiN (Report India Clinical Study) consortium.

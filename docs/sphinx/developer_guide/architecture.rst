@@ -6,7 +6,11 @@ This document describes the technical architecture of the RePORTaLiN data pipeli
 System Overview
 ---------------
 
-RePORTaLiN is built as a modular pipeline with clear separation of concerns:
+RePORTaLiN is a **single-study, privacy-first, local-first RAG system**. It
+processes one fixed study under ``data/raw/{STUDY_NAME}/`` and is built as a
+modular pipeline with clear separation of concerns. The user provides the LLM;
+the system provides study-specific extraction, sanitization, chunking, retrieval,
+and grounded citations.
 
 .. code-block:: text
 
@@ -390,9 +394,9 @@ Resource Requirements
 Scalability
 ~~~~~~~~~~~
 
-* Horizontal: Run multiple instances for different studies
 * Vertical: Increase batch size and worker count
 * Caching: Reduce redundant LLM calls
+* Multi-study: Future work (Phase 14) — not part of current single-study architecture
 
 Security
 ~~~~~~~~
@@ -402,13 +406,13 @@ Security
 * Encrypted data at rest (when required)
 * Audit logging for compliance
 
-Future Enhancements
--------------------
+Future Enhancements (Phase 14)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Planned Features
-~~~~~~~~~~~~~~~~
+These features are **out of current scope** and deferred to Phase 14:
 
-* Web interface for pipeline management
+* Upload flow and multi-study support
+* HPC deployment (Singularity, SLURM, vLLM)
 * Real-time processing dashboard
 * Advanced validation rules engine
 * Multi-language support

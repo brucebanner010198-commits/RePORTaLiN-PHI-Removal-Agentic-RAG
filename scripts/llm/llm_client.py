@@ -2,7 +2,7 @@
 
 Phase 9 (main.instructions.md §1A/§1B):
   Local mode  → cloud API (OpenAI, Anthropic, Google, any OpenAI-compatible)
-  HPC mode    → vLLM OpenAI-compatible endpoint (base_url differs, same SDK)
+  Future      → vLLM OpenAI-compatible endpoint (Phase 14, HPC)
 
 Design:
   get_llm_callable() reads config once, returns a plain function:

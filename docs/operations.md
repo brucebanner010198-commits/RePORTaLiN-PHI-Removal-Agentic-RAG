@@ -1,6 +1,6 @@
-# Operational Runbook — RePORTaLiN v0.12.0
+# Operational Runbook — RePORTaLiN v0.12.0 (Single-Study Mode)
 
-> Step 8 deliverable. Updated 2026-03-09.
+> Step 8 deliverable. Updated 2026-03-17 (Phase 0 — single-study rewrite).
 
 ---
 
@@ -12,7 +12,7 @@
 | `uv` package manager | `uv --version` |
 | Dependencies synced | `uv sync --all-groups` |
 | LLM API key set | `echo $ANTHROPIC_API_KEY` (or whichever provider is configured) |
-| Trio data in `data/raw/` | At least one study directory with `datasets/`, `annotated_pdfs/`, `data_dictionary/` |
+| Single study in `data/raw/` | One study directory with `datasets/`, `annotated_pdfs/`, `data_dictionary/` |
 
 Quick env check:
 
@@ -258,13 +258,14 @@ Key environment variables:
 |---|---|---|
 | `OPENAI_API_KEY` | OpenAI API authentication | Required |
 | `LLM_PROVIDER` | LLM backend selection | `openai` (from config.yaml) |
-| `VLLM_BASE_URL` | vLLM endpoint (HPC mode) | `http://localhost:8000/v1` |
+| `VLLM_BASE_URL` | vLLM endpoint (future — Phase 14) | `http://localhost:8000/v1` |
 | `REPORTALIN_INDEX_DIR` | Override index directory | `output/{study}/index` |
 | `REPORTALIN_REGISTRY_PATH` | Override registry directory | `output/{study}/clean/variables` |
 
 ### Study detection
 
-`config.py` auto-detects the active study from `data/raw/` directory structure.
+`config.py` auto-detects the single active study from `data/raw/` directory structure.
+There is one active study only (single-study mode).
 Override: set `DEFAULT_DATASET_NAME` in `config.py` or place study data in `data/raw/{study_name}/`.
 
 ### Ports

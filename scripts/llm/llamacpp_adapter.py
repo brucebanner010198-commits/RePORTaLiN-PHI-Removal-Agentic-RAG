@@ -2,7 +2,7 @@
 
 This module implements the BaseLLMAdapter interface for llama-cpp-python,
 enabling local inference of GGUF models on CPU or GPU without internet
-connectivity. Designed for air-gapped HPC environments.
+connectivity. Designed for local-first, privacy-first environments.
 
 Architecture:
     The LlamaCppAdapter wraps llama-cpp-python to provide:
@@ -19,7 +19,7 @@ Key Features:
     - GPU acceleration with CPU fallback
     - Streaming generation support
     - Compatible with Llama 2, Llama 3, Mistral, etc.
-    - Memory management for HPC constraints
+    - Memory management for resource-constrained environments
 
 Configuration:
     - model_path: Path to GGUF model file

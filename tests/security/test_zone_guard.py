@@ -111,10 +111,10 @@ class TestValidatePaths:
         validate_paths([clean_path], require_clean=True)
 
 
-# ── Multi-study scoping ─────────────────────────────────────────────────
+# ── Study-scoped path validation ─────────────────────────────────────────
 
 
-class TestMultiStudyScoping:
+class TestStudyScopedPaths:
     """Verify study-scoped paths contain the study name."""
 
     def test_default_study_in_clean(self) -> None:

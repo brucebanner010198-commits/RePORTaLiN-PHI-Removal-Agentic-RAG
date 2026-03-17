@@ -407,27 +407,6 @@ body {
 }
 
 /* ==========================================================================
-   File Upload Styles
-   ========================================================================== */
-
-.stFileUploader {
-    border: 2px dashed var(--border-color);
-    border-radius: var(--radius-lg);
-    padding: var(--spacing-xl);
-    text-align: center;
-    transition: all var(--transition-normal);
-}
-
-.stFileUploader:hover {
-    border-color: var(--primary-color);
-    background: rgba(30, 136, 229, 0.02);
-}
-
-.stFileUploader [data-testid="stFileUploaderDropzone"] {
-    background: transparent;
-}
-
-/* ==========================================================================
    Code Block Styles
    ========================================================================== */
 
@@ -477,8 +456,7 @@ pre code {
 
 @media print {
     [data-testid="stSidebar"],
-    .stButton,
-    .stFileUploader {
+    .stButton {
         display: none !important;
     }
 
