@@ -85,9 +85,9 @@ Examples:
 
 .. code-block:: python
 
-   # tests/unit/test_extract_data.py
+   # tests/test_dataset_extraction.py
 
-   def test_extract_from_pdf_success():
+   def test_extract_excel_success():
        """Test successful PDF extraction."""
        pass
 
@@ -110,11 +110,11 @@ Unit Test Example
 
 .. code-block:: python
 
-   # tests/unit/test_extract_data.py
+   # tests/unit/test_extract_dataset.py
 
    import pytest
    from unittest.mock import Mock, patch
-   from scripts.extract_data import extract_field_from_text
+   from scripts.extract_dataset import clean_record_for_json
 
 
    def test_extract_field_from_text_success():
@@ -161,7 +161,7 @@ Integration Test Example
    import pytest
    import pandas as pd
    from scripts.load_dictionary import load_data_dictionary
-   from scripts.extract_data import extract_from_excel
+   from scripts.extract_dataset import extract_datasets_to_session_tmp
 
 
    @pytest.fixture
@@ -277,7 +277,7 @@ Use mocks to isolate tests from external services:
    from unittest.mock import Mock, patch, MagicMock
 
 
-   @patch('scripts.extract_data.call_llm_api')
+   @patch('scripts.extraction.extract_dataset.process_excel_file')
    def test_extract_with_llm_mock(mock_llm):
        """Test extraction with mocked LLM."""
        # Configure mock
@@ -510,10 +510,10 @@ Basic Test Execution
    pytest -v
 
    # Run specific test file
-   pytest tests/unit/test_extract_data.py
+   pytest tests/test_dataset_extraction.py
 
    # Run specific test
-   pytest tests/unit/test_extract_data.py::test_extract_from_pdf_success
+   pytest tests/test_dataset_extraction.py::test_extract_excel_success
 
    # Run tests matching pattern
    pytest -k "extract"

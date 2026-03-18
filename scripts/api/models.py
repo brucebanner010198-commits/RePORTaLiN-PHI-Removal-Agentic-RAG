@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 class QueryRequest(BaseModel):
     """POST /query request body."""
 
-    study_id: str = Field(description="Study identifier")
+    study_id: str = Field(default="", description="Study identifier (defaults to configured study)")
     question: str = Field(min_length=1, max_length=2000, description="User question")
 
 

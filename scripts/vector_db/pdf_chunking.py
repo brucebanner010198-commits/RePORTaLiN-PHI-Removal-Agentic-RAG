@@ -155,7 +155,7 @@ For 30 PDFs (~100 pages total):
 **Dependencies:**
 - pypdf: Basic PDF text extraction (optional)
 - pdfplumber: Advanced extraction with tables/forms (optional)
-- TextChunker: Token counting and fixed-size splitting (jsonl_chunking_nl.py)
+- TextChunker: Token counting and fixed-size splitting (clean_chunker.py)
 - logging_system: Centralized logging with verbose mode
 
 **Error Handling:**
@@ -177,7 +177,7 @@ Initialization parameters:
 - verbose: Enable detailed logging (default: False)
 
 See Also:
-    jsonl_chunking_nl.TextChunker: Fixed-size chunking and token counting
+    clean_chunker.TextChunker: Fixed-size chunking and token counting
     clean_chunker.py: Clean JSONL chunking for downstream indexing
 
 Note:
@@ -215,7 +215,7 @@ except ImportError:
 # Import centralized logging
 from scripts.utils import logging_system as log
 
-from .jsonl_chunking_nl import TextChunk, TextChunker
+from .clean_chunker import TextChunk, TextChunker
 
 logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()

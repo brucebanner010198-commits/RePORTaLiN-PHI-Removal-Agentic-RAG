@@ -44,7 +44,7 @@ Dictionary Loading
 Data Extraction
 ~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.extract_data
+.. automodule:: scripts.extraction.extract_dataset
    :members:
    :undoc-members:
    :show-inheritance:
@@ -111,14 +111,6 @@ PDF Chunking
 ~~~~~~~~~~~~
 
 .. automodule:: scripts.vector_db.pdf_chunking
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-JSONL Chunking
-~~~~~~~~~~~~~~
-
-.. automodule:: scripts.vector_db.jsonl_chunking_nl
    :members:
    :undoc-members:
    :show-inheritance:

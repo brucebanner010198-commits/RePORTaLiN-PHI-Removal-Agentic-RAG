@@ -60,7 +60,7 @@ Extract data from annotated PDF case report forms:
 
 .. code-block:: bash
 
-   python scripts/extract_data.py
+   python main.py --extract-datasets
 
 The extraction process:
 

@@ -17,8 +17,8 @@ GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
 
 def generate_excel_golden() -> None:
-    """Run extract_data.process_excel_file against fixture → golden/excel/."""
-    from scripts.extract_data import process_excel_file
+    """Run extract_dataset.process_excel_file against fixture → golden/excel/."""
+    from scripts.extract_dataset import process_excel_file
 
     xlsx = FIXTURE_DIR / "datasets" / "test_enrollment.xlsx"
     out = GOLDEN_DIR / "excel"

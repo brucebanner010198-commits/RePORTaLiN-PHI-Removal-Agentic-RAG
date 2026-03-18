@@ -127,7 +127,8 @@ def _get_llm_generate() -> Any:
         return get_llm_callable()
     except Exception as exc:
         logger.error(
-            "LLM client init FAILED: %s — set ANTHROPIC_API_KEY (or appropriate key for your provider)",
+            "LLM client init FAILED: %s — ensure llama-cpp-python is installed "
+            "or set LLM_PROVIDER + API key for a cloud provider",
             exc,
         )
 

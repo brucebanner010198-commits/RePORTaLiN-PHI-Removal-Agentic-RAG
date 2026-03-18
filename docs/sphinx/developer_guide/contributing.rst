@@ -283,19 +283,20 @@ Example Test:
 
 .. code-block:: python
 
-   # tests/test_extract_data.py
+   # tests/test_extract_dataset.py
 
    import pytest
-   from scripts.extract_data import extract_from_pdf
+   from scripts.extract_dataset import process_excel_file
 
 
-   def test_extract_from_pdf_success():
-       """Test successful PDF extraction."""
-       result = extract_from_pdf("tests/fixtures/sample.pdf")
+   def test_process_excel_file_success(tmp_path):
+       """Test successful Excel extraction."""
+       xlsx = Path("tests/fixtures/trio_min/datasets/test_enrollment.xlsx")
+       success, count, err = process_excel_file(xlsx, str(tmp_path))
 
-       assert result is not None
-       assert "patient_id" in result
-       assert len(result) > 0
+       assert success
+       assert count > 0
+       assert err is None
 
 
    def test_extract_from_pdf_invalid_file():
@@ -327,10 +328,10 @@ Running Tests
    pytest --cov=scripts --cov-report=html
 
    # Run specific test file
-   pytest tests/test_extract_data.py
+   pytest tests/test_dataset_extraction.py
 
    # Run specific test
-   pytest tests/test_extract_data.py::test_extract_from_pdf_success
+   pytest tests/test_dataset_extraction.py::test_extract_excel_success
 
    # Run with verbose output
    pytest -v

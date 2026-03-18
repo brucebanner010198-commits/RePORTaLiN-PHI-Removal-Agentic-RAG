@@ -25,7 +25,7 @@ The pipeline consists of the following stages:
        per-form schemas from clean Trio sources.
     6. **Chunking (Step 5):** Chunk clean JSONL for downstream indexing.
     7. **Index Build (Step 6):** Embed chunks with sentence-transformers and
-       persist a FAISS ``IndexFlatIP`` index for retrieval (Phase 10).
+       persist a FAISS ``IndexFlatIP`` index for retrieval.
 
 Architecture:
     The pipeline follows a fail-fast philosophy. Each step is wrapped in error
@@ -65,8 +65,8 @@ Notes:
 See Also:
     config.py: Central configuration and path management
     scripts.load_dictionary: Data dictionary parsing logic
-    scripts.extract_data: Excel to JSONL conversion
-    scripts.security.phi_sanitizer: Canonical PHI sanitization (Phase 6)
+    scripts.extract_dataset: Canonical dataset extraction (secure temp dir)
+    scripts.security.phi_sanitizer: Canonical PHI sanitization
 """
 
 import argparse
@@ -77,11 +77,13 @@ from pathlib import Path
 from typing import Any
 
 import config
-from scripts.extract_data import extract_excel_to_jsonl
-from scripts.extract_dataset import extract_datasets_to_session_tmp
-from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+from scripts.extraction.extract_dataset import (
+    extract_datasets_to_session_tmp,
+    extract_excel_to_jsonl,
+)
+from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
+from scripts.extraction.load_dictionary import load_study_dictionary
 from scripts.intake.trio_bundle import build_initial_trio_bundle
-from scripts.load_dictionary import load_study_dictionary
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 from scripts.utils import logging_system as log
 from scripts.variables.form_schema_builder import build_form_schemas
@@ -262,7 +264,7 @@ def main() -> None:
         run_step: Wrapper for individual pipeline steps with error handling
         config.validate_config: Validates directory structure and settings
         scripts.load_dictionary.load_study_dictionary: Step 0 implementation
-        scripts.extract_data.extract_excel_to_jsonl: Step 1 implementation
+        scripts.extract_dataset.extract_datasets_to_session_tmp: Extraction implementation
         scripts.security.phi_sanitizer.sanitize_raw_jsonl: Step 3 implementation
     """
     parser = argparse.ArgumentParser(
@@ -298,11 +300,11 @@ For detailed documentation, see the Sphinx docs or README.md
         "Default: Simple mode (INFO level, minimal console output)",
     )
 
-    # Phase 3/4/5: PHI sanitization + Variable registry + Indexing
+    # PHI sanitization + Variable registry + Indexing
     parser.add_argument(
         "--build-bundle",
         action="store_true",
-        help="Build initial Trio bundle skeleton from dictionary + PDF outputs (Phase 4)",
+        help="Build initial Trio bundle skeleton from dictionary + PDF outputs",
     )
     parser.add_argument(
         "--sanitize",
@@ -322,7 +324,7 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-index",
         action="store_true",
-        help="Chunk clean JSONL and build FAISS index for retrieval (Phase 10)",
+        help="Chunk clean JSONL and build FAISS index for retrieval",
     )
     parser.add_argument(
         "--pipeline",
@@ -334,11 +336,11 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--extract-pdfs", action="store_true", help="Extract annotated PDFs to JSONL format"
     )
-    # Phase 5: Dataset extraction to secure temporary processing environment
+    # Dataset extraction to secure temporary processing environment
     parser.add_argument(
         "--extract-datasets",
         action="store_true",
-        help="Phase 5: Extract raw datasets to OS-managed secure temp dir (not permanent output tree)",
+        help="Extract raw datasets to OS-managed secure temp dir (not permanent output tree)",
     )
     # Enable shell completion if available
     if ARGCOMPLETE_AVAILABLE:
@@ -346,19 +348,21 @@ For detailed documentation, see the Sphinx docs or README.md
 
     args = parser.parse_args()
 
-    # --build-bundle (Phase 4): dictionary + PDF only, NO dataset extraction.
+    # --build-bundle: dictionary + PDF only, NO dataset extraction.
     # Automatically enables dictionary loading and PDF extraction, but
-    # explicitly skips dataset extraction to avoid producing Phase 5 artifacts.
+    # explicitly skips dataset extraction to avoid producing unsanitized artifacts.
     if args.build_bundle:
         args.skip_dictionary = False
         args.extract_pdfs = True
-        args.skip_extraction = True  # NO dataset extraction in Phase 4
+        args.skip_extraction = True  # NO dataset extraction in bundle-only mode
 
-    # --pipeline expands to the full §2.2 chain:
-    #   Extract(0+1) → PDFs(1b) → Bundle(2) → Sanitize(3) → Registry(4) → Index(5)
+    # --pipeline expands to the full chain:
+    #   Dict(0) → TempExtract → PDFs(1b) → Bundle → Sanitize → Registry → Index
+    # Step 1 (extract_excel_to_jsonl) is SKIPPED — it writes PHI to the
+    # permanent output tree.  Secure temp extraction replaces it.
     if args.pipeline:
         args.skip_dictionary = False
-        args.skip_extraction = False
+        args.skip_extraction = True  # Secure temp extraction replaces Step 1
         args.extract_pdfs = True
         args.extract_datasets = True
         args.build_bundle = True
@@ -417,7 +421,13 @@ For detailed documentation, see the Sphinx docs or README.md
         log.info("--- Skipping Step 0: Data Dictionary Loading ---")
 
     if not args.skip_extraction:
-        run_step("Step 1: Extracting Raw Data to JSONL", extract_excel_to_jsonl)
+        # DEPRECATED: Step 1 writes PHI to the permanent output tree.
+        # Use --pipeline instead, which uses secure temp extraction.
+        log.warning(
+            "Step 1 (extract_excel_to_jsonl) writes PHI to the permanent output "
+            "tree. Use --pipeline instead, which uses secure temp extraction."
+        )
+        run_step("Step 1: Extracting Raw Data to JSONL (DEPRECATED)", extract_excel_to_jsonl)
     else:
         log.info("--- Skipping Step 1: Data Extraction ---")
 
@@ -425,21 +435,21 @@ For detailed documentation, see the Sphinx docs or README.md
     if args.extract_pdfs:
         run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
 
-    # Phase 5: Extract raw datasets to secure OS-managed temporary directory.
+    # Extract raw datasets to secure OS-managed temporary directory.
     # Outputs go to a tempfile.TemporaryDirectory — NOT to the permanent output tree.
-    # These are still sensitive and must go through Phase 6 sanitization.
-    # The temp dir is kept alive for Phase 6 to consume, then cleaned up.
+    # These are still sensitive and must go through PHI sanitization.
+    # The temp dir is kept alive for the sanitizer to consume, then cleaned up.
     phase5_result = None
     if args.extract_datasets:
         phase5_result = run_step(
-            "Phase 5: Dataset Extraction to Secure Temp",
+            "Dataset Extraction to Secure Temp",
             extract_datasets_to_session_tmp,
         )
         if phase5_result and phase5_result.get("output_dir"):
-            log.info(f"Phase 5 temp workspace: {phase5_result['output_dir']}")
-            log.info("Temp dir will persist until Phase 6 consumes it or pipeline exits.")
+            log.info(f"Temp workspace: {phase5_result['output_dir']}")
+            log.info("Temp dir will persist until sanitization consumes it or pipeline exits.")
 
-    # Phase 4: Build initial Trio bundle skeleton (dictionary + PDF only, no dataset)
+    # Build initial Trio bundle skeleton (dictionary + PDF only, no dataset)
     if args.build_bundle:
 
         def run_bundle():
@@ -463,14 +473,24 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 2: Building Initial Trio Bundle Skeleton", run_bundle)
 
-    # Phase 3: Offline PHI sanitization (raw → clean dataset JSONL)
+    # Offline PHI sanitization (raw → clean dataset JSONL)
     if args.sanitize:
 
         def run_sanitization():
-            # Only walk the raw dataset extractions dir — NOT the entire study
-            # output root (which would re-walk already-clean artifacts and
-            # cause double-nesting under clean/jsonl/clean/jsonl/...).
-            raw = Path(config.DATASET_EXTRACTIONS_DIR)  # output/{STUDY}/datasets/
+            # When secure temp extraction ran, it extracted datasets into an
+            # OS temp dir.  The sanitizer reads from that temp dir — NOT from
+            # the permanent output tree — so that raw PHI never touches
+            # output/{STUDY}/.
+            if phase5_result and phase5_result.get("output_dir"):
+                raw = Path(phase5_result["output_dir"])
+                log.info("Sanitizer reading from secure temp workspace: %s", raw)
+            else:
+                # Fallback: legacy path for --sanitize without --extract-datasets
+                raw = Path(config.DATASET_EXTRACTIONS_DIR)
+                log.warning(
+                    "No secure temp workspace available — falling back to %s",
+                    raw,
+                )
             clean_jsonl = Path(config.STUDY_CLEAN_JSONL_DIR)
             audit = Path(config.STUDY_CLEAN_AUDIT_DIR)
             vault = Path(config.STUDY_KEYVAULT_DIR)
@@ -479,7 +499,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 3: Offline PHI Sanitization", run_sanitization)
 
-    # Phase 4: Variable registry from clean JSONL Trio
+    # Variable registry from clean JSONL Trio
     if args.build_registry:
 
         def run_registry():
@@ -494,7 +514,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4: Building Variable Registry", run_registry)
 
-    # Phase 4b: Per-form variable schemas (dictionary + PDF fusion)
+    # Per-form variable schemas (dictionary + PDF fusion)
     if args.build_schemas:
 
         def run_schemas():
@@ -508,7 +528,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
 
-    # Phase 5: Chunk the full Trio and persist to output/{STUDY}/chunks/
+    # Chunk the full Trio and persist to output/{STUDY}/chunks/
     if args.build_index:
 
         def run_indexing():
@@ -530,7 +550,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
         run_step("Step 5: Chunking Full Trio (Dataset + PDF + Dictionary)", run_indexing)
 
-        # Step 6: Build FAISS index from chunks (Phase 10)
+        # Step 6: Build FAISS index from chunks
         def run_faiss_index():
             chunks_file = Path(config.STUDY_CHUNKS_DIR) / "chunks.jsonl"
             index_dir = Path(config.STUDY_INDEX_DIR)
@@ -556,10 +576,10 @@ For detailed documentation, see the Sphinx docs or README.md
 
     log.info("RePORTaLiN pipeline finished.")
 
-    # Clean up Phase 5 temp workspace (if it was auto-created)
+    # Clean up secure temp workspace (if it was auto-created)
     if phase5_result and phase5_result.get("_tmpdir") is not None:
         phase5_result["_tmpdir"].cleanup()
-        log.info("Phase 5 temp workspace cleaned up.")
+        log.info("Secure temp workspace cleaned up.")
 
 
 if __name__ == "__main__":

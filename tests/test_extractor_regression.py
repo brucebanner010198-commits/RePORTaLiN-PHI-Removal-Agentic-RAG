@@ -54,10 +54,10 @@ def _strip_volatile(record: dict[str, Any], keys: set[str]) -> dict[str, Any]:
 
 
 class TestExcelExtractor:
-    """Lock extract_data output against golden/excel/."""
+    """Lock extract_dataset output against golden/excel/."""
 
     def test_original_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_data import process_excel_file
+        from scripts.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         success, count, err = process_excel_file(xlsx, str(tmp_path))
@@ -69,7 +69,7 @@ class TestExcelExtractor:
         assert actual == golden
 
     def test_cleaned_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_data import process_excel_file
+        from scripts.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))
@@ -80,7 +80,7 @@ class TestExcelExtractor:
 
     def test_cleaned_removes_duplicate_column(self, tmp_path: Path) -> None:
         """Cleaned output must NOT contain the SUBJID2 duplicate column."""
-        from scripts.extract_data import process_excel_file
+        from scripts.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))
@@ -89,7 +89,7 @@ class TestExcelExtractor:
             assert "SUBJID2" not in record, "Duplicate column SUBJID2 not removed"
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.extract_data import process_excel_file
+        from scripts.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))

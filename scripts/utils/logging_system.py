@@ -37,7 +37,7 @@ Typical Usage:
 
         from scripts.utils.logging_system import setup_logging, info, success, error
 
-        setup_logging(module_name='scripts.extract_data', log_level='INFO')
+        setup_logging(module_name='scripts.extract_dataset', log_level='INFO')
         info("Starting data extraction")
         success("Data extraction completed")
         error("Failed to process file", include_log_path=True)
@@ -133,12 +133,11 @@ _logger_lock = threading.Lock()
 # Module to category mapping for organized log structure
 MODULE_CATEGORY_MAP = {
     # Data Cleaning and Processing
-    "scripts.extract_data": "data_cleaning_and_processing",
+    "scripts.extract_dataset": "data_cleaning_and_processing",
     "scripts.load_dictionary": "data_cleaning_and_processing",
     "scripts.security.phi_sanitizer": "data_cleaning_and_processing",
     # RAG - Data Ingestion
     "scripts.vector_db.pdf_chunking": "RAG/data_ingestion",
-    "scripts.vector_db.jsonl_chunking_nl": "RAG/data_ingestion",
     "scripts.vector_db.clean_chunker": "RAG/data_ingestion",
     # Main application
     "__main__": "main",
@@ -297,7 +296,7 @@ def _get_log_category(module_name: str) -> str:
         - main: Main application and unmapped modules
 
     Args:
-        module_name: The full module name (e.g., 'scripts.extract_data',
+        module_name: The full module name (e.g., 'scripts.extraction.extract_dataset',
             'scripts.vector_db.clean_chunker', '__main__').
 
     Returns:
@@ -305,7 +304,7 @@ def _get_log_category(module_name: str) -> str:
         if the module is not found in MODULE_CATEGORY_MAP.
 
     Example:
-        >>> _get_log_category('scripts.extract_data')
+        >>> _get_log_category('scripts.extraction.extract_dataset')
         'data_cleaning_and_processing'
         >>> _get_log_category('scripts.vector_db.clean_chunker')
         'RAG/data_ingestion'
@@ -413,7 +412,7 @@ def setup_logging(
 
     Args:
         module_name: The module name for category mapping (e.g.,
-            'scripts.extract_data', '__main__'). Determines log file location
+            'scripts.extraction.extract_dataset', '__main__'). Determines log file location
             and naming.
         log_level: Logging level as string ('DEBUG', 'INFO', 'WARNING',
             'ERROR', 'CRITICAL'). If None, uses LOG_LEVEL environment
@@ -452,7 +451,7 @@ def setup_logging(
             from scripts.utils.logging_system import setup_logging, info, success
 
             logger = setup_logging(
-                module_name='scripts.extract_data',
+                module_name='scripts.extraction.extract_dataset',
                 log_level='INFO'
             )
             info("Application started")

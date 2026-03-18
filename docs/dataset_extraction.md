@@ -169,8 +169,7 @@ python -m scripts.extract_dataset
 
 | File                              | Role                                        |
 |-----------------------------------|---------------------------------------------|
-| `scripts/extract_dataset.py`      | Phase 5 extraction module                   |
-| `scripts/extract_data.py`         | Legacy extractor (reused helpers only)       |
+| `scripts/extraction/extract_dataset.py` | Canonical extraction module (Phase 5)       |
 | `config.py`                       | `DATASETS_DIR`, `STUDY_NAME` constants       |
 | `main.py`                         | `--extract-datasets` CLI flag               |
 | `tests/test_dataset_extraction.py`| Phase 5 test suite                          |

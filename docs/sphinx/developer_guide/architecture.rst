@@ -124,7 +124,7 @@ Each output record includes provenance metadata (``__sheet__``, ``__table__``,
 Data Extraction
 ~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/extract_data.py``
+**Location:** ``scripts/extraction/extract_dataset.py``
 
 **Purpose:** Extract structured data from PDFs and Excel files
 
@@ -189,9 +189,8 @@ Vector Database Service
 
 **Key Modules:**
 
-* ``clean_chunker.py``: Clean JSONL chunking for indexing
+* ``clean_chunker.py``: Clean JSONL chunking for indexing; also provides TextChunk / TextChunker base classes
 * ``pdf_chunking.py``: PDF text chunking with structure awareness
-* ``jsonl_chunking_nl.py``: NL text extraction and chunking (used by pdf_chunking)
 
 **Architecture:**
 

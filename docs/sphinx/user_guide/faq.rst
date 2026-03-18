@@ -84,7 +84,7 @@ Or run individual stages:
 .. code-block:: bash
 
    python scripts/load_dictionary.py
-   python scripts/extract_data.py
+   python main.py --extract-datasets
 
 Can I run only part of the pipeline?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -149,9 +149,10 @@ Yes! The pipeline includes:
 
 .. code-block:: python
 
-   from scripts.extract_data import validate_extraction
+   from scripts.extract_dataset import extract_datasets_to_session_tmp
 
-   validation_report = validate_extraction(extracted_data, dictionary)
+   result = extract_datasets_to_session_tmp()
+   print(f"Extracted {result['total_records']} records")
 
 De-identification
 -----------------

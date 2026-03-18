@@ -88,13 +88,10 @@ def render_sidebar():
         # Determine available pages based on state
         if not st.session_state.authenticated:
             pages = ["🔐 Login"]
-        elif not st.session_state.setup_complete:
-            pages = ["⚙️ Setup Wizard", "🔐 Logout"]
         else:
             pages = [
                 "💬 Chat",
                 "📋 Variables",
-                "📊 Analyst Dashboard",
                 "⚙️ Settings",
                 "🔐 Logout",
             ]
@@ -146,11 +143,6 @@ def main():
             del st.session_state[key]
         st.rerun()
 
-    elif selected_page == "⚙️ Setup Wizard":
-        from app.pages.setup_wizard import render_setup_wizard
-
-        render_setup_wizard()
-
     elif selected_page == "💬 Chat":
         from app.pages.chat_page import render_chat_page
 
@@ -160,11 +152,6 @@ def main():
         from app.pages.variables_page import render_variables_page
 
         render_variables_page()
-
-    elif selected_page == "📊 Analyst Dashboard":
-        from app.pages.analyst_dashboard import render_analyst_dashboard
-
-        render_analyst_dashboard()
 
     elif selected_page == "⚙️ Settings":
         from app.pages.settings import render_settings

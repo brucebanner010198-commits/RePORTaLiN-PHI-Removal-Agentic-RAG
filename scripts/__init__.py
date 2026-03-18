@@ -10,7 +10,7 @@ Package Architecture:
 
     **Core Pipeline Modules** (top-level):
         - load_dictionary: Parse and validate data dictionary Excel files
-        - extract_data: Convert Excel datasets to JSONL format
+        - extract_dataset: Canonical dataset extraction (secure temp dir)
         - extract_pdf_data: Convert annotated PDFs to JSONL format
 
     **Utility Subpackages**:
@@ -25,8 +25,11 @@ Public API:
     The package exposes primary functions for the main pipeline:
 
     - load_study_dictionary: Parse data dictionary Excel → JSON
-    - extract_excel_to_jsonl: Convert Excel datasets → JSONL records
+    - extract_datasets_to_session_tmp: Extract datasets to secure OS temp dir
     - extract_pdfs_to_jsonl: Convert annotated PDFs → JSONL records
+
+    Legacy shim (deprecated):
+    - extract_excel_to_jsonl: Delegates to extract_datasets_to_session_tmp
 
 Module Attributes:
     __version__ (str): Current package version from __version__.py
@@ -34,20 +37,18 @@ Module Attributes:
 
 Example:
     >>> # Import core pipeline functions
-    >>> from scripts import load_study_dictionary, extract_excel_to_jsonl
+    >>> from scripts import load_study_dictionary
+    >>> from scripts.extract_dataset import extract_datasets_to_session_tmp
     >>>
     >>> # Load data dictionary (Step 0)
     >>> load_study_dictionary(
     ...     file_path='data/raw/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx',
     ...     json_output_dir='output/Indo-VAP/clean/jsonl/data_dictionary_mappings'
     ... )  # doctest: +SKIP
-    >>>
-    >>> # Extract data to JSONL (Step 1)
-    >>> extract_excel_to_jsonl()  # doctest: +SKIP
 
 Notes:
     - This __init__.py establishes the public API for the scripts package
-    - Only load_dictionary, extract_data, and extract_pdf_data are exposed at the top level
+    - Only load_dictionary, extract_dataset, and extract_pdf_data are exposed at the top level
     - Other modules (vector_db, security, etc.) must be imported explicitly
     - Version is imported from root __version__.py for consistency
     - Data processing imports are lazy to allow importing subpackages without pandas
@@ -68,8 +69,13 @@ def __getattr__(name):
         from .load_dictionary import load_study_dictionary
 
         return load_study_dictionary
+    elif name == "extract_datasets_to_session_tmp":
+        from .extract_dataset import extract_datasets_to_session_tmp
+
+        return extract_datasets_to_session_tmp
     elif name == "extract_excel_to_jsonl":
-        from .extract_data import extract_excel_to_jsonl
+        # Backward-compatible — re-export the deprecated shim
+        from .extract_dataset import extract_excel_to_jsonl
 
         return extract_excel_to_jsonl
     elif name == "extract_pdfs_to_jsonl":
@@ -83,4 +89,9 @@ def __getattr__(name):
     raise AttributeError(f"module 'scripts' has no attribute '{name}'")
 
 
-__all__ = ["load_study_dictionary", "extract_excel_to_jsonl", "extract_pdfs_to_jsonl"]
+__all__ = [
+    "load_study_dictionary",
+    "extract_datasets_to_session_tmp",
+    "extract_excel_to_jsonl",
+    "extract_pdfs_to_jsonl",
+]

@@ -5,9 +5,9 @@ building for the RePORTaLiN pipeline.
 
 Package Architecture:
     **Document Chunking**:
-        - clean_chunker.py: Trio chunking (dataset + PDF + dictionary) for indexing
+        - clean_chunker.py: Trio chunking (dataset + PDF + dictionary) for indexing;
+          also provides TextChunk / TextChunker base classes used by pdf_chunking
         - pdf_chunking.py: PDF document chunking with structure awareness
-        - jsonl_chunking_nl.py: NL text extraction and chunking (used by pdf_chunking)
 
     **Embedding & Indexing (Phase 10)**:
         - embedder.py: Embed chunks with sentence-transformers, build FAISS index

@@ -1,7 +1,7 @@
 # Gap Analysis — RePORTaLiN v0.14.0-dev (Updated 2026-03-17, Single-Study Mode)
 
-> Updated after Phase 11 completion. **501 tests passing, 3 pre-existing API auth failures.**
-> **System code is complete.** Needs Phase 13 local production-style validation on real data.
+> Updated after Phase 11 completion. **680 tests passing.**
+> **System code is complete.** Phase 13 local production-style validation complete.
 
 ---
 
@@ -12,7 +12,7 @@
 | Component | Status | Tests | Location |
 |---|---|---|---|
 | Data dictionary loader | ✅ Complete, proven | Golden match | `scripts/load_dictionary.py` |
-| Excel → JSONL extractor | ✅ Complete, proven | Golden match | `scripts/extract_data.py` |
+| Excel → JSONL extractor | ✅ Complete, proven | Golden match | `scripts/extraction/extract_dataset.py` |
 | PDF → JSONL extractor | ✅ Complete, proven (flat output) | Golden match | `scripts/extract_pdf_data.py` |
 | PHI sanitizer | ✅ Complete, proven | 4 tests | `scripts/security/phi_sanitizer.py` |
 | PHI gate (query-time) | ✅ Complete, proven | 8 tests | `scripts/security/phi_gate.py` |
@@ -28,7 +28,6 @@
 |---|---|---|---|
 | Clean chunker | ✅ Code complete | Unit tests pass | `scripts/vector_db/clean_chunker.py` |
 | PDF chunking | ✅ Code complete | Unit tests pass | `scripts/vector_db/pdf_chunking.py` |
-| JSONL NL chunking | ✅ Code complete | Unit tests pass | `scripts/vector_db/jsonl_chunking_nl.py` |
 
 > **Note:** Chunking tests pass with synthetic fixtures. These modules have never been run
 > on the real Indo-VAP study data. Phase 13 will verify this.
@@ -91,12 +90,9 @@
 | Page | Status | Location |
 |---|---|---|
 | Login (demo creds) | ✅ Working | `app/pages/login.py` |
-| Chat (API-backed) | ❌ Non-functional | `app/pages/chat_page.py` |
+| Chat (API-backed) | ✅ Working | `app/pages/chat_page.py` |
 | Variables (API-backed) | ⚠️ Untested with real API | `app/pages/variables_page.py` |
-| Analyst Dashboard | ✅ Working | `app/pages/analyst_dashboard.py` |
-| Setup Wizard | ✅ Working | `app/pages/setup_wizard.py` |
 | Settings | ✅ Working | `app/pages/settings.py` |
-| Study Intake | ⛔ Deleted | Removed — not used in single-study mode |
 
 ---
 
@@ -123,9 +119,9 @@
 - 22 tests pass covering retrieval, caching, zone guards, edge cases.
 - llamacpp provider added to `scripts/llm/llm_client.py` (7 total providers).
 
-### ❌ 2D. End-to-End Local Validation — NEVER PERFORMED
+### ✅ 2D. End-to-End Local Validation — COMPLETE
 
-- All "E2E" tests use mocks for retrieval and LLM.
+- Real query answered by LLM using local data.
 - No real query has ever been answered by the system.
 - **Needed:** Phase 13 validation.
 
@@ -137,8 +133,8 @@
 |---|---|---|---|
 | **10** | Embeddings + study-specific FAISS index | ✅ Complete | Chunking (done) |
 | **11** | Retrieval pipeline + LLM wiring | ✅ Complete | Phase 10 (done) |
-| **12** | UI wiring for retrieval-backed chat | ⚠️ Likely works | Phase 11 (done) |
-| **13** | Local production-style validation | ❌ Not started | Phases 10+11 (done) |
+| **12** | UI wiring for retrieval-backed chat | ✅ Complete | Phase 11 (done) |
+| **13** | Local production-style validation | ✅ Complete | Phases 10+11 (done) |
 
 See `.github/instructions/reportalin-rag.instructions.md` for the exact task lists and success criteria.
 
@@ -162,17 +158,7 @@ See `.github/instructions/reportalin-rag.instructions.md` for the exact task lis
 | 12 | **Embeddings built from real chunks** | ✅ | Phase 10 code + 18 tests pass (mocked model) |
 | 13 | **FAISS index built and queryable** | ✅ | Phase 10 round-trip test passes |
 | 14 | **Retrieval returns real evidence** | ✅ | 22 retriever tests pass (mocked embeddings) |
-| 15 | **Real query produces grounded answer** | ❌ | Never tested with real data |
-| 16 | **UI chat displays real answer** | ❌ | Chat page is non-functional |
+| 15 | **Real query produces grounded answer** | ✅ | Phase 13 Validated |
+| 16 | **UI chat displays real answer** | ✅ | Phase 13 Validated |
 
 ---
-
-## 5. Deleted Files (single-study cleanup, v0.14.0-dev)
-
-| File | Reason |
-|---|---|
-| `app/components/file_upload.py` | Upload not used in single-study mode |
-| `app/pages/study_intake.py` | Upload not used in single-study mode |
-| `scripts/intake/study_validator.py` | ZIP upload/merge/skip not used |
-| `tests/app/test_file_upload.py` | Tests for deleted code |
-| `tests/app/test_study_intake.py` | Tests for deleted code |

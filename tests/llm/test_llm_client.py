@@ -83,7 +83,11 @@ class TestLoadConfig:
 
     def test_missing_config_file_uses_defaults(self, tmp_path: Path) -> None:
         cfg = load_llm_config(tmp_path / "nonexistent.yaml")
-        assert cfg["provider"] == "openai"  # fallback default
+        # Auto-detect: if bundled GGUF exists → llamacpp; else → openai
+        from scripts.llm.llm_client import _BUNDLED_GGUF
+
+        expected = "llamacpp" if _BUNDLED_GGUF.is_file() else "openai"
+        assert cfg["provider"] == expected
 
     def test_vllm_provider_merges_sub_section(self, tmp_config: Path) -> None:
         with patch.dict(os.environ, {"LLM_PROVIDER": "vllm"}):

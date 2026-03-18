@@ -164,17 +164,15 @@ Example Usage
 
 .. code-block:: python
 
-   from scripts.extract_data import extract_from_pdfs
+   from scripts.extract_dataset import extract_datasets_to_session_tmp
 
-   # Extract data from PDF forms
-   extracted_data = extract_from_pdfs(
-       pdf_dir="data/raw/Indo-VAP/annotated_pdfs",
-       dictionary=dictionary,
-       output_format="excel"
+   # Extract datasets to secure OS-managed temp dir
+   result = extract_datasets_to_session_tmp(
+       datasets_dir="data/raw/Indo-VAP/datasets",
    )
 
    # Review extraction results
-   print(f"Extracted {len(extracted_data)} records")
+   print(f"Extracted {result['total_records']} records")
 
 Configuration Options
 ~~~~~~~~~~~~~~~~~~~~~
@@ -313,7 +311,7 @@ Run each stage individually:
    python scripts/load_dictionary.py
 
    # Stage 2: Extract data
-   python scripts/extract_data.py
+   python main.py --extract-datasets
 
    # Stage 3: PHI sanitization (runs as part of full pipeline)
    python main.py --pipeline

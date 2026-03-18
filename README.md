@@ -196,12 +196,13 @@ RePORTaLiN/
 ├── pyproject.toml                   # Python dependencies (managed by uv)
 ├── scripts/                         # Core processing modules
 │   ├── __init__.py
-│   ├── load_dictionary.py          # Data dictionary processor
-│   ├── extract_data.py             # Excel to JSONL extraction
-│   ├── extract_pdf_data.py         # Annotated PDF to JSONL extraction
+│   ├── extraction/                 # Unified extraction package
+│   │   ├── load_dictionary.py     # Data dictionary processor
+│   │   ├── extract_dataset.py     # Excel to JSONL extraction
+│   │   └── extract_pdf_data.py    # Annotated PDF to JSONL extraction
 │   ├── security/                   # PHI sanitizer, PHI gate, zone guard, keyvault
 │   ├── variables/                  # Variable registry, form schemas, matcher
-│   ├── vector_db/                  # Chunking modules (JSONL + PDF)
+│   ├── vector_db/                  # Chunking modules (clean_chunker + PDF)
 │   ├── llm/                        # Multi-provider LLM adapters
 │   ├── api/                        # FastAPI query pipeline
 │   └── utils/                      # Utility modules

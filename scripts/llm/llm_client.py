@@ -75,10 +75,35 @@ def _apply_provider_overrides(cfg: dict[str, object], provider: str) -> None:
         cfg["model"] = model_env
 
 
+_BUNDLED_GGUF = Path(__file__).resolve().parents[2] / "models" / "qwen2-0_5b-instruct-q4_k_m.gguf"
+
+
+def _resolve_default_provider(cfg: dict[str, object]) -> str:
+    """Pick the best default provider when none is explicitly configured.
+
+    Resolution order:
+      1. If any cloud API key env var is set, use that provider.
+      2. If the bundled GGUF model exists on disk, use ``llamacpp``.
+      3. Fall back to ``openai`` (will fail fast with a clear error).
+    """
+    for provider, env_key in _ENV_KEY_MAP.items():
+        if env_key and os.environ.get(env_key):
+            logger.info("Auto-detected provider=%s from env var %s", provider, env_key)
+            return provider
+    if _BUNDLED_GGUF.is_file():
+        logger.info("No API key set — using bundled GGUF model at %s", _BUNDLED_GGUF)
+        return "llamacpp"
+    return "openai"
+
+
 def load_llm_config(config_path: Path | None = None) -> dict[str, object]:
     """Load the llm section from config.yaml, overlaid by env vars.
 
     Priority: env var > yaml value > hard default.
+
+    When ``provider`` is empty or unset and no ``LLM_PROVIDER`` env var
+    exists, the function auto-detects the best available provider:
+    cloud API key env vars are checked first, then the bundled GGUF model.
     """
     path = config_path or _CONFIG_PATH
     cfg: dict[str, object] = {}
@@ -87,8 +112,17 @@ def load_llm_config(config_path: Path | None = None) -> dict[str, object]:
             full = yaml.safe_load(f) or {}
         cfg = dict(full.get("llm", {}))
 
-    # Provider selection: env overrides yaml
-    provider = os.environ.get("LLM_PROVIDER", str(cfg.get("provider", "openai"))).lower()
+    # Provider selection: env > yaml > auto-detect
+    env_provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    yaml_provider = str(cfg.get("provider", "")).strip().lower()
+
+    if env_provider:
+        provider = env_provider
+    elif yaml_provider:
+        provider = yaml_provider
+    else:
+        provider = _resolve_default_provider(cfg)
+
     _apply_provider_overrides(cfg, provider)
     return cfg
 
@@ -218,7 +252,7 @@ def _build_llamacpp(cfg: dict[str, object]) -> Callable[[str, str], str]:
     model_path = str(cfg.get("model_path", cfg.get("model", "")))
     if not model_path:
         # Default to the bundled model
-        model_path = str(Path(__file__).resolve().parents[2] / "models" / "qwen2-0_5b-instruct-q4_k_m.gguf")
+        model_path = str(_BUNDLED_GGUF)
 
     n_ctx = int(cfg.get("n_ctx", 4096))  # type: ignore[arg-type]
     n_gpu_layers = int(cfg.get("n_gpu_layers", 0))  # type: ignore[arg-type]

@@ -45,10 +45,10 @@ Quick Links for Developers
 
 **Common Development Tasks**
 
-- **Add a new data source**: Modify :py:mod:`scripts.extract_data` and update the data dictionary loader
+- **Add a new data source**: Modify :py:mod:`scripts.extraction.extract_dataset` and update the data dictionary loader
 - **Implement a new LLM adapter**: Extend :py:class:`scripts.llm.base_adapter.LLMAdapter`
 - **Add PHI patterns**: Update :py:mod:`scripts.security.phi_sanitizer`
-- **Customize chunking**: Modify :py:mod:`scripts.vector_db.pdf_chunking` or :py:mod:`scripts.vector_db.jsonl_chunking_nl`
+- **Customize chunking**: Modify :py:mod:`scripts.vector_db.pdf_chunking` or :py:mod:`scripts.vector_db.clean_chunker`
 
 Architecture Principles
 -----------------------
