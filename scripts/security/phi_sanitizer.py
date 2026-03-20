@@ -7,7 +7,7 @@ Phase 3.1 / 3.3 (main.instructions.md §3.1, §3.3):
   * Apply **field-name-aware** clinical PHI detection for India DPDPA /
     US HIPAA compliance (configurable via ``config.PHI_JURISDICTION``).
   * Apply deterministic pseudonymization.
-  * Write sanitized JSONL to output/{study}/clean/jsonl/ and audit report to output/{study}/clean/audit/.
+  * Write sanitized JSONL to output/{study}/trio_bundle/ and audit report to output/{study}/audit/.
   * Forward PDF + dictionary JSONL unchanged.
 
 Field-Name-Aware Sanitization:
@@ -41,7 +41,12 @@ from scripts.security.phi_rules import get_all_patterns, get_field_rules
 from scripts.utils import logging_system as log
 from scripts.utils.logging_system import phi_audit_event
 
-__all__ = ["sanitize_raw_jsonl"]
+__all__ = ["PHISanitizerError", "sanitize_raw_jsonl"]
+
+
+class PHISanitizerError(Exception):
+    """Raised when the PHI sanitizer encounters an unrecoverable error."""
+
 
 # ---------------------------------------------------------------------------
 # Resolve default jurisdiction once at import time
@@ -191,8 +196,8 @@ def sanitize_raw_jsonl(
 
     Args:
         raw_dir: Path containing raw *.jsonl files (output/{study}/).
-        clean_jsonl_dir: Output directory for clean JSONL (output/{study}/clean/jsonl/).
-        audit_dir: Output directory for PHI audit report (output/{study}/clean/audit/).
+        clean_jsonl_dir: Output directory for clean JSONL (output/{study}/trio_bundle/).
+        audit_dir: Output directory for PHI audit report (output/{study}/audit/).
         keyvault_dir: Keyvault directory (output/{study}/keyvault/).
         salt: Pseudonymization salt. Auto-generated if None.
         presidio: Run Presidio as supporting layer. Default True.
@@ -241,10 +246,10 @@ def sanitize_raw_jsonl(
         rel = src.relative_to(raw_dir)
         files_processed += 1
 
-        # Skip files already in the clean zone, keyvault, index, or chunks
+        # Skip files already in the trio_bundle, keyvault, index, or chunks
         # (they would be picked up when raw_dir is the entire study output root)
         rel_parts = rel.parts
-        if rel_parts and rel_parts[0] in ("clean", "keyvault", "index", "chunks"):
+        if rel_parts and rel_parts[0] in ("trio_bundle", "keyvault", "index", "chunks", "clean"):
             log.debug("Skipping already-processed file: %s", rel)
             files_processed -= 1
             continue
@@ -254,14 +259,11 @@ def sanitize_raw_jsonl(
         # Dataset files live under original/ and cleaned/ subdirectories.
         # When raw_dir is output/{STUDY}/datasets/, rel_parts[0] is the subdir.
         # When raw_dir is output/{STUDY}/, rel_parts starts with "datasets/".
-        is_dataset = (
-            len(rel_parts) >= 2
-            and (
-                # raw_dir = output/{STUDY}/ → rel = datasets/original/foo.jsonl
-                (rel_parts[0] == "datasets" and rel_parts[1] in ("cleaned", "original"))
-                # raw_dir = output/{STUDY}/datasets/ → rel = original/foo.jsonl
-                or rel_parts[0] in ("cleaned", "original")
-            )
+        is_dataset = len(rel_parts) >= 2 and (
+            # raw_dir = output/{STUDY}/ → rel = datasets/original/foo.jsonl
+            (rel_parts[0] == "datasets" and rel_parts[1] in ("cleaned", "original"))
+            # raw_dir = output/{STUDY}/datasets/ → rel = original/foo.jsonl
+            or rel_parts[0] in ("cleaned", "original")
         )
         is_pdf = "pdf_extractions" in rel_parts
 
@@ -284,9 +286,9 @@ def sanitize_raw_jsonl(
             continue
 
         # Dataset file — sanitize
-        # All sanitized datasets go to datasets/cleaned/ in the clean zone,
-        # regardless of whether the source was original/ or cleaned/.
-        clean_rel = Path("datasets") / "cleaned" / rel_parts[-1]
+        # All sanitized datasets go to datasets/ under clean_jsonl_dir (the trio bundle),
+        # so they are consolidated with dictionary + PDF in the Trio bundle.
+        clean_rel = Path("datasets") / rel_parts[-1]
         dst = clean_jsonl_dir / clean_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
 

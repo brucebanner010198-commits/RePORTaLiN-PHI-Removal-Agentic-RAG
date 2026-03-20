@@ -120,3 +120,147 @@ langchain-core >= 0.3.81
 | Accepted deviations | 2 | — | 2 (documented, low/medium risk) |
 
 **Verdict:** No security invariant violations. Two code fixes applied and tested. Dependency bumps recommended for next maintenance window but do not block RC1 release (no known exploits in our usage patterns).
+
+# Security Review — RePORTaLiN
+
+> Runtime security review normalized on 2026-03-20.
+>
+> This document records the active security invariants, code-level findings,
+> accepted deviations, and dependency-review process for the current runtime.
+> It intentionally avoids stale point-in-time package/CVE tables that drift out
+> of date quickly.
+
+---
+
+## 1. Invariant Verification Matrix
+
+Six non-negotiable invariants from `main.instructions.md` §2.
+
+| # | Invariant | Enforcement | Status |
+|---|---|---|---|
+| 1 | Raw dataset (PHI) never accessible to LLM | `zone_guard.assert_not_raw()` in chunking/retrieval paths; API/runtime pages do not read raw study files directly | ✅ Pass |
+| 2 | Only clean evidence sent to LLM | Clean-zone checks in chunking/indexing paths; query pipeline retrieves indexed clean evidence only | ✅ Pass |
+| 3 | Keyvault never readable by LLM runtime | `assert_not_keyvault()` on retrieval/index paths; keyvault is outside API/RAG/LLM prompt flow | ✅ Pass |
+| 4 | Two PHI gates (question + evidence) | Query pipeline blocks on PHI in both the user question and retrieved evidence before LLM invocation | ✅ Pass |
+| 5 | Logs never contain raw sensitive text | Runtime logging uses labels, counts, IDs, or lengths instead of raw PHI values | ✅ Pass |
+| 6 | Indexer/retriever hard-fail on invalid zones | Zone guards enforce raw/keyvault/output boundaries before indexing or retrieval proceeds | ✅ Pass |
+
+---
+
+## 2. Code-Level Findings
+
+### 2A. Fixed in this review line
+
+| Finding | Severity | File / Area | Disposition |
+|---|---|---|---|
+| Version string drift in API surface | Low | `scripts/api/app.py` | Reads canonical `__version__` dynamically |
+| LLM response fragment logging | Medium | `scripts/api/query_pipeline.py` | Logs metadata only, not raw response text |
+| Plaintext password reuse in UI session flow | Medium | `app/components/auth.py`, Streamlit pages | Replaced with derived session auth token flow |
+| Direct file reads from Streamlit pages | Medium | `app/pages/*` | Pages now use API-backed calls instead of reading runtime study files directly |
+
+### 2B. Verified — no action needed
+
+| Check | Result |
+|---|---|
+| Keyvault import isolation | Keyvault stays outside the LLM prompt path |
+| Zone guard coverage | Chunking, indexing, retrieval, and sanitizer-adjacent flows are zone-guarded |
+| PHI gate behavior | Question-time and evidence-time blocking remain active |
+| Keyvault encryption algorithm | Canonical keyvault uses AES-GCM |
+| Key file permissions | Sensitive key artifacts are written with restrictive permissions |
+| Sanitizer scope | Dataset records are sanitized; non-dataset forwarded artifacts are handled separately |
+| Audit report | Audit output records counts, hashes, and timestamps instead of raw sensitive values |
+| Variable validation | Variable usage is checked against registry-confirmed values |
+| Suggestion validation | Plot/table suggestions are filtered through registry validation |
+| Variable warnings | Warning generation is deterministic in code, not delegated to the LLM |
+| API key handling | Provider credentials remain server/session side and are not exposed to prompts |
+
+### 2C. Accepted deviations (documented)
+
+| Item | Expected | Actual | Risk | Justification |
+|---|---|---|---|---|
+| PDF parsing stack | Single canonical parser | `pypdf` + `pdfplumber` remain in use | Low | Working path is retained until a parser migration is justified by defects |
+| Legacy de-id crypto path | AES-GCM everywhere | Legacy `deidentify.py` still differs from canonical keyvault path | Medium | Canonical sanitizer/keyvault path is the active runtime; legacy path is retained only for backward compatibility |
+
+---
+
+## 3. Dependency Vulnerability Review Process
+
+RePORTaLiN should treat dependency vulnerability scanning as a recurring
+maintenance task, not as a static table embedded in repository docs.
+
+### Required process
+
+1. Sync the locked environment.
+2. Run a fresh vulnerability scan against the active environment.
+3. Triage direct dependencies before transitive ones.
+4. Prefer minimal safe version bumps first.
+5. Re-run tests after any security-driven upgrade.
+
+### Canonical command
+
+```bash
+uv run python -m pip_audit
+```
+
+### Review policy
+
+- **Direct dependencies** used in security-sensitive paths should be prioritized first.
+- **Transitive dependencies** should be upgraded through lockfile refresh where possible.
+- **No-fix advisories** should be documented and monitored.
+- **Major-version upgrades** require compatibility testing before adoption.
+
+### Current documentation rule
+
+Do not hardcode package-version/CVE tables here unless they are refreshed in the
+same maintenance window. They become stale too quickly and turn the document
+into security theater.
+
+---
+
+## 4. Prompt Integrity
+
+| Check | Result |
+|---|---|
+| System prompt is static | ✅ The system prompt is controlled by code, not by user input |
+| User prompt is templated | ✅ User prompt is constructed from question, evidence, and validated variables |
+| Evidence is PHI-gated before prompt assembly | ✅ Evidence PHI gate runs before LLM call |
+| Variable list is registry-confirmed before prompt assembly | ✅ Variable validation occurs before LLM use |
+| LLM output is parsed and validated before return | ✅ Query pipeline validates parsed response structure and variable usage |
+
+---
+
+## 5. Operational Recommendations
+
+### High priority
+
+- Keep dependency scanning in the regular maintenance cadence.
+- Prioritize updates for crypto, PDF parsing, network, and orchestration packages.
+- Remove or retire legacy paths that bypass the canonical security flow when practical.
+
+### Medium priority
+
+- Continue reducing duplicated runtime logic across API, app, and pipeline surfaces.
+- Keep zone-guard tests aligned with the enforced output-zone model.
+- Preserve test coverage for adversarial PHI and prompt-injection cases.
+
+### Low priority
+
+- Consolidate older documentation that still uses retired phase/step language.
+- Keep review documents focused on active runtime behavior instead of historical implementation detail.
+
+---
+
+## 6. Summary
+
+| Category | Status |
+|---|---|
+| Security invariant violations | 0 confirmed |
+| Code-level fixes applied in active runtime line | Multiple, completed |
+| Dependency review requirement | Ongoing maintenance item |
+| Accepted deviations | 2 documented |
+
+**Verdict:** No active security invariant violations are documented in the
+current runtime review. The main remaining work is operational: keep
+vulnerability scanning fresh, prioritize security-sensitive dependency upgrades,
+and continue retiring legacy code paths that are no longer part of the
+canonical flow.

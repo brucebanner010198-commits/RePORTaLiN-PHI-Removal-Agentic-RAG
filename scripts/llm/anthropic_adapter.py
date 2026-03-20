@@ -1,53 +1,27 @@
-"""Anthropic adapter for Claude model inference.
+"""Canonical Anthropic adapter for RePORTaLiN.
 
-This module implements the BaseLLMAdapter interface for Anthropic's API,
-enabling cloud-based inference with Claude 2, Claude 3, and Claude 3.5 models.
+This module implements the ``BaseLLMAdapter`` interface for Anthropic's
+Messages API using the official Python SDK. It is the active cloud-provider
+adapter for Claude models in the single-study, privacy-first, local-first
+runtime.
 
-Architecture:
-    The AnthropicAdapter wraps the Anthropic Python client to provide:
+Supported capabilities:
+- async text generation via ``AsyncAnthropic.messages.create``
+- async chat generation via Anthropic Messages API
+- async streaming via ``client.messages.stream(...).text_stream``
+- token counting via ``client.messages.count_tokens`` when available
+- fail-fast configuration validation and lazy SDK initialization
 
-    1. Message completion via Anthropic API
-    2. Streaming generation support
-    3. Token counting with Anthropic's tokenizer
-    4. Retry logic with exponential backoff
-
-Key Features:
-    - Full Anthropic API support
-    - Async streaming generation
-    - Claude-specific prompt formatting
-    - Long context window support (Claude 3)
-    - Rate limit handling with retries
-
-Configuration:
-    - api_key: Anthropic API key (required)
-    - model: Model name (e.g., "claude-3-opus-20240229")
-    - base_url: Custom endpoint (optional)
-    - max_tokens: Maximum output tokens
-
-Environment Variables:
-    - ANTHROPIC_API_KEY: API key
-    - ANTHROPIC_MODEL: Default model name
-    - ANTHROPIC_BASE_URL: Custom API base URL
-
-Usage:
-    >>> from scripts.llm.anthropic_adapter import AnthropicAdapter
-    >>>
-    >>> adapter = AnthropicAdapter(
-    ...     api_key="sk-ant-...",
-    ...     model="claude-3-sonnet-20240229"
-    ... )
-    >>>
-    >>> # Generate text
-    >>> response = await adapter.generate("What is tuberculosis?")
-    >>> print(response.content)
-
-See Also:
-    - scripts/llm/base_adapter.py: Base adapter interface
-    - config.py: LLM provider configuration
+Design rules:
+- API keys must never be logged.
+- System prompts must use the top-level ``system`` parameter, not a ``system`` message role.
+- Response text extraction must be deterministic and text-block only.
+- SDK/API failures must be logged clearly without leaking secrets.
 """
 
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 from scripts.utils import logging_system as log
 
@@ -55,7 +29,11 @@ from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = log.get_logger(__name__)
 
-__all__ = ["AnthropicAdapter"]
+__all__ = ["AnthropicAdapter", "AnthropicAdapterError"]
+
+
+class AnthropicAdapterError(ValueError):
+    """Raised when Anthropic adapter configuration or message structure is invalid."""
 
 
 class AnthropicAdapter(BaseLLMAdapter):
@@ -82,6 +60,46 @@ class AnthropicAdapter(BaseLLMAdapter):
         "sonnet": "claude-3-5-sonnet-20241022",
         "haiku": "claude-3-haiku-20240307",
     }
+
+    def _build_usage(self, response: Any) -> dict[str, int]:
+        """Extract token-usage fields from an Anthropic response object."""
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        prompt_tokens = int(getattr(usage, "input_tokens", 0) or 0)
+        completion_tokens = int(getattr(usage, "output_tokens", 0) or 0)
+        return {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        }
+
+    def _extract_text_blocks(self, response: Any) -> str:
+        """Return concatenated text content from Anthropic content blocks only."""
+        parts: list[str] = []
+        for block in getattr(response, "content", []) or []:
+            text = getattr(block, "text", None)
+            if isinstance(text, str) and text:
+                parts.append(text)
+        return "".join(parts)
+
+    def _validate_messages(
+        self, messages: list[LLMMessage]
+    ) -> tuple[str | None, list[dict[str, str]]]:
+        """Split out the system prompt and validate Anthropic-compatible chat roles."""
+        system_parts: list[str] = []
+        api_messages: list[dict[str, str]] = []
+        for msg in messages:
+            if msg.role == "system":
+                system_parts.append(msg.content)
+                continue
+            if msg.role not in {"user", "assistant"}:
+                raise AnthropicAdapterError(
+                    f"Unsupported Anthropic chat role: {msg.role}. Only 'system', 'user', and 'assistant' are supported."
+                )
+            api_messages.append({"role": msg.role, "content": msg.content})
+        system_prompt = "\n\n".join(part for part in system_parts if part)
+        return (system_prompt or None), api_messages
 
     def __init__(
         self,
@@ -129,12 +147,11 @@ class AnthropicAdapter(BaseLLMAdapter):
         """Validate adapter configuration.
 
         Raises:
-            ValueError: If API key not provided
+            AnthropicAdapterError: If API key not provided
         """
         if not self._api_key:
-            raise ValueError(
-                "Anthropic API key not provided. Set ANTHROPIC_API_KEY "
-                "environment variable or pass api_key to constructor."
+            raise AnthropicAdapterError(
+                "Anthropic API key not provided. Set ANTHROPIC_API_KEY or pass api_key explicitly."
             )
 
     async def _get_async_client(self):
@@ -182,6 +199,11 @@ class AnthropicAdapter(BaseLLMAdapter):
         """
         client = await self._get_async_client()
 
+        if max_tokens is not None and max_tokens <= 0:
+            raise AnthropicAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 1.0):
+            raise AnthropicAdapterError("temperature must be between 0.0 and 1.0 for Anthropic")
+
         # Build messages (Anthropic uses messages format)
         messages = [{"role": "user", "content": prompt}]
 
@@ -211,28 +233,27 @@ class AnthropicAdapter(BaseLLMAdapter):
 
             response = await client.messages.create(**create_kwargs)
 
-            # Extract response content
-            content = ""
-            if response.content:
-                for block in response.content:
-                    if hasattr(block, "text"):
-                        content += block.text
+            content = self._extract_text_blocks(response)
 
             return LLMResponse(
                 content=content,
                 model=response.model,
                 provider="anthropic",
-                usage={
-                    "prompt_tokens": response.usage.input_tokens,
-                    "completion_tokens": response.usage.output_tokens,
-                    "total_tokens": response.usage.input_tokens + response.usage.output_tokens,
-                },
+                usage=self._build_usage(response),
                 finish_reason=response.stop_reason or "end_turn",
-                metadata={"id": response.id},
+                metadata={
+                    "id": getattr(response, "id", ""),
+                    "request_id": getattr(response, "_request_id", ""),
+                },
             )
 
         except Exception as e:
-            logger.error(f"Anthropic generation failed: {e}")
+            logger.error(
+                "Anthropic generation failed | model=%s | request_id=%s | error=%s",
+                self._model,
+                getattr(e, "request_id", "") or getattr(e, "_request_id", ""),
+                e,
+            )
             raise
 
     async def generate_chat(
@@ -255,17 +276,19 @@ class AnthropicAdapter(BaseLLMAdapter):
         Returns:
             LLMResponse with generated content
         """
+        system_prompt, api_messages = self._validate_messages(messages)
+
+        if not api_messages:
+            raise AnthropicAdapterError(
+                "Anthropic chat generation requires at least one user or assistant message"
+            )
+
+        if max_tokens is not None and max_tokens <= 0:
+            raise AnthropicAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 1.0):
+            raise AnthropicAdapterError("temperature must be between 0.0 and 1.0 for Anthropic")
+
         client = await self._get_async_client()
-
-        # Separate system message from conversation
-        system_prompt = None
-        api_messages = []
-
-        for msg in messages:
-            if msg.role == "system":
-                system_prompt = msg.content
-            else:
-                api_messages.append({"role": msg.role, "content": msg.content})
 
         max_tokens = max_tokens or 1024
         temperature = temperature if temperature is not None else 0.7
@@ -286,26 +309,27 @@ class AnthropicAdapter(BaseLLMAdapter):
 
             response = await client.messages.create(**create_kwargs)
 
-            content = ""
-            if response.content:
-                for block in response.content:
-                    if hasattr(block, "text"):
-                        content += block.text
+            content = self._extract_text_blocks(response)
 
             return LLMResponse(
                 content=content,
                 model=response.model,
                 provider="anthropic",
-                usage={
-                    "prompt_tokens": response.usage.input_tokens,
-                    "completion_tokens": response.usage.output_tokens,
-                    "total_tokens": response.usage.input_tokens + response.usage.output_tokens,
-                },
+                usage=self._build_usage(response),
                 finish_reason=response.stop_reason or "end_turn",
+                metadata={
+                    "id": getattr(response, "id", ""),
+                    "request_id": getattr(response, "_request_id", ""),
+                },
             )
 
         except Exception as e:
-            logger.error(f"Anthropic chat generation failed: {e}")
+            logger.error(
+                "Anthropic chat generation failed | model=%s | request_id=%s | error=%s",
+                self._model,
+                getattr(e, "request_id", "") or getattr(e, "_request_id", ""),
+                e,
+            )
             raise
 
     async def stream_generate(
@@ -332,6 +356,11 @@ class AnthropicAdapter(BaseLLMAdapter):
         """
         client = await self._get_async_client()
 
+        if max_tokens is not None and max_tokens <= 0:
+            raise AnthropicAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 1.0):
+            raise AnthropicAdapterError("temperature must be between 0.0 and 1.0 for Anthropic")
+
         messages = [{"role": "user", "content": prompt}]
         max_tokens = max_tokens or 1024
         temperature = temperature if temperature is not None else 0.7
@@ -355,31 +384,26 @@ class AnthropicAdapter(BaseLLMAdapter):
                     yield text
 
         except Exception as e:
-            logger.error(f"Anthropic stream generation failed: {e}")
+            logger.error(
+                "Anthropic stream generation failed | model=%s | request_id=%s | error=%s",
+                self._model,
+                getattr(e, "request_id", "") or getattr(e, "_request_id", ""),
+                e,
+            )
             raise
 
     async def count_tokens(self, text: str) -> int:
-        """Count tokens (approximate for Anthropic).
-
-        Anthropic doesn't provide a public tokenizer, so we estimate.
-
-        Args:
-            text: Text to tokenize
-
-        Returns:
-            Estimated token count
-        """
-        # Anthropic uses a similar tokenizer to GPT models
-        # Rough estimate: ~4 characters per token
+        """Count input tokens using Anthropic's token-counting API when available."""
+        client = await self._get_async_client()
         try:
-            # Try using tiktoken as approximation
-            import tiktoken
-
-            encoding = tiktoken.get_encoding("cl100k_base")
-            return len(encoding.encode(text))
-        except ImportError:
-            # Fallback estimate
-            return len(text) // 4
+            result = await client.messages.count_tokens(
+                model=self._model,
+                messages=[{"role": "user", "content": text}],
+            )
+            return int(getattr(result, "input_tokens", 0) or 0)
+        except Exception as e:
+            logger.warning("Anthropic token counting failed for model=%s: %s", self._model, e)
+            return max(1, len(text) // 4)
 
     async def validate_connection(self) -> bool:
         """Validate API connection.
@@ -395,8 +419,13 @@ class AnthropicAdapter(BaseLLMAdapter):
                 model=self._model, messages=[{"role": "user", "content": "Hi"}], max_tokens=5
             )
 
-            return bool(response.content)
+            return bool(self._extract_text_blocks(response))
 
         except Exception as e:
-            logger.error(f"Anthropic connection validation failed: {e}")
+            logger.error(
+                "Anthropic connection validation failed | model=%s | request_id=%s | error=%s",
+                self._model,
+                getattr(e, "request_id", "") or getattr(e, "_request_id", ""),
+                e,
+            )
             return False

@@ -1,27 +1,90 @@
-"""Deterministic variable registry builder — Phase 4.
+"""Canonical deterministic variable registry builder for RePORTaLiN.
 
-Phase 4 (main.instructions.md §4):
-  * Walk clean-zone Trio JSONL (dictionary, dataset, PDF).
-  * For each variable, record: name, label, type, and presence flags
-    (in_dictionary, in_dataset, in_pdf).
-  * Output a deterministic variables.jsonl to output/{study}/clean/variables/.
-  * Deterministic = sorted by variable name, reproducible across runs.
+This module builds the study-scoped ``variables.jsonl`` registry from the clean
+Trio legs:
 
-The registry is the single source of truth for what variables exist in
-a study.  Downstream consumers (RAG graph, analyst agent, guardrails)
-read ONLY from this file.
+- dictionary JSONL
+- sanitized dataset JSONL
+- PDF extraction JSONL
+
+The registry is the code-owned source of truth for variable existence and
+presence flags. Downstream consumers must use this registry rather than invent
+or infer variables independently.
+
+Design rules:
+  - Deterministic ordering across runs.
+  - One JSON object per output line.
+  - Fail fast on malformed registry-source JSON.
+  - Atomic writes for the final ``variables.jsonl`` artifact.
+  - PDF mentions may confirm only known variables; they never create new ones.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from scripts.utils import logging_system as log
 
-__all__ = ["build_variable_registry"]
+__all__ = ["VariableRegistryBuilderError", "build_variable_registry"]
+
+
+class VariableRegistryBuilderError(ValueError):
+    """Raised when registry-source data is malformed or internally inconsistent."""
+
+
+ATOMIC_WRITE_SUFFIX = ".tmp"
+NAMED_TEMP_PREFIX = "reportalin_registry_"
+REGISTRY_FILENAME = "variables.jsonl"
+
+
+def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
+    """Write JSONL records atomically using a named temporary sibling file."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_path.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            for record in lines:
+                fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        tmp_path.replace(output_path)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
+    """Parse one JSONL line and require a top-level JSON object."""
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise VariableRegistryBuilderError(
+            f"Malformed JSON in {source_path} at line {line_number}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise VariableRegistryBuilderError(
+            f"Non-object JSON record in {source_path} at line {line_number}"
+        )
+    return payload
+
+
+def _compile_exact_variable_pattern(variable: str) -> re.Pattern[str]:
+    """Compile an identifier-safe case-insensitive variable matcher."""
+    return re.compile(
+        rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])",
+        re.IGNORECASE,
+    )
 
 
 def _variables_from_dictionary(jsonl_dir: Path) -> dict[str, dict[str, Any]]:
@@ -36,22 +99,23 @@ def _variables_from_dictionary(jsonl_dir: Path) -> dict[str, dict[str, Any]]:
     registry: dict[str, dict[str, Any]] = {}
     for jf in sorted(jsonl_dir.rglob("*.jsonl")):
         with open(jf, encoding="utf-8") as fh:
-            for line in fh:
+            for line_number, line in enumerate(fh, start=1):
                 line = line.strip()
                 if not line:
                     continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                var_name = rec.get("Variable") or rec.get("variable")
+                rec = _load_json_object_line(line, source_path=jf, line_number=line_number)
+                var_name = (
+                    rec.get("Variable")
+                    or rec.get("variable")
+                    or rec.get("Question Short Name (Databank Fieldname)")
+                )
                 if not var_name or not isinstance(var_name, str):
                     continue
                 var_name = var_name.strip()
                 if not var_name:
                     continue
                 registry[var_name] = {
-                    "label": (rec.get("Label") or rec.get("label") or ""),
+                    "label": (rec.get("Label") or rec.get("label") or rec.get("Question") or ""),
                     "type": (rec.get("Type") or rec.get("type") or ""),
                     "table": (rec.get("Table") or rec.get("table") or rec.get("__table__") or ""),
                 }
@@ -67,15 +131,11 @@ def _variables_from_datasets(jsonl_dir: Path) -> set[str]:
     columns: set[str] = set()
     for jf in sorted(jsonl_dir.rglob("*.jsonl")):
         with open(jf, encoding="utf-8") as fh:
-            for line in fh:
+            for line_number, line in enumerate(fh, start=1):
                 line = line.strip()
                 if not line:
                     continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                # Skip known metadata keys
+                rec = _load_json_object_line(line, source_path=jf, line_number=line_number)
                 src_type = rec.get("source_type") or rec.get("metadata", {}).get("source_type", "")
                 if src_type == "pdf":
                     continue
@@ -110,21 +170,18 @@ def _variables_from_pdfs(
         return set()
 
     # Pre-compile one pattern per known variable (word-boundary, case-insensitive)
-    patterns = {var: re.compile(rf"\b{re.escape(var)}\b", re.IGNORECASE) for var in known_variables}
+    patterns = {var: _compile_exact_variable_pattern(var) for var in known_variables}
 
     found: set[str] = set()
     for jf in sorted(jsonl_dir.rglob("*.jsonl")):
         with open(jf, encoding="utf-8") as fh:
-            for line in fh:
+            for line_number, line in enumerate(fh, start=1):
                 line = line.strip()
                 if not line:
                     continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+                rec = _load_json_object_line(line, source_path=jf, line_number=line_number)
                 text = rec.get("text", "")
-                if not text:
+                if not isinstance(text, str) or not text:
                     continue
                 for var, pat in patterns.items():
                     if var not in found and pat.search(text):
@@ -164,7 +221,7 @@ def build_variable_registry(
 
     Args:
         dictionary_jsonl_dir: Path to clean dictionary JSONL (e.g.,
-            ``output/{study}/clean/jsonl/dictionary/`` or golden fixture dir).
+            ``output/{study}/trio_bundle/data_dictionary_mappings/`` or golden fixture dir).
         dataset_jsonl_dir: Path to clean dataset JSONL.
         pdf_jsonl_dir: Path to clean PDF JSONL.
         output_dir: Output directory (``output/{study}/clean/variables/``).
@@ -176,6 +233,14 @@ def build_variable_registry(
     dataset_jsonl_dir = Path(dataset_jsonl_dir)
     pdf_jsonl_dir = Path(pdf_jsonl_dir)
     output_dir = Path(output_dir)
+
+    if not dictionary_jsonl_dir.is_dir():
+        raise FileNotFoundError(f"Dictionary JSONL directory not found: {dictionary_jsonl_dir}")
+    if not dataset_jsonl_dir.is_dir():
+        raise FileNotFoundError(f"Dataset JSONL directory not found: {dataset_jsonl_dir}")
+    if not pdf_jsonl_dir.is_dir():
+        raise FileNotFoundError(f"PDF JSONL directory not found: {pdf_jsonl_dir}")
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Gather from each source (dictionary + dataset first, then PDF guided by known names)
@@ -192,12 +257,33 @@ def build_variable_registry(
     )
 
     # Union of all variable names (PDF can only confirm known vars, never add new ones)
-    all_names: set[str] = known
+    all_names: set[str] = set(known)
 
-    # Build registry records
+    # Build registry records — merge case-insensitive duplicates by OR-ing
+    # presence flags and preferring the dictionary-sourced canonical name.
     registry: list[dict[str, Any]] = []
-    for name in sorted(all_names):
+    seen_names: dict[str, int] = {}  # folded → index in registry
+    for name in sorted(all_names, key=str.casefold):
+        folded = name.casefold()
+        if folded in seen_names:
+            # Merge into the existing record (OR the presence flags)
+            idx = seen_names[folded]
+            existing = registry[idx]
+            existing["in_dictionary"] = existing["in_dictionary"] or name in dict_vars
+            existing["in_dataset"] = existing["in_dataset"] or name in dataset_cols
+            existing["in_pdf"] = existing["in_pdf"] or name in pdf_mentions
+            # Prefer dictionary name as canonical (has metadata)
+            if name in dict_vars and not existing.get("_from_dict"):
+                meta = dict_vars[name]
+                existing["variable"] = name
+                existing["label"] = meta.get("label", "") or existing["label"]
+                existing["type"] = meta.get("type", "") or existing["type"]
+                existing["table"] = meta.get("table", "") or existing["table"]
+                existing["_from_dict"] = True
+            log.debug("Merged case-insensitive duplicate: %s → %s", name, existing["variable"])
+            continue
         meta = dict_vars.get(name, {})
+        seen_names[folded] = len(registry)
         registry.append(
             {
                 "variable": name,
@@ -207,15 +293,17 @@ def build_variable_registry(
                 "in_dictionary": name in dict_vars,
                 "in_dataset": name in dataset_cols,
                 "in_pdf": name in pdf_mentions,
+                "_from_dict": name in dict_vars,
             }
         )
 
+    # Strip internal merge flag before persisting
+    for rec in registry:
+        rec.pop("_from_dict", None)
+
     # Persist
-    out_file = output_dir / "variables.jsonl"
-    out_file.write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in registry) + "\n",
-        encoding="utf-8",
-    )
+    out_file = output_dir / REGISTRY_FILENAME
+    _atomic_write_jsonl_lines(out_file, registry)
 
     log.success("Variable registry built: %d variables → %s", len(registry), out_file)
 

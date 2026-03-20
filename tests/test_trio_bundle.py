@@ -350,11 +350,11 @@ class TestOutputLocation:
         assert len(files) == 1
         assert files[0].name == "manifest.jsonl"
 
-    def test_config_trio_bundle_dir_under_clean_jsonl(self):
-        """config.TRIO_BUNDLE_DIR lives under output/{STUDY}/clean/jsonl/."""
+    def test_config_trio_bundle_dir_under_study_output(self):
+        """config.TRIO_BUNDLE_DIR lives under output/{STUDY}/."""
         import config
 
-        assert config.TRIO_BUNDLE_DIR.startswith(config.STUDY_CLEAN_JSONL_DIR)
+        assert config.TRIO_BUNDLE_DIR.startswith(config.STUDY_OUTPUT_DIR)
         assert config.TRIO_BUNDLE_DIR.endswith("trio_bundle")
 
 
@@ -420,6 +420,6 @@ class TestMultiFile:
         leg_dir = tmp_path / "leg"
         _write_jsonl(leg_dir / "sub" / "file.jsonl", [{"a": 1}])
 
-        records = _collect_leg("test", leg_dir)
+        records = _collect_leg("dictionary", leg_dir)
         assert len(records) == 1
         assert records[0].source_file == "sub/file.jsonl"

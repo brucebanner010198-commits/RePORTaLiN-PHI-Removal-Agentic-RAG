@@ -2,66 +2,51 @@
 applyTo: '**'
 ---
 
-# Cleanup and Consolidation Directive (Single-Study Focus)
+Goal
+Take one clinical research study's raw data (spreadsheets, PDFs, data dictionaries) and turn it into a private, searchable knowledge base that a researcher can chat with using an AI — all while automatically removing sensitive patient information (PHI/PII) so it's safe and compliant with privacy laws across 14 countries.
 
-This instruction enforces the removal of all code and documentation related to multi-study upload flows and redundant modules, and consolidates extraction logic into a single `scripts/extraction` package. The intent is to simplify the project to a single-study, local-first architecture.
+Step-by-Step Execution
+Load the Data Dictionary (Step 0)
 
-## Remove obsolete files and folders
+Read the study's Excel data dictionary that defines what each field/variable means, its data type, and validation rules.
+Convert it into structured JSON for use by later steps.
+Extract Raw Datasets (Step 1)
 
-Delete the following items entirely from the repository:
+Read the study's Excel spreadsheets (patient records, lab results, etc.).
+Convert them into JSONL (one JSON record per line) in a secure temporary workspace — raw data never touches the final output folder.
+Extract Annotated PDFs (Step 1b)
 
-- `app/pages/study_intake.py`
-- `app/components/file_upload.py`
-- `scripts/study_validator.py`
-- `scripts/extract_data.py`
-- `scripts/vector_db/jsonl_chunking_nl.py` (merge logic into `clean_chunker.py`)
-- All tests targeting deleted modules (e.g. `tests/app/test_file_upload.py`, `tests/app/test_study_intake.py`).
-- Upload‐specific CSS in `app/static/styles.css` (e.g. `.stFileUploader` styles).
-- Any Makefile tasks or CLI flags referencing upload (`--ingest-pdfs`, `--ingest-records`, etc.).
-- Obsolete HPC or vLLM entries from the active `config.yaml`; mark these only as future work.
+Parse annotated PDF clinical forms (e.g., case report forms).
+Convert them into structured JSONL so the content is machine-readable.
+Build the Trio Bundle (Step 2)
 
-## Consolidate extraction logic
+Combine the three data sources — dictionary, PDFs, and datasets — into a single "Trio" bundle skeleton that the rest of the pipeline can work with uniformly.
+Remove Patient-Identifiable Information / PHI Sanitization (Step 3)
 
-Reorganize extraction modules into a unified `scripts/extraction/` package:
+Run a two-layer de-identification process:
+Layer 1: Field-name-aware detection (knows that a column named "patient_name" is sensitive).
+Layer 2: Regex + Presidio NLP sweep (catches things like phone numbers, dates of birth, addresses in free text).
+Replace real values with pseudonyms (fake but consistent replacements).
+Encrypt the real-to-fake mappings using AES-256 encryption and store them in a keyvault.
+Output "clean" JSONL that is safe to use downstream.
+Build Variable Registry & Form Schemas (Step 4)
 
-- Move `load_dictionary.py`, `extract_dataset.py`, and `extract_pdf_data.py` into `scripts/extraction/`.
-- Export a single API per file; remove duplicated functions in other modules.
-- Ensure all imports reflect the new package paths.
+Create a catalog of every variable in the study, noting which data source(s) contain it (dictionary, PDF, dataset).
+Build per-form schemas that fuse dictionary definitions with PDF field structures — this helps the AI understand what each form looks like.
+Chunk the Clean Data (Step 5)
 
-## Consolidate chunking logic
+Break the clean JSONL records into smaller, overlapping text "chunks" suitable for search/retrieval.
+This covers all three sources (datasets, PDFs, dictionary).
+Build the Search Index (Step 6)
 
-Use only one chunking mechanism:
+Run each chunk through a sentence-transformer embedding model to get a vector representation.
+Store all vectors in a FAISS index (a fast similarity-search database).
+This is what powers the "find relevant context" part of RAG.
+Answer Questions via RAG (Runtime)
 
-- Keep `scripts/vector_db/clean_chunker.py` as the single entry point for chunking clean JSONL.
-- Remove or archive `jsonl_chunking_nl.py` if it is no longer required. Update imports accordingly.
-
-## Simplify the UI
-
-Preserve only these pages under `app/pages`:
-
-- `login.py`
-- `chat_page.py` (ensure it uses `config.STUDY_NAME` as the default study identifier)
-- `settings.py` (LLM provider selection)
-- `variables_page.py`
-
-Remove or archive any page associated with analyst dashboards or multi-study dashboards, unless they remain necessary in the single-study scope.
-
-## Update `main.py` orchestration
-
-Make `main.py` the orchestrator of the single-study pipeline:
-
-1. Extract dictionary, PDF, and dataset in sequence.
-2. Run PHI sanitization and produce clean JSONL.
-3. Build the final clean Trio.
-4. Generate variable registry and study schema.
-5. Chunk the clean Trio.
-6. Embed chunks and build a FAISS index.
-7. Optionally launch the API and Streamlit UI.
-
-## Update documentation
-
-- Remove any references to upload or multi-study workflows in `README.md`, `operations.md`, and `local_run_guide.md`.
-- Move mentions of HPC and multi-study operation to a clearly marked “Future Work” section.
-- Update examples, paths, and instructions to reflect the single-study pipeline and the new module structure.
-
-Ensure that the docs, code, and configuration consistently reflect this single-study, local-first pipeline. Validate by running the full test suite and adjust tests to match the new project structure.
+A researcher asks a question through the Streamlit web UI or FastAPI endpoint.
+The system retrieves the most relevant chunks from the FAISS index.
+Those chunks are passed as context to whichever LLM the user configured (OpenAI, Anthropic, Google, Ollama, or a local llama.cpp model).
+The LLM generates a grounded answer with citations back to the study data.
+A PHI gate ensures no sensitive information leaks into responses.
+In short: Raw clinical study files → structured data → strip out patient info → chunk into searchable pieces → build a vector index → let researchers ask questions and get AI-powered, privacy-safe, citation-backed answers.

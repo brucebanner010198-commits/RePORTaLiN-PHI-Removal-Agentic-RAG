@@ -32,13 +32,13 @@ def pipeline_artifacts(tmp_path: Path):
     """Build the full pipeline artifacts in a temp tree.
 
     Layout mirrors production (study-scoped):
-        tmp/output/{study}/clean/jsonl/   — clean JSONL (golden excel + dict + pdf)
-        tmp/output/{study}/clean/variables/ — variables.jsonl
+        tmp/output/{study}/trio_bundle/   — clean JSONL (golden excel + dict + pdf)
+        tmp/output/{study}/variables/     — variables.jsonl
     """
     study = "TestStudy"
 
     # ── Set up clean JSONL from golden fixtures ──
-    clean_jsonl = tmp_path / "output" / study / "clean" / "jsonl"
+    clean_jsonl = tmp_path / "output" / study / "trio_bundle"
     clean_jsonl.mkdir(parents=True)
 
     # Copy golden excel cleaned as dataset JSONL
@@ -71,13 +71,13 @@ def pipeline_artifacts(tmp_path: Path):
 
     orig_clean = zg._CLEAN_MARKER
     orig_output = zg._OUTPUT_MARKER
-    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / study / "clean"))
+    zg._CLEAN_MARKER = os.path.realpath(str(tmp_path / "output" / study / "trio_bundle"))
     zg._OUTPUT_MARKER = os.path.realpath(str(tmp_path / "output"))
 
     # ── Build variable registry ──
     from scripts.variables.registry_builder import build_variable_registry
 
-    var_dir = tmp_path / "output" / "clean" / "variables" / study
+    var_dir = tmp_path / "output" / study / "variables"
     registry = build_variable_registry(
         dictionary_jsonl_dir=dict_target,
         dataset_jsonl_dir=clean_jsonl,

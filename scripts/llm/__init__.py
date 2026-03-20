@@ -1,280 +1,167 @@
-"""LLM adapters package for multi-provider AI integration.
+"""Canonical LLM package for RePORTaLiN.
 
-This package provides a unified interface for interacting with multiple Large
-Language Model (LLM) providers including OpenAI, Anthropic, Google Gemini,
-Ollama, and local GGUF models via llama-cpp-python. It implements the adapter
-pattern to abstract away provider-specific APIs and provide consistent
-messaging across all platforms.
+This package contains the active provider adapters, factory helpers, sync bridge,
+and thin callable builder for the single-study, privacy-first, local-first
+runtime. It exposes:
 
-Package Architecture:
-    **Base Infrastructure** (base_adapter.py):
-        - BaseLLMAdapter: Abstract base class for all adapters
-        - LLMMessage: Standardized message format (role + content)
-        - LLMResponse: Standardized response format
-        - LLMProvider: Enum of supported providers
+- ``BaseLLMAdapter``, ``LLMMessage``, ``LLMResponse``, ``LLMProvider``
+- provider adapters for ``openai``, ``anthropic``, ``google``, ``ollama``, and ``llamacpp``
+- adapter-factory helpers for validated provider construction
+- the sync wrapper used by blocking runtime surfaces
+- the canonical ``get_llm_callable()`` thin client
 
-    **Provider Adapters**:
-        - openai_adapter.py: OpenAI GPT models (GPT-4, GPT-3.5-turbo)
-        - anthropic_adapter.py: Anthropic Claude models (Claude 3, Claude 2)
-        - google_adapter.py: Google Gemini models
-        - ollama_adapter.py: Local Ollama models
-        - llamacpp_adapter.py: Local GGUF models via llama-cpp-python
-
-    **Factory Functions** (adapter_factory.py):
-        - create_adapter(): Sync factory for adapter creation
-        - get_adapter(): Async factory for adapter creation
-        - list_providers(): List all supported providers
-
-Design Patterns:
-    **Adapter Pattern**: Each provider (OpenAI, Anthropic, etc.) implements
-    the same BaseLLMAdapter interface, allowing seamless switching between
-    providers without code changes.
-
-    **Factory Pattern**: The adapter_factory module provides centralized
-    adapter instantiation with configuration from env/config.py.
-
-    **Lazy Loading**: Provider-specific SDKs are imported only when that
-    provider is requested, avoiding unnecessary dependencies.
-
-Supported Providers:
-    - **openai**: OpenAI GPT models (GPT-4, GPT-4-turbo, GPT-3.5-turbo)
-    - **anthropic**: Anthropic Claude models (Claude 3 Opus/Sonnet/Haiku)
-    - **google**: Google Gemini models (Gemini 1.5 Pro, Gemini Pro)
-    - **ollama**: Local Ollama server (Llama 3, Mistral, Gemma, etc.)
-    - **llamacpp**: Local GGUF models (Llama, Mistral, etc.)
-    - **custom**: OpenAI-compatible custom endpoints
-
-Environment Variables:
-    Provider Selection:
-        - LLM_PROVIDER: Provider name (openai, anthropic, google, ollama, llamacpp)
-
-    OpenAI:
-        - OPENAI_API_KEY: API key
-        - OPENAI_MODEL: Model name (default: gpt-4)
-        - OPENAI_BASE_URL: Custom endpoint (for Azure, proxies)
-
-    Anthropic:
-        - ANTHROPIC_API_KEY: API key
-        - ANTHROPIC_MODEL: Model name (default: claude-3-5-sonnet)
-
-    Google:
-        - GOOGLE_API_KEY: API key
-        - GOOGLE_MODEL: Model name (default: gemini-1.5-pro)
-
-    Ollama:
-        - OLLAMA_BASE_URL: Server URL (default: http://localhost:11434)
-        - OLLAMA_MODEL: Model name (default: llama3:8b)
-
-    LlamaCpp:
-        - GGUF_MODEL_PATH: Path to GGUF model file
-        - LLM_GPU_LAYERS: GPU layers (-1 for all, 0 for CPU)
-        - LLM_CONTEXT_WINDOW: Context window size
-
-Example:
-    >>> # Auto-detect provider from environment
-    >>> from scripts.llm import create_adapter
-    >>> adapter = create_adapter()
-    >>>
-    >>> # Explicit provider
-    >>> adapter = create_adapter(provider="openai", model="gpt-4")
-    >>>
-    >>> # Async usage
-    >>> from scripts.llm import get_adapter, LLMMessage
-    >>> adapter = await get_adapter(provider="anthropic")
-    >>>
-    >>> messages = [
-    ...     LLMMessage(role='system', content='You are a helpful assistant.'),
-    ...     LLMMessage(role='user', content='What is tuberculosis?')
-    ... ]
-    >>> response = await adapter.generate_chat(messages)
-    >>> print(response.content)
-    >>>
-    >>> # Stream generation
-    >>> async for chunk in adapter.stream_generate("Explain TB"):
-    ...     print(chunk, end='', flush=True)
-
-Notes:
-    - Requires async/await for all adapter operations
-    - Provider-specific packages are lazy-loaded
-    - API keys must be set for cloud providers
-    - Local providers (ollama, llamacpp) don't require API keys
-
-See Also:
-    scripts.llm.base_adapter: Abstract base class and types
-    scripts.llm.adapter_factory: Adapter factory functions
-    scripts.rag: RAG workflow integration
-    config.py: Default configuration values
+Design rules:
+- This package is the only supported LLM entry point.
+- Provider dependencies remain optional and are imported lazily where possible.
+- Package exports must reflect the current runtime only, not legacy phases.
+- Google support targets the current ``google-genai`` SDK, not the legacy client.
 """
 
+from __future__ import annotations
+
+import importlib.util
 import os
 
-from scripts.utils import logging_system as log
-
-# Adapter factory (main API)
 from .adapter_factory import (
     AdapterConfig,
+    AdapterFactoryError,
     create_adapter,
     get_adapter,
     get_adapter_sync,
     get_provider_requirements,
     list_providers,
 )
+from .base_adapter import BaseAdapterError, BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
+from .llm_client import LLMClientConfigError, get_llm_callable, load_llm_config
+from .sync_adapter import (
+    MockLLMAdapter,
+    SyncAdapterError,
+    SyncLLMAdapter,
+    create_sync_adapter,
+    get_sync_adapter_blocking,
+)
 
-# Base classes and types
-from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
-# Unified thin client (Phase 9)
-from .llm_client import get_llm_callable, load_llm_config
+def _module_available(module_name: str) -> bool:
+    """Return True when a Python module can be imported."""
+    return importlib.util.find_spec(module_name) is not None
 
-# Sync adapter wrapper
-from .sync_adapter import MockLLMAdapter, SyncLLMAdapter, get_sync_adapter_blocking
 
-# Provider adapters (lazy-loaded in factory, but available for direct import)
-# These will raise ImportError if their dependencies aren't installed
 try:
-    from .openai_adapter import OpenAIAdapter
+    from .openai_adapter import OpenAIAdapter, OpenAIAdapterError
 except ImportError:
     OpenAIAdapter = None  # type: ignore
+    OpenAIAdapterError = None  # type: ignore
 
 try:
-    from .anthropic_adapter import AnthropicAdapter
+    from .anthropic_adapter import AnthropicAdapter, AnthropicAdapterError
 except ImportError:
     AnthropicAdapter = None  # type: ignore
+    AnthropicAdapterError = None  # type: ignore
 
 try:
-    from .google_adapter import GoogleAdapter
+    from .google_adapter import GoogleAdapter, GoogleAdapterError
 except ImportError:
     GoogleAdapter = None  # type: ignore
+    GoogleAdapterError = None  # type: ignore
 
 try:
-    from .ollama_adapter import OllamaAdapter
+    from .ollama_adapter import OllamaAdapter, OllamaAdapterError
 except ImportError:
     OllamaAdapter = None  # type: ignore
+    OllamaAdapterError = None  # type: ignore
 
 try:
-    from .llamacpp_adapter import LlamaCppAdapter, LlamaCppConfig, create_llamacpp_adapter
+    from .llamacpp_adapter import (
+        LlamaCppAdapter,
+        LlamaCppAdapterError,
+        LlamaCppConfig,
+        create_llamacpp_adapter,
+    )
 except ImportError:
     LlamaCppAdapter = None  # type: ignore
+    LlamaCppAdapterError = None  # type: ignore
     LlamaCppConfig = None  # type: ignore
     create_llamacpp_adapter = None  # type: ignore
 
-logger = log.get_logger(__name__)
-
-
-# ============================================================================
-# Package Exports
-# ============================================================================
 
 __all__ = [
-    # Main API - Factory Functions
+    "AdapterConfig",
+    "AdapterFactoryError",
+    "BaseAdapterError",
+    "BaseLLMAdapter",
+    "LLMClientConfigError",
+    "LLMMessage",
+    "LLMProvider",
+    "LLMResponse",
     "create_adapter",
     "get_adapter",
     "get_adapter_sync",
     "list_providers",
     "get_provider_requirements",
-    "AdapterConfig",
-    # Base classes and types
-    "BaseLLMAdapter",
-    "LLMMessage",
-    "LLMResponse",
-    "LLMProvider",
-    # Sync adapter wrapper
-    "SyncLLMAdapter",
-    "MockLLMAdapter",
-    "get_sync_adapter_blocking",
-    # Unified thin client (Phase 9)
     "get_llm_callable",
     "load_llm_config",
-    # Provider adapters (may be None if dependencies not installed)
+    "SyncAdapterError",
+    "SyncLLMAdapter",
+    "MockLLMAdapter",
+    "create_sync_adapter",
+    "get_sync_adapter_blocking",
     "OpenAIAdapter",
+    "OpenAIAdapterError",
     "AnthropicAdapter",
+    "AnthropicAdapterError",
     "GoogleAdapter",
+    "GoogleAdapterError",
     "OllamaAdapter",
+    "OllamaAdapterError",
     "LlamaCppAdapter",
+    "LlamaCppAdapterError",
     "LlamaCppConfig",
     "create_llamacpp_adapter",
-    # Utility functions
     "get_default_provider",
     "is_provider_available",
     "get_available_providers",
 ]
 
 
-# ============================================================================
-# Convenience Functions
-# ============================================================================
-
-
 def get_default_provider() -> str:
-    """Get the default LLM provider from environment or config.
-
-    Returns:
-        Provider name string
-    """
-    # Check environment first
-    provider = os.environ.get("LLM_PROVIDER", "").lower()
-
+    """Return the default provider from environment or config, with local fallback."""
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
     if provider:
         return provider
 
-    # Try config module
     try:
         import config as app_config
 
-        return getattr(app_config, "LLM_PROVIDER", "llamacpp").lower()
+        configured = str(getattr(app_config, "LLM_PROVIDER", "") or "").strip().lower()
+        if configured:
+            return configured
     except ImportError:
         pass
 
-    # Default fallback
     return "llamacpp"
 
 
 def is_provider_available(provider: str) -> bool:
-    """Check if a provider's dependencies are installed.
-
-    Args:
-        provider: Provider name
-
-    Returns:
-        True if provider can be used
-    """
-    provider = provider.lower()
-
-    try:
-        if provider == "openai":
-            import openai
-
-            return True
-        elif provider == "anthropic":
-            import anthropic
-
-            return True
-        elif provider == "google":
-            import google.generativeai
-
-            return True
-        elif provider == "ollama":
-            import httpx
-
-            return True
-        elif provider == "llamacpp":
-            import llama_cpp
-
-            return True
-        elif provider == "custom":
-            import openai
-
-            return True
-        else:
-            return False
-    except ImportError:
-        return False
+    """Return True when the provider's runtime dependency is installed."""
+    normalized = provider.strip().lower()
+    if normalized == "openai":
+        return _module_available("openai")
+    if normalized == "anthropic":
+        return _module_available("anthropic")
+    if normalized == "google":
+        return _module_available("google.genai")
+    if normalized == "ollama":
+        return _module_available("httpx")
+    if normalized == "llamacpp":
+        return _module_available("llama_cpp")
+    if normalized == "custom":
+        return _module_available("openai")
+    if normalized == "vllm":
+        return _module_available("openai")
+    return False
 
 
 def get_available_providers() -> list[str]:
-    """Get list of providers with installed dependencies.
-
-    Returns:
-        List of available provider names
-    """
-    return [p for p in list_providers() if is_provider_available(p)]
+    """Return supported providers whose runtime dependencies are installed."""
+    return [provider for provider in list_providers() if is_provider_available(provider)]

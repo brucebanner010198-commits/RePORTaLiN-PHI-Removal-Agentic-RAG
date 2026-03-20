@@ -1,8 +1,21 @@
 #!/usr/bin/env python3
-"""Generate golden JSONL outputs by running extractors against trio_min fixtures.
+"""Generate golden outputs from the synthetic Trio fixture set.
 
-Drives the three extractors with explicit paths so we don't mutate real data.
-Outputs land in tests/fixtures/golden/ for regression comparison.
+This script runs the active extraction modules against
+``tests/fixtures/trio_min/`` and writes deterministic golden outputs under
+``tests/fixtures/golden/`` for regression comparison.
+
+Generated golden directories:
+- ``golden/excel/``
+- ``golden/dictionary/``
+- ``golden/pdf/``
+
+Design rules:
+- Fixture inputs are synthetic and isolated from real project data.
+- Golden outputs are regenerated only from explicit fixture paths.
+- The script uses the current extraction package layout under
+  ``scripts.extraction.*``.
+- Output directories are created explicitly before generation.
 
 Usage:
     uv run python tests/fixtures/generate_golden.py
@@ -14,53 +27,66 @@ from pathlib import Path
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "trio_min"
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
+EXCEL_GOLDEN_DIR = GOLDEN_DIR / "excel"
+DICTIONARY_GOLDEN_DIR = GOLDEN_DIR / "dictionary"
+PDF_GOLDEN_DIR = GOLDEN_DIR / "pdf"
 
 
-def generate_excel_golden() -> None:
-    """Run extract_dataset.process_excel_file against fixture → golden/excel/."""
-    from scripts.extract_dataset import process_excel_file
+def ensure_golden_directories() -> None:
+    """Create the canonical golden-output directory structure."""
+    for directory in (GOLDEN_DIR, EXCEL_GOLDEN_DIR, DICTIONARY_GOLDEN_DIR, PDF_GOLDEN_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
 
-    xlsx = FIXTURE_DIR / "datasets" / "test_enrollment.xlsx"
-    out = GOLDEN_DIR / "excel"
-    out.mkdir(parents=True, exist_ok=True)
 
-    success, count, err = process_excel_file(xlsx, str(out))
+def generate_excel_golden() -> Path:
+    """Run the dataset extractor against the fixture workbook."""
+    from scripts.extraction.extract_dataset import process_excel_file
+
+    workbook_path = FIXTURE_DIR / "datasets" / "test_enrollment.xlsx"
+    success, record_count, error_message = process_excel_file(workbook_path, str(EXCEL_GOLDEN_DIR))
     if not success:
-        raise RuntimeError(f"Excel extraction failed: {err}")
-    print(f"✓ Excel golden: {count} records → {out}")
+        raise RuntimeError(f"Excel extraction failed: {error_message}")
+
+    print(f"✓ Excel golden: {record_count} records → {EXCEL_GOLDEN_DIR}")
+    return EXCEL_GOLDEN_DIR
 
 
-def generate_dictionary_golden() -> None:
-    """Run load_dictionary.process_excel_file against fixture → golden/dictionary/."""
-    from scripts.load_dictionary import process_excel_file as process_dict
+def generate_dictionary_golden() -> Path:
+    """Run the dictionary extractor against the fixture workbook."""
+    from scripts.extraction.load_dictionary import process_excel_file as process_dictionary_file
 
-    xlsx = str(FIXTURE_DIR / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
-    out = str(GOLDEN_DIR / "dictionary")
-    Path(out).mkdir(parents=True, exist_ok=True)
-
-    success = process_dict(xlsx, out, preserve_na=True)
+    workbook_path = FIXTURE_DIR / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx"
+    success = process_dictionary_file(
+        str(workbook_path), str(DICTIONARY_GOLDEN_DIR), preserve_na=True
+    )
     if not success:
         raise RuntimeError("Dictionary extraction failed")
-    print(f"✓ Dictionary golden → {out}")
+
+    print(f"✓ Dictionary golden → {DICTIONARY_GOLDEN_DIR}")
+    return DICTIONARY_GOLDEN_DIR
 
 
-def generate_pdf_golden() -> None:
-    """Run extract_pdf_data.extract_pdfs_to_jsonl against fixture → golden/pdf/."""
-    from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+def generate_pdf_golden() -> Path:
+    """Run the PDF extractor against the fixture PDF directory."""
+    from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
     pdf_dir = FIXTURE_DIR / "annotated_pdfs"
-    out = GOLDEN_DIR / "pdf"
-    out.mkdir(parents=True, exist_ok=True)
-
-    result = extract_pdfs_to_jsonl(pdf_dir=pdf_dir, output_dir=out, force=True)
+    result = extract_pdfs_to_jsonl(pdf_dir=pdf_dir, output_dir=PDF_GOLDEN_DIR, force=True)
     if result.get("errors"):
         raise RuntimeError(f"PDF extraction errors: {result['errors']}")
-    print(f"✓ PDF golden: {result.get('total_chunks', 0)} chunks → {out}")
+
+    print(f"✓ PDF golden: {result.get('total_chunks', 0)} chunks → {PDF_GOLDEN_DIR}")
+    return PDF_GOLDEN_DIR
 
 
-if __name__ == "__main__":
-    GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+def main() -> None:
+    """Generate all golden outputs from the synthetic Trio fixture set."""
+    ensure_golden_directories()
     generate_excel_golden()
     generate_dictionary_golden()
     generate_pdf_golden()
     print(f"\n✓ All golden outputs generated in {GOLDEN_DIR}")
+
+
+if __name__ == "__main__":
+    main()

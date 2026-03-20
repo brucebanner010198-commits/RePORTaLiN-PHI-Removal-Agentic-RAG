@@ -1,58 +1,28 @@
-"""OpenAI adapter for GPT model inference.
+"""Canonical OpenAI adapter for RePORTaLiN.
 
-This module implements the BaseLLMAdapter interface for OpenAI's API,
-enabling cloud-based inference with GPT-3.5, GPT-4, and GPT-4-turbo models.
+This module implements the ``BaseLLMAdapter`` interface for OpenAI's Python SDK.
+It is the active cloud-provider adapter for GPT-family models in the
+single-study, privacy-first, local-first runtime.
 
-Architecture:
-    The OpenAIAdapter wraps the OpenAI Python client to provide:
+Supported capabilities:
+- async text generation via ``AsyncOpenAI.chat.completions.create``
+- async chat generation via OpenAI Chat Completions API
+- async streaming via ``stream=True`` chat completions
+- token counting via ``tiktoken`` when available
+- fail-fast configuration validation and lazy SDK initialization
 
-    1. Chat completion via OpenAI API
-    2. Streaming generation support
-    3. Token counting with tiktoken
-    4. Retry logic with exponential backoff
-
-Key Features:
-    - Full OpenAI API support
-    - Async streaming generation
-    - Accurate token counting via tiktoken
-    - Compatible with Azure OpenAI (via base_url)
-    - Rate limit handling with retries
-
-Configuration:
-    - api_key: OpenAI API key (required)
-    - model: Model name (e.g., "gpt-4", "gpt-3.5-turbo")
-    - base_url: Custom endpoint (for Azure or proxies)
-    - organization: OpenAI organization ID (optional)
-
-Environment Variables:
-    - OPENAI_API_KEY: API key
-    - OPENAI_MODEL: Default model name
-    - OPENAI_BASE_URL: Custom API base URL
-    - OPENAI_ORGANIZATION: Organization ID
-
-Usage:
-    >>> from scripts.llm.openai_adapter import OpenAIAdapter
-    >>>
-    >>> adapter = OpenAIAdapter(
-    ...     api_key="sk-...",
-    ...     model="gpt-4"
-    ... )
-    >>>
-    >>> # Generate text
-    >>> response = await adapter.generate("What is tuberculosis?")
-    >>> print(response.content)
-    >>>
-    >>> # Stream generation
-    >>> async for chunk in adapter.stream_generate("Explain TB-LAM"):
-    ...     print(chunk, end='', flush=True)
-
-See Also:
-    - scripts/llm/base_adapter.py: Base adapter interface
-    - config.py: LLM provider configuration
+Design rules:
+- API keys must never be logged.
+- Response usage extraction must be deterministic and tolerate missing fields.
+- SDK/API failures must be logged clearly without leaking secrets.
+- Base URL and organization settings remain optional for compatible deployments.
 """
+
+from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 from scripts.utils import logging_system as log
 
@@ -60,27 +30,17 @@ from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = log.get_logger(__name__)
 
-__all__ = ["OpenAIAdapter"]
+__all__ = ["OpenAIAdapter", "OpenAIAdapterError"]
+
+
+class OpenAIAdapterError(ValueError):
+    """Raised when OpenAI adapter configuration or request settings are invalid."""
 
 
 class OpenAIAdapter(BaseLLMAdapter):
-    """OpenAI adapter for GPT model inference.
+    """OpenAI adapter for GPT-family model inference."""
 
-    This adapter provides cloud LLM inference using OpenAI's API,
-    supporting GPT-3.5, GPT-4, and GPT-4-turbo models.
-
-    Attributes:
-        api_key: OpenAI API key
-        model: Model name (e.g., "gpt-4")
-        organization: OpenAI organization ID (optional)
-
-    Example:
-        >>> adapter = OpenAIAdapter(
-        ...     api_key="sk-...",
-        ...     model="gpt-4"
-        ... )
-        >>> response = await adapter.generate("Hello!")
-    """
+    DEFAULT_MODEL = "gpt-4o"
 
     def __init__(
         self,
@@ -91,29 +51,15 @@ class OpenAIAdapter(BaseLLMAdapter):
         max_retries: int = 3,
         organization: str | None = None,
         **kwargs,
-    ):
-        """Initialize OpenAI adapter.
-
-        Args:
-            api_key: OpenAI API key (default: from env OPENAI_API_KEY)
-            model: Model name (default: from env OPENAI_MODEL or "gpt-4")
-            base_url: Custom API endpoint (for Azure, proxies)
-            timeout: Request timeout in seconds
-            max_retries: Retry attempts on failure
-            organization: OpenAI organization ID
-            **kwargs: Additional options
-        """
-        # Get from environment if not provided
+    ) -> None:
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY")
-        self._model = model or os.environ.get("OPENAI_MODEL", "gpt-4")
+        self._model = model or os.environ.get("OPENAI_MODEL", self.DEFAULT_MODEL)
         self._base_url = base_url or os.environ.get("OPENAI_BASE_URL")
         self._organization = organization or os.environ.get("OPENAI_ORGANIZATION")
-
-        # Lazy-loaded client
         self._client = None
         self._async_client = None
+        self._default_temperature = kwargs.get("temperature", 0.7)
 
-        # Initialize base class
         super().__init__(
             api_key=self._api_key,
             model=self._model,
@@ -124,65 +70,109 @@ class OpenAIAdapter(BaseLLMAdapter):
 
     @property
     def provider(self) -> LLMProvider:
-        """Return provider identifier."""
         return LLMProvider.OPENAI
 
     def _validate_config(self) -> None:
-        """Validate adapter configuration.
-
-        Raises:
-            ValueError: If API key not provided
-        """
         if not self._api_key:
-            raise ValueError(
-                "OpenAI API key not provided. Set OPENAI_API_KEY environment "
-                "variable or pass api_key to constructor."
+            raise OpenAIAdapterError(
+                "OpenAI API key not provided. Set OPENAI_API_KEY or pass api_key explicitly."
             )
+        if not isinstance(self._model, str) or not self._model.strip():
+            raise OpenAIAdapterError("OpenAI model must be a non-empty string")
+
+    def _build_client_kwargs(self) -> dict[str, Any]:
+        client_kwargs: dict[str, Any] = {
+            "api_key": self._api_key,
+            "timeout": self.timeout,
+            "max_retries": self.max_retries,
+        }
+        if self._base_url:
+            client_kwargs["base_url"] = self._base_url
+        if self._organization:
+            client_kwargs["organization"] = self._organization
+        return client_kwargs
+
+    def _build_usage(self, usage: Any) -> dict[str, int]:
+        if usage is None:
+            return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+        completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        total_tokens = int(getattr(usage, "total_tokens", prompt_tokens + completion_tokens) or 0)
+        return {
+            "prompt_tokens": max(0, prompt_tokens),
+            "completion_tokens": max(0, completion_tokens),
+            "total_tokens": max(0, total_tokens),
+        }
+
+    def _validate_generation_args(
+        self,
+        *,
+        max_tokens: int | None,
+        temperature: float | None,
+    ) -> tuple[int, float]:
+        resolved_max_tokens = 1024 if max_tokens is None else max_tokens
+        resolved_temperature = self._default_temperature if temperature is None else temperature
+        if resolved_max_tokens <= 0:
+            raise OpenAIAdapterError("max_tokens must be > 0")
+        if not isinstance(resolved_temperature, (int, float)) or not (
+            0.0 <= float(resolved_temperature) <= 2.0
+        ):
+            raise OpenAIAdapterError("temperature must be between 0.0 and 2.0 for OpenAI")
+        return resolved_max_tokens, float(resolved_temperature)
+
+    def _build_chat_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        allowed = {
+            "top_p",
+            "frequency_penalty",
+            "presence_penalty",
+            "logit_bias",
+            "user",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "parallel_tool_calls",
+        }
+        return {k: v for k, v in kwargs.items() if k in allowed}
+
+    def _build_messages(
+        self,
+        *,
+        prompt: str,
+        system_prompt: str | None,
+    ) -> list[dict[str, str]]:
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+        return messages
+
+    def _extract_stream_delta(self, chunk: Any) -> str:
+        choices = getattr(chunk, "choices", None) or []
+        if not choices:
+            return ""
+        delta = getattr(choices[0], "delta", None)
+        if delta is None:
+            return ""
+        content = getattr(delta, "content", None)
+        return content if isinstance(content, str) else ""
 
     def _get_client(self):
-        """Get or create OpenAI client (lazy initialization)."""
         if self._client is None:
             try:
                 from openai import OpenAI
-            except ImportError:
-                raise ImportError("openai package is required. Run: uv sync") from None
-
-            client_kwargs = {
-                "api_key": self._api_key,
-                "timeout": self.timeout,
-                "max_retries": self.max_retries,
-            }
-
-            if self._base_url:
-                client_kwargs["base_url"] = self._base_url
-            if self._organization:
-                client_kwargs["organization"] = self._organization
-
-            self._client = OpenAI(**client_kwargs)
-
+            except ImportError as exc:
+                raise ImportError("openai package is required. Run: uv sync") from exc
+            self._client = OpenAI(**self._build_client_kwargs())
         return self._client
 
     async def _get_async_client(self):
-        """Get or create async OpenAI client (lazy initialization)."""
         if self._async_client is None:
             try:
                 from openai import AsyncOpenAI
-            except ImportError:
-                raise ImportError("openai package is required. Run: uv sync") from None
-
-            client_kwargs = {
-                "api_key": self._api_key,
-                "timeout": self.timeout,
-                "max_retries": self.max_retries,
-            }
-
-            if self._base_url:
-                client_kwargs["base_url"] = self._base_url
-            if self._organization:
-                client_kwargs["organization"] = self._organization
-
-            self._async_client = AsyncOpenAI(**client_kwargs)
-
+            except ImportError as exc:
+                raise ImportError("openai package is required. Run: uv sync") from exc
+            self._async_client = AsyncOpenAI(**self._build_client_kwargs())
         return self._async_client
 
     async def generate(
@@ -194,72 +184,38 @@ class OpenAIAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate text from prompt.
-
-        Args:
-            prompt: Input prompt text
-            max_tokens: Maximum tokens to generate (default: 1024)
-            temperature: Sampling temperature (default: 0.7)
-            system_prompt: System prompt to prepend
-            stop_sequences: Stop generation sequences
-            **kwargs: Additional generation parameters
-
-        Returns:
-            LLMResponse with generated content
-        """
         client = await self._get_async_client()
-
-        # Build messages
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        # Set defaults
-        max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
+        resolved_max_tokens, resolved_temperature = self._validate_generation_args(
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+        messages = self._build_messages(prompt=prompt, system_prompt=system_prompt)
 
         try:
             response = await client.chat.completions.create(
                 model=self._model,
                 messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                max_tokens=resolved_max_tokens,
+                temperature=resolved_temperature,
                 stop=stop_sequences,
-                **{
-                    k: v
-                    for k, v in kwargs.items()
-                    if k
-                    in [
-                        "top_p",
-                        "frequency_penalty",
-                        "presence_penalty",
-                        "logit_bias",
-                        "user",
-                        "seed",
-                    ]
-                },
+                **self._build_chat_kwargs(kwargs),
             )
 
-            # Extract response
-            content = response.choices[0].message.content or ""
-            usage = response.usage
-
+            first_choice = response.choices[0]
+            content = first_choice.message.content or ""
             return LLMResponse(
                 content=content,
                 model=response.model,
                 provider="openai",
-                usage={
-                    "prompt_tokens": usage.prompt_tokens if usage else 0,
-                    "completion_tokens": usage.completion_tokens if usage else 0,
-                    "total_tokens": usage.total_tokens if usage else 0,
+                usage=self._build_usage(response.usage),
+                finish_reason=first_choice.finish_reason or "stop",
+                metadata={
+                    "id": getattr(response, "id", ""),
+                    "created": getattr(response, "created", None),
                 },
-                finish_reason=response.choices[0].finish_reason or "stop",
-                metadata={"id": response.id, "created": response.created},
             )
-
         except Exception as e:
-            logger.error(f"OpenAI generation failed: {e}")
+            logger.error("OpenAI generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def generate_chat(
@@ -270,65 +226,38 @@ class OpenAIAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate response from chat messages.
-
-        Args:
-            messages: List of LLMMessage objects
-            max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Returns:
-            LLMResponse with generated content
-        """
         client = await self._get_async_client()
-
-        # Convert to OpenAI format
+        resolved_max_tokens, resolved_temperature = self._validate_generation_args(
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
         api_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
-
-        max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
 
         try:
             response = await client.chat.completions.create(
                 model=self._model,
                 messages=api_messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                max_tokens=resolved_max_tokens,
+                temperature=resolved_temperature,
                 stop=stop_sequences,
-                **{
-                    k: v
-                    for k, v in kwargs.items()
-                    if k
-                    in [
-                        "top_p",
-                        "frequency_penalty",
-                        "presence_penalty",
-                        "logit_bias",
-                        "user",
-                        "seed",
-                    ]
-                },
+                **self._build_chat_kwargs(kwargs),
             )
 
-            content = response.choices[0].message.content or ""
-            usage = response.usage
-
+            first_choice = response.choices[0]
+            content = first_choice.message.content or ""
             return LLMResponse(
                 content=content,
                 model=response.model,
                 provider="openai",
-                usage={
-                    "prompt_tokens": usage.prompt_tokens if usage else 0,
-                    "completion_tokens": usage.completion_tokens if usage else 0,
-                    "total_tokens": usage.total_tokens if usage else 0,
+                usage=self._build_usage(response.usage),
+                finish_reason=first_choice.finish_reason or "stop",
+                metadata={
+                    "id": getattr(response, "id", ""),
+                    "created": getattr(response, "created", None),
                 },
-                finish_reason=response.choices[0].finish_reason or "stop",
             )
-
         except Exception as e:
-            logger.error(f"OpenAI chat generation failed: {e}")
+            logger.error("OpenAI chat generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def stream_generate(
@@ -340,89 +269,57 @@ class OpenAIAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> AsyncIterator[str]:
-        """Stream generate tokens.
-
-        Args:
-            prompt: Input prompt
-            max_tokens: Maximum tokens
-            temperature: Sampling temperature
-            system_prompt: System prompt
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Yields:
-            Generated tokens as strings
-        """
         client = await self._get_async_client()
-
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-
-        max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
+        resolved_max_tokens, resolved_temperature = self._validate_generation_args(
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+        messages = self._build_messages(prompt=prompt, system_prompt=system_prompt)
 
         try:
             stream = await client.chat.completions.create(
                 model=self._model,
                 messages=messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                max_tokens=resolved_max_tokens,
+                temperature=resolved_temperature,
                 stop=stop_sequences,
                 stream=True,
+                **self._build_chat_kwargs(kwargs),
             )
-
             async for chunk in stream:
-                if chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
-
+                delta = self._extract_stream_delta(chunk)
+                if delta:
+                    yield delta
         except Exception as e:
-            logger.error(f"OpenAI stream generation failed: {e}")
+            logger.error("OpenAI stream generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def count_tokens(self, text: str) -> int:
-        """Count tokens using tiktoken.
-
-        Args:
-            text: Text to tokenize
-
-        Returns:
-            Token count
-        """
         try:
             import tiktoken
 
-            # Get encoding for model
             try:
                 encoding = tiktoken.encoding_for_model(self._model)
             except KeyError:
-                # Fallback to cl100k_base for newer models
-                encoding = tiktoken.get_encoding("cl100k_base")
-
+                encoding = tiktoken.get_encoding("o200k_base")
             return len(encoding.encode(text))
-
         except ImportError:
-            logger.warning("tiktoken not installed, using estimate")
-            # Rough estimate: ~4 chars per token
-            return len(text) // 4
+            logger.warning(
+                "tiktoken not installed; using rough token estimate for model=%s", self._model
+            )
+            return max(1, len(text) // 4)
 
     async def validate_connection(self) -> bool:
-        """Validate API connection.
-
-        Returns:
-            True if connection successful
-        """
         try:
             client = await self._get_async_client()
-
-            # Quick test with minimal tokens
             response = await client.chat.completions.create(
-                model=self._model, messages=[{"role": "user", "content": "Hi"}], max_tokens=5
+                model=self._model,
+                messages=[{"role": "user", "content": "Hi"}],
+                max_tokens=5,
             )
-
-            return bool(response.choices)
-
+            return bool(getattr(response, "choices", None))
         except Exception as e:
-            logger.error(f"OpenAI connection validation failed: {e}")
+            logger.error(
+                "OpenAI connection validation failed | model=%s | error=%s", self._model, e
+            )
             return False

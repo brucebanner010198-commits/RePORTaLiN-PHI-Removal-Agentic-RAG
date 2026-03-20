@@ -1,23 +1,20 @@
-"""Query-time PHI gate — blocks PHI-like tokens before any LLM call.
+"""Canonical query-time PHI gate for RePORTaLiN.
 
-Phase 3.4 (main.instructions.md §3.4):
-  * Before any LLM call: scan user question + retrieved evidence chunks.
-  * Block or redact further if PHI-like tokens found.
+This module is the single supported PHI gate used before any retrieval-backed
+LLM call. It scans user queries and retrieved clean evidence text for PHI-like
+content using the jurisdiction-aware regex registry from ``phi_rules`` and,
+optionally, Microsoft Presidio as a supporting detector.
 
-Uses the centralized jurisdiction-aware registry (:mod:`scripts.security.phi_rules`)
-for both hard-coded regex patterns (authoritative) and Presidio (supporting).
+Detection tiers:
+- blocking patterns: high-confidence PHI findings that must block the request
+- warn-only patterns: lower-confidence heuristics that are logged but do not block
+- optional Presidio findings: supporting NER-based findings treated as blocking
 
-Pattern tiers:
-  * **BLOCKING** — high-confidence PHI (SSN, email, phone, MRN, Aadhaar, IP,
-    titled names like "Dr. Smith"). Any match → blocked=True.
-  * **WARN-ONLY** — lower-confidence heuristics (bare numeric IDs, plain two-word
-    capitalized strings, M/D/Y dates). These produce findings for logging but do
-    NOT block the request, reducing false positives on legitimate clinical queries.
-
-Jurisdiction support:
-  * Default jurisdiction is loaded from :data:`config.PHI_JURISDICTION` (``"IN"``
-    for India DPDPA, ``"US"`` for US HIPAA).
-  * Callers can override jurisdiction per-call via the ``jurisdiction`` parameter.
+Design rules:
+- Blocking behavior is deterministic for the configured regex registry.
+- Presidio is optional and must degrade gracefully when unavailable.
+- Findings are normalized, deduplicated, and audit-logged.
+- Query-time callers receive a typed result object only; no exceptions for normal matches.
 """
 
 from __future__ import annotations
@@ -33,7 +30,12 @@ from scripts.security.phi_rules import (
 )
 from scripts.utils.logging_system import phi_audit_event
 
-__all__ = ["PHIGateResult", "phi_gate_check"]
+__all__ = ["PHIGateResult", "PHIGateConfigError", "phi_gate_check"]
+
+
+class PHIGateConfigError(ValueError):
+    """Raised when PHI gate configuration input is malformed."""
+
 
 # ---------------------------------------------------------------------------
 # Resolve default jurisdiction once at import time
@@ -79,6 +81,39 @@ class PHIGateResult:
         return not self.blocked  # truthy = safe
 
 
+def _normalize_threshold(threshold: float) -> float:
+    """Validate and normalize the Presidio score threshold."""
+    if not isinstance(threshold, (int, float)):
+        raise PHIGateConfigError("threshold must be numeric")
+    value = float(threshold)
+    if not 0.0 <= value <= 1.0:
+        raise PHIGateConfigError("threshold must be between 0.0 and 1.0")
+    return value
+
+
+def _normalize_jurisdiction(jurisdiction: str | None) -> str:
+    """Validate and normalize the requested jurisdiction code."""
+    jur = (jurisdiction or _DEFAULT_JURISDICTION).strip().upper()
+    if not jur:
+        raise PHIGateConfigError("jurisdiction must not be empty")
+    return jur
+
+
+def _normalize_texts(texts: str | Sequence[str]) -> list[str]:
+    """Normalize input text payloads into a validated list of strings."""
+    if isinstance(texts, str):
+        return [texts]
+    if not isinstance(texts, Sequence):
+        raise PHIGateConfigError("texts must be a string or a sequence of strings")
+
+    normalized: list[str] = []
+    for idx, item in enumerate(texts):
+        if not isinstance(item, str):
+            raise PHIGateConfigError(f"texts[{idx}] must be a string")
+        normalized.append(item)
+    return normalized
+
+
 def _scan_regex(
     text: str,
     blocking: list[tuple[str, re.Pattern[str]]],
@@ -97,10 +132,15 @@ def _scan_regex(
 
 
 def _scan_presidio(text: str, threshold: float = 0.6) -> list[str]:
+    """Return Presidio findings above threshold, or an empty list if unavailable."""
     if not _PRESIDIO_READY or _presidio_analyzer is None:
         return []
-    results = _presidio_analyzer.analyze(text=text, language="en")
-    return [r.entity_type for r in results if r.score >= threshold]
+    results = _presidio_analyzer.analyze(
+        text=text,
+        language="en",
+        score_threshold=threshold,
+    )
+    return [str(r.entity_type) for r in results]
 
 
 def phi_gate_check(
@@ -127,14 +167,14 @@ def phi_gate_check(
         PHIGateResult with blocked flag, list of finding labels, and
         the jurisdiction used for the scan.
     """
-    jur = (jurisdiction or _DEFAULT_JURISDICTION).upper()
+    jur = _normalize_jurisdiction(jurisdiction)
+    score_threshold = _normalize_threshold(threshold)
+
+    texts = _normalize_texts(texts)
 
     # Load patterns for the requested jurisdiction
     blocking_pats = get_blocking_patterns(jur)
     warn_pats = get_warn_patterns(jur)
-
-    if isinstance(texts, str):
-        texts = [texts]
 
     all_blocking: list[str] = []
     all_findings: list[str] = []
@@ -144,13 +184,13 @@ def phi_gate_check(
         all_findings.extend(blocking)
         all_findings.extend(warnings)
         if presidio:
-            presidio_hits = _scan_presidio(t, threshold)
+            presidio_hits = _scan_presidio(t, score_threshold)
             # Presidio hits are treated as blocking (high-confidence NER)
             all_blocking.extend(presidio_hits)
             all_findings.extend(presidio_hits)
 
     unique = tuple(sorted(set(all_findings)))
-    is_blocked = len(set(all_blocking)) > 0
+    is_blocked = bool(set(all_blocking))
 
     # Emit structured PHI audit event
     if unique:
@@ -159,6 +199,13 @@ def phi_gate_check(
             jurisdiction=jur,
             blocked=is_blocked,
             findings=list(unique),
+        )
+
+    if not unique:
+        return PHIGateResult(
+            blocked=False,
+            findings=(),
+            jurisdiction=jur,
         )
 
     return PHIGateResult(

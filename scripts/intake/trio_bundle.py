@@ -1,39 +1,29 @@
-"""Initial Trio bundle skeleton — pre-dataset semantic/context layer.
+"""Canonical Trio bundle builder for RePORTaLiN.
 
-Phase 4: Assemble a deterministic, study-scoped bundle from the two already-
-completed extraction legs (dictionary and PDF) **without** any dataset content.
+This module assembles the deterministic, study-scoped pre-dataset Trio bundle
+from the two clean extraction legs that already exist at this stage:
 
-The bundle is a single JSONL manifest stored at::
+- dictionary JSONL under ``output/{STUDY}/trio_bundle/data_dictionary_mappings/``
+- PDF extraction JSONL under ``output/{STUDY}/trio_bundle/pdf_extractions/``
 
-    output/{STUDY}/clean/jsonl/trio_bundle/manifest.jsonl
+It intentionally excludes dataset content. The output is a single manifest at:
 
-Each line in the manifest is a JSON object referencing one source record with
-provenance metadata (source leg, source file, record index).  The manifest
-preserves source identity clearly — dictionary records and PDF records are
-never flattened into one untraceable blob.
+    output/{STUDY}/trio_bundle/manifest.jsonl
 
-Design constraints
-------------------
-* **Determinism**: repeated runs with identical inputs produce byte-identical
-  output (stable sort, no random IDs, no timestamps in artifact names).
-* **Dataset exclusion**: this phase intentionally omits the dataset leg.
-  No dataset paths are read; no placeholder entries are created.
-* **Storage**: bundle artifacts live exclusively under the study-scoped
-  ``output/{STUDY}/clean/jsonl/trio_bundle/`` directory — no duplicate
-  root, no ``output/trio/`` path.
-* **Fail-fast**: if either source leg directory is missing or empty the
-  builder raises immediately rather than producing a partial bundle.
-
-Public API
-----------
-``build_initial_trio_bundle(study_name, dictionary_dir, pdf_dir, output_dir)``
-    → Path to the written ``manifest.jsonl``
+Design rules:
+  - Deterministic ordering across runs.
+  - Dataset leg excluded explicitly.
+  - Fail fast on missing, empty, or malformed source inputs.
+  - One JSON object per output line.
+  - Manifest writes are atomic.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,8 +31,36 @@ from typing import Any
 __all__ = [
     "TrioBundleRecord",
     "TrioBundleManifest",
+    "TrioBundleError",
     "build_initial_trio_bundle",
 ]
+
+MANIFEST_FILENAME = "manifest.jsonl"
+ATOMIC_WRITE_SUFFIX = ".tmp"
+NAMED_TEMP_PREFIX = "reportalin_trio_bundle_"
+ALLOWED_SOURCE_LEGS = frozenset({"dictionary", "pdf", "dataset"})
+
+
+def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
+    """Write JSONL lines atomically using a named temporary sibling file."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_path.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            for line in lines:
+                fh.write(json.dumps(line, sort_keys=True, ensure_ascii=False) + "\n")
+        tmp_path.replace(output_path)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +135,19 @@ def _hash_record(record: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
+def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
+    """Parse one JSONL line and require a top-level JSON object."""
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise TrioBundleError(
+            f"Malformed JSON in {source_path} at line {line_number}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise TrioBundleError(f"Non-object JSON record in {source_path} at line {line_number}")
+    return payload
+
+
 def _collect_leg(
     leg_name: str,
     leg_dir: Path,
@@ -126,22 +157,27 @@ def _collect_leg(
     Files are discovered recursively and sorted for deterministic ordering.
     Within each file, records are numbered sequentially (0-based).
     """
+    if leg_name not in ALLOWED_SOURCE_LEGS:
+        raise TrioBundleError(f"Unsupported Trio leg: {leg_name}")
+    if not leg_dir.is_dir():
+        raise TrioBundleError(f"Trio leg directory not found: {leg_dir}")
+
     records: list[TrioBundleRecord] = []
     jsonl_files = sorted(leg_dir.rglob("*.jsonl"))
 
     for jsonl_path in jsonl_files:
         relative = str(jsonl_path.relative_to(leg_dir))
         with jsonl_path.open("r", encoding="utf-8") as fh:
-            for idx, line in enumerate(fh):
+            for idx, line in enumerate(fh, start=1):
                 line = line.strip()
                 if not line:
                     continue
-                content = json.loads(line)
+                content = _load_json_object_line(line, source_path=jsonl_path, line_number=idx)
                 records.append(
                     TrioBundleRecord(
                         source_leg=leg_name,
                         source_file=relative,
-                        record_index=idx,
+                        record_index=idx - 1,
                         record_hash=_hash_record(content),
                         content=content,
                     )
@@ -163,20 +199,25 @@ def build_initial_trio_bundle(
     dictionary_dir: str | Path,
     pdf_dir: str | Path,
     output_dir: str | Path,
+    *,
+    dataset_dir: str | Path | None = None,
 ) -> Path:
-    """Build the initial (pre-dataset) Trio bundle skeleton.
+    """Build the Trio bundle from dictionary, PDF, and optionally dataset legs.
 
     Parameters
     ----------
     study_name : str
         Active study identifier (e.g. ``"Indo-VAP"``).
     dictionary_dir : str | Path
-        ``output/{STUDY}/clean/jsonl/data_dictionary_mappings/``
+        ``output/{STUDY}/trio_bundle/data_dictionary_mappings/``
     pdf_dir : str | Path
-        ``output/{STUDY}/clean/jsonl/pdf_extractions/``
+        ``output/{STUDY}/trio_bundle/pdf_extractions/``
     output_dir : str | Path
-        ``output/{STUDY}/clean/jsonl/trio_bundle/``
+        ``output/{STUDY}/trio_bundle/``
         The manifest will be written here as ``manifest.jsonl``.
+    dataset_dir : str | Path | None
+        Optional ``output/{STUDY}/trio_bundle/datasets/``
+        If provided and non-empty, datasets are included in the manifest.
 
     Returns
     -------
@@ -197,12 +238,12 @@ def build_initial_trio_bundle(
     if not dictionary_dir.is_dir():
         raise TrioBundleError(
             f"Dictionary output directory not found: {dictionary_dir}\n"
-            f"Expected: output/{study_name}/clean/jsonl/data_dictionary_mappings/"
+            f"Expected: output/{study_name}/trio_bundle/data_dictionary_mappings/"
         )
     if not pdf_dir.is_dir():
         raise TrioBundleError(
             f"PDF output directory not found: {pdf_dir}\n"
-            f"Expected: output/{study_name}/clean/jsonl/pdf_extractions/"
+            f"Expected: output/{study_name}/trio_bundle/pdf_extractions/"
         )
 
     # ── Collect records from each leg ──
@@ -214,32 +255,40 @@ def build_initial_trio_bundle(
     if not pdf_records:
         raise TrioBundleError(f"PDF directory contains no JSONL records: {pdf_dir}")
 
+    # ── Optional dataset leg (post-sanitization) ──
+    dataset_records: list[TrioBundleRecord] = []
+    has_datasets = False
+    if dataset_dir is not None:
+        ds_path = Path(dataset_dir)
+        if ds_path.is_dir() and list(ds_path.glob("**/*.jsonl")):
+            dataset_records = _collect_leg("dataset", ds_path)
+            has_datasets = bool(dataset_records)
+
     # ── Assemble manifest ──
+    all_records = dict_records + pdf_records + dataset_records
     manifest = TrioBundleManifest(
         study_name=study_name,
         dictionary_record_count=len(dict_records),
         pdf_record_count=len(pdf_records),
-        dataset_included=False,  # Explicit exclusion — Phase 4 only
-        records=dict_records + pdf_records,
+        dataset_included=has_datasets,
+        records=all_records,
     )
+    manifest.records.sort(key=lambda rec: (rec.source_leg, rec.source_file, rec.record_index))
 
     # ── Write manifest.jsonl ──
     output_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = output_dir / "manifest.jsonl"
+    manifest_path = output_dir / MANIFEST_FILENAME
 
-    with manifest_path.open("w", encoding="utf-8") as fh:
-        # First line: bundle header (no record content — just metadata)
-        header = {
-            "study_name": manifest.study_name,
-            "dictionary_record_count": manifest.dictionary_record_count,
-            "pdf_record_count": manifest.pdf_record_count,
-            "dataset_included": manifest.dataset_included,
-            "total_records": len(manifest.records),
-        }
-        fh.write(json.dumps(header, sort_keys=True, ensure_ascii=False) + "\n")
-
-        # Subsequent lines: one record per line (deterministic order)
-        for rec in manifest.records:
-            fh.write(json.dumps(rec.to_dict(), sort_keys=True, ensure_ascii=False) + "\n")
+    header = {
+        "study_name": manifest.study_name,
+        "dictionary_record_count": manifest.dictionary_record_count,
+        "pdf_record_count": manifest.pdf_record_count,
+        "dataset_record_count": len(dataset_records),
+        "dataset_included": manifest.dataset_included,
+        "total_records": len(manifest.records),
+    }
+    lines: list[dict[str, Any]] = [header]
+    lines.extend(rec.to_dict() for rec in manifest.records)
+    _atomic_write_jsonl_lines(manifest_path, lines)
 
     return manifest_path

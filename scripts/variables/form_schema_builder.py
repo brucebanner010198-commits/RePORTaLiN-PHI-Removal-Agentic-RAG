@@ -1,33 +1,75 @@
-"""Per-form variable schema builder — enriched artifact from dictionary + PDF.
+"""Canonical per-form schema builder for RePORTaLiN.
 
-Produces one `{form_code}_{form_name}.schema.json` per CRF form by fusing:
-  1. **Data dictionary** (variable names, labels, types, allowed values)
-  2. **PDF text** (form title, field descriptions, response options, notes)
+This module builds deterministic per-form ``.schema.json`` artifacts by fusing:
 
-The output schema matches the user-verified format:
-    {
-        "form": "Form 1A - Index Case Screening",
-        "version": "v1.1",
-        "fields": [
-            {"name": "SUBJID", "description": "...", "allowed_values": [...], "notes": "..."}
-        ]
-    }
+- dictionary JSONL for variable names, labels, types, and table identity
+- PDF extraction JSONL for form code, title, version clues, and field context
 
-This is a *new artifact* alongside the flat variable registry (`variables.jsonl`).
-The registry remains the authoritative lookup; per-form schemas provide enriched
-per-form detail.
+The flat variable registry remains the primary lookup artifact. Per-form schemas
+are an enriched companion artifact for UI and form-specific inspection.
+
+Design rules:
+  - Deterministic ordering across runs.
+  - PDF content may enrich known variables but must not invent new ones.
+  - Malformed JSON source input fails fast.
+  - Final schema writes are atomic.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from scripts.utils import logging_system as log
 
-__all__ = ["build_form_schemas"]
+__all__ = ["FormSchemaBuilderError", "build_form_schemas"]
+
+
+class FormSchemaBuilderError(ValueError):
+    """Raised when dictionary or PDF schema-source JSONL is malformed."""
+
+
+ATOMIC_WRITE_SUFFIX = ".tmp"
+NAMED_TEMP_PREFIX = "reportalin_form_schema_"
+
+
+def _atomic_write_json(output_path: Path, payload: dict[str, Any]) -> None:
+    """Write a JSON document atomically using a named temporary sibling file."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_path.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        tmp_path.replace(output_path)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
+    """Parse one JSONL line and require a top-level JSON object."""
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise FormSchemaBuilderError(
+            f"Malformed JSON in {source_path} at line {line_number}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise FormSchemaBuilderError(
+            f"Non-object JSON record in {source_path} at line {line_number}"
+        )
+    return payload
 
 
 def _load_dictionary_by_table(jsonl_dir: Path) -> dict[str, list[dict[str, Any]]]:
@@ -41,15 +83,16 @@ def _load_dictionary_by_table(jsonl_dir: Path) -> dict[str, list[dict[str, Any]]
         # Infer table name from parent directory or file
         table_name = jf.parent.name if jf.parent.name != jsonl_dir.name else jf.stem
         with open(jf, encoding="utf-8") as fh:
-            for line in fh:
+            for line_number, line in enumerate(fh, start=1):
                 line = line.strip()
                 if not line:
                     continue
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                var_name = rec.get("Variable") or rec.get("variable")
+                rec = _load_json_object_line(line, source_path=jf, line_number=line_number)
+                var_name = (
+                    rec.get("Variable")
+                    or rec.get("variable")
+                    or rec.get("Question Short Name (Databank Fieldname)")
+                )
                 if not var_name or not isinstance(var_name, str):
                     continue
                 tbl = rec.get("Table") or rec.get("table") or rec.get("__table__") or table_name
@@ -68,16 +111,14 @@ def _extract_form_metadata(pdf_jsonl: Path) -> dict[str, Any]:
     full_text_parts: list[str] = []
 
     with open(pdf_jsonl, encoding="utf-8") as fh:
-        for line in fh:
+        for line_number, line in enumerate(fh, start=1):
             line = line.strip()
             if not line:
                 continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            rec = _load_json_object_line(line, source_path=pdf_jsonl, line_number=line_number)
             text = rec.get("text", "")
-            full_text_parts.append(text)
+            if isinstance(text, str) and text:
+                full_text_parts.append(text)
             if not form_code:
                 form_code = rec.get("form_code") or ""
             if not form_title:
@@ -165,8 +206,13 @@ def _build_field_entry(
     pdf_text: str,
 ) -> dict[str, Any]:
     """Build a single field entry for the form schema."""
-    var_name = (rec.get("Variable") or rec.get("variable") or "").strip()
-    label = (rec.get("Label") or rec.get("label") or "").strip()
+    var_name = (
+        rec.get("Variable")
+        or rec.get("variable")
+        or rec.get("Question Short Name (Databank Fieldname)")
+        or ""
+    ).strip()
+    label = (rec.get("Label") or rec.get("label") or rec.get("Question") or "").strip()
     var_type = (rec.get("Type") or rec.get("type") or "").strip()
 
     # Try to get allowed values from dictionary first
@@ -205,8 +251,8 @@ def build_form_schemas(
     a `.schema.json` file fusing both sources.
 
     Args:
-        dictionary_jsonl_dir: Path to dictionary JSONL (e.g., output/{study}/clean/jsonl/data_dictionary_mappings/).
-        pdf_jsonl_dir: Path to flat PDF JSONL dir (e.g., output/{study}/clean/jsonl/pdf_extractions/).
+        dictionary_jsonl_dir: Path to dictionary JSONL (e.g., output/{study}/trio_bundle/data_dictionary_mappings/).
+        pdf_jsonl_dir: Path to flat PDF JSONL dir (e.g., output/{study}/trio_bundle/pdf_extractions/).
         output_dir: Output directory for .schema.json files.
 
     Returns:
@@ -215,6 +261,12 @@ def build_form_schemas(
     dictionary_jsonl_dir = Path(dictionary_jsonl_dir)
     pdf_jsonl_dir = Path(pdf_jsonl_dir)
     output_dir = Path(output_dir)
+
+    if not dictionary_jsonl_dir.is_dir():
+        raise FileNotFoundError(f"Dictionary JSONL directory not found: {dictionary_jsonl_dir}")
+    if not pdf_jsonl_dir.is_dir():
+        raise FileNotFoundError(f"PDF JSONL directory not found: {pdf_jsonl_dir}")
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Load dictionary grouped by table
@@ -251,7 +303,11 @@ def build_form_schemas(
         # Build fields from dictionary records (if matched)
         fields: list[dict[str, Any]] = []
         if matched_table and matched_table in dict_tables:
-            for rec in dict_tables[matched_table]:
+            sorted_records = sorted(
+                dict_tables[matched_table],
+                key=lambda rec: ((rec.get("Variable") or rec.get("variable") or "").casefold()),
+            )
+            for rec in sorted_records:
                 fields.append(_build_field_entry(rec, full_text))
 
         schema: dict[str, Any] = {
@@ -263,10 +319,7 @@ def build_form_schemas(
         # Output filename: sanitize stem
         safe_stem = re.sub(r"[^\w\s-]", "", pdf_jsonl.stem).strip().replace(" ", "_")
         out_path = output_dir / f"{safe_stem}.schema.json"
-        out_path.write_text(
-            json.dumps(schema, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        _atomic_write_json(out_path, schema)
         created.append(out_path)
 
     log.success("Form schema builder complete: %d schemas written to %s", len(created), output_dir)

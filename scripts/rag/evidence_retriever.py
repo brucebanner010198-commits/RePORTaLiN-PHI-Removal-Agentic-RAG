@@ -1,13 +1,17 @@
-"""Retrieve top-k evidence chunks from a FAISS index for RAG.
+"""Canonical FAISS-backed evidence retriever for RePORTaLiN.
 
-Phase 11 — Retrieval Pipeline:
-  * Load a persisted FAISS index (built in Phase 10).
-  * Embed the user query with the same sentence-transformers model.
-  * Search for the top-k nearest chunks (cosine similarity via inner product).
-  * Return an EvidenceBlock suitable for LLM prompt injection.
-  * Zone guards enforce that index paths are clean-zone only.
+This module is the single supported retrieval entry point for the active
+single-study, privacy-first, local-first runtime. It loads a persisted
+study-scoped FAISS index, embeds the user query with the same sentence-transformer
+family used at index-build time, performs nearest-neighbor retrieval, and
+returns deterministic evidence objects for downstream prompt construction.
 
-The embedding model runs locally — no API key required.
+Design rules:
+- Retrieval operates only on clean-zone study indexes.
+- Query embeddings are L2-normalized so ``IndexFlatIP`` behaves as cosine similarity.
+- Cached index/model loading is allowed, but retrieved evidence objects must remain deterministic.
+- Input validation must fail fast on malformed query or retrieval settings.
+- Prompt formatting must cite real chunk IDs from the retrieved evidence.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw
+from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
 from scripts.vector_db.embedder import (
     DEFAULT_EMBEDDING_MODEL,
@@ -26,14 +30,19 @@ from scripts.vector_db.embedder import (
     load_faiss_index,
 )
 
-__all__ = ["EvidenceChunk", "EvidenceBlock", "retrieve_evidence", "load_study_index"]
+__all__ = [
+    "EvidenceChunk",
+    "EvidenceBlock",
+    "EvidenceRetrieverError",
+    "load_study_index",
+    "retrieve_evidence",
+]
 
 logger = log.get_logger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Data models
-# ---------------------------------------------------------------------------
+class EvidenceRetrieverError(ValueError):
+    """Raised when retrieval input or evidence assembly is invalid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,82 +61,64 @@ class EvidenceChunk:
 
 @dataclass(frozen=True, slots=True)
 class EvidenceBlock:
-    """Top-k evidence assembled for downstream LLM prompt."""
+    """Top-k evidence assembled for downstream prompt injection."""
 
     chunks: tuple[EvidenceChunk, ...]
     query: str
 
     @property
     def texts(self) -> list[str]:
-        return [c.text for c in self.chunks]
+        return [chunk.text for chunk in self.chunks]
 
     def to_prompt_block(self) -> str:
-        """Format as a numbered EVIDENCE block for LLM context injection."""
+        """Format evidence with explicit chunk IDs for downstream citation use."""
         parts: list[str] = []
-        for i, c in enumerate(self.chunks, 1):
+        for chunk in self.chunks:
             parts.append(
-                f"[{i}] (chunk_id={c.chunk_id}, source={c.source_file}, "
-                f"type={c.source_type})\n{c.text}"
+                f"[chunk_id={chunk.chunk_id}] (source={chunk.source_file}, type={chunk.source_type}, score={chunk.score:.4f})\n"
+                f"{chunk.text}"
             )
         return "\n\n".join(parts)
 
 
-# ---------------------------------------------------------------------------
-# Index loading (cached)
-# ---------------------------------------------------------------------------
-
-# Cache the loaded index to avoid re-reading from disk on every query.
-# The lru_cache uses the string form of index_dir as the cache key.
-
-
 @functools.lru_cache(maxsize=4)
 def load_study_index(index_dir: str) -> StudyIndex:
-    """Load and cache a study FAISS index from *index_dir*.
-
-    Args:
-        index_dir: Path to directory containing ``faiss.index`` + ``chunk_map.json``.
-
-    Returns:
-        :class:`StudyIndex` with loaded index and metadata.
-
-    Raises:
-        FileNotFoundError: If index files are missing.
-    """
-    logger.info("Loading study index from %s (first load — will be cached)...", index_dir)
-    return load_faiss_index(index_dir)
-
-
-# ---------------------------------------------------------------------------
-# Query embedding
-# ---------------------------------------------------------------------------
+    """Load and cache a study FAISS index from *index_dir*."""
+    path = Path(index_dir)
+    assert_not_raw(path)
+    assert_not_keyvault(path)
+    assert_output_zone(path)
+    logger.info("Loading study index from %s (cached after first load)", path)
+    return load_faiss_index(path)
 
 
 @functools.lru_cache(maxsize=2)
 def _get_sentence_transformer(model_name: str):
-    """Return a cached SentenceTransformer instance (one per model name)."""
+    """Return a cached SentenceTransformer instance for a validated model name."""
+    if not isinstance(model_name, str) or not model_name.strip():
+        raise EvidenceRetrieverError("model_name must be a non-empty string")
+
     from sentence_transformers import SentenceTransformer
 
-    logger.info("Loading SentenceTransformer '%s' (first load — will be cached)...", model_name)
+    logger.info("Loading SentenceTransformer '%s' (cached after first load)", model_name)
     return SentenceTransformer(model_name)
 
 
 def _embed_query(query: str, model_name: str) -> np.ndarray:
-    """Embed a single query string using the same model as the index.
+    """Embed a single query string as a normalized ``(1, dim)`` float32 array."""
+    if not isinstance(query, str) or not query.strip():
+        raise EvidenceRetrieverError("query must be a non-empty string")
 
-    Returns a (1, dim) float32 array, L2-normalized for cosine via inner product.
-    """
     model = _get_sentence_transformer(model_name)
     vec = model.encode(
         [query],
         normalize_embeddings=True,
         show_progress_bar=False,
     )
-    return np.array(vec, dtype=np.float32)
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
+    arr = np.asarray(vec, dtype=np.float32)
+    if arr.ndim != 2 or arr.shape[0] != 1:
+        raise EvidenceRetrieverError("query embedding must have shape (1, dim)")
+    return arr
 
 
 def retrieve_evidence(
@@ -138,55 +129,41 @@ def retrieve_evidence(
     model_name: str | None = None,
     score_threshold: float = 0.0,
 ) -> EvidenceBlock:
-    """Retrieve top-k evidence chunks for *query* from a FAISS index.
+    """Retrieve top-k evidence chunks for *query* from a persisted FAISS index."""
+    if not isinstance(query, str) or not query.strip():
+        raise EvidenceRetrieverError("query must be a non-empty string")
+    if not isinstance(top_k, int) or top_k <= 0:
+        raise EvidenceRetrieverError("top_k must be a positive integer")
+    if not isinstance(score_threshold, (int, float)):
+        raise EvidenceRetrieverError("score_threshold must be numeric")
 
-    Args:
-        query: User question (post-PHI-gate).
-        index_dir: Directory containing ``faiss.index`` and ``chunk_map.json``.
-        top_k: Number of chunks to retrieve.
-        model_name: Embedding model name.  Defaults to the model recorded in the
-            index metadata; falls back to ``DEFAULT_EMBEDDING_MODEL``.
-        score_threshold: Minimum cosine similarity score to include a chunk.
-            Chunks below this threshold are excluded.  Default 0.0 (include all).
+    index_path = Path(index_dir)
+    assert_not_raw(index_path)
+    assert_not_keyvault(index_path)
+    assert_output_zone(index_path)
 
-    Returns:
-        :class:`EvidenceBlock` with up to *top_k* ranked chunks.
-
-    Raises:
-        FileNotFoundError: If the FAISS index or chunk map is missing.
-        ZoneViolationError: If *index_dir* is in a forbidden zone.
-    """
-    index_dir = Path(index_dir)
-    assert_not_raw(index_dir)
-    assert_not_keyvault(index_dir)
-
-    # Load index (cached after first call)
-    study_idx: StudyIndex = load_study_index(str(index_dir))
-
-    # Clamp top_k to the actual number of vectors in the index
-    actual_k = min(top_k, len(study_idx))
-    if actual_k == 0:
-        logger.warning("Index is empty — returning no evidence.")
+    study_idx: StudyIndex = load_study_index(str(index_path))
+    if len(study_idx) == 0:
+        logger.warning("Index is empty at %s; returning no evidence", index_path)
         return EvidenceBlock(chunks=(), query=query)
 
-    # Resolve model name: caller override > index metadata > default
+    actual_k = min(top_k, len(study_idx))
     effective_model = model_name or study_idx.model_name or DEFAULT_EMBEDDING_MODEL
-
-    # Embed the query
     query_vec = _embed_query(query, effective_model)
 
-    # Search
     scores, indices = study_idx.index.search(query_vec, actual_k)
 
-    # Build evidence chunks
     chunks: list[EvidenceChunk] = []
+    seen_chunk_ids: set[str] = set()
     for score, idx in zip(scores[0], indices[0]):
         if idx < 0:
-            # FAISS returns -1 for padding when there are fewer results than k
             continue
-        if score < score_threshold:
+        if float(score) < float(score_threshold):
             continue
         cm = study_idx.chunk_map[idx]
+        if cm.chunk_id in seen_chunk_ids:
+            continue
+        seen_chunk_ids.add(cm.chunk_id)
         chunks.append(
             EvidenceChunk(
                 chunk_id=cm.chunk_id,
@@ -200,11 +177,13 @@ def retrieve_evidence(
             )
         )
 
+    chunks.sort(key=lambda chunk: (-chunk.score, chunk.chunk_id))
+
     logger.info(
-        "Retrieved %d chunks for query (top_k=%d, model=%s, threshold=%.2f)",
+        "Retrieved %d chunks for query | top_k=%d | model=%s | threshold=%.4f",
         len(chunks),
         top_k,
         effective_model,
-        score_threshold,
+        float(score_threshold),
     )
     return EvidenceBlock(chunks=tuple(chunks), query=query)

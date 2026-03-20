@@ -57,7 +57,7 @@ class TestExcelExtractor:
     """Lock extract_dataset output against golden/excel/."""
 
     def test_original_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_dataset import process_excel_file
+        from scripts.extraction.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         success, count, err = process_excel_file(xlsx, str(tmp_path))
@@ -69,7 +69,7 @@ class TestExcelExtractor:
         assert actual == golden
 
     def test_cleaned_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_dataset import process_excel_file
+        from scripts.extraction.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))
@@ -80,7 +80,7 @@ class TestExcelExtractor:
 
     def test_cleaned_removes_duplicate_column(self, tmp_path: Path) -> None:
         """Cleaned output must NOT contain the SUBJID2 duplicate column."""
-        from scripts.extract_dataset import process_excel_file
+        from scripts.extraction.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))
@@ -89,7 +89,7 @@ class TestExcelExtractor:
             assert "SUBJID2" not in record, "Duplicate column SUBJID2 not removed"
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.extract_dataset import process_excel_file
+        from scripts.extraction.extract_dataset import process_excel_file
 
         xlsx = TRIO_MIN / "datasets" / "test_enrollment.xlsx"
         process_excel_file(xlsx, str(tmp_path))
@@ -109,7 +109,7 @@ class TestDictionaryExtractor:
     """Lock load_dictionary output against golden/dictionary/."""
 
     def test_output_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file as process_dict
+        from scripts.extraction.load_dictionary import process_excel_file as process_dict
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         success = process_dict(xlsx, str(tmp_path), preserve_na=True)
@@ -120,7 +120,7 @@ class TestDictionaryExtractor:
         assert actual == golden
 
     def test_expected_variables_present(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file as process_dict
+        from scripts.extraction.load_dictionary import process_excel_file as process_dict
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         process_dict(xlsx, str(tmp_path), preserve_na=True)
@@ -130,7 +130,7 @@ class TestDictionaryExtractor:
         assert variables == {"SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"}
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file as process_dict
+        from scripts.extraction.load_dictionary import process_excel_file as process_dict
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         process_dict(xlsx, str(tmp_path), preserve_na=True)
@@ -152,7 +152,7 @@ class TestPDFExtractor:
     """
 
     def test_flat_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -171,7 +171,7 @@ class TestPDFExtractor:
         assert actual_stable == golden_stable
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -185,7 +185,7 @@ class TestPDFExtractor:
 
     def test_text_contains_expected_variables(self, tmp_path: Path) -> None:
         """Verify the PDF extraction captured all expected variable names."""
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",

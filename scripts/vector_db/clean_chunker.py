@@ -1,19 +1,21 @@
-"""Chunk the clean Trio (sanitized datasets, PDF extractions, data dictionary)
-into stable, provenance-tagged text chunks for downstream indexing/retrieval.
+"""Canonical clean-Trio chunking module for RePORTaLiN.
 
-This is the **single chunking entry point** for the project.  It also exports
-the ``TextChunk`` and ``TextChunker`` base classes used by ``pdf_chunking.py``
-(and any other consumer).
+This module is the single supported chunking entry point for the active
+single-study, privacy-first, local-first pipeline. It accepts clean Trio JSONL
+inputs, converts structured records into deterministic natural-language text,
+and emits provenance-tagged chunks for downstream indexing and retrieval.
 
-Pipeline usage:
-  * Accept multiple source directories — one per Trio leg:
-      - ``output/{study}/clean/jsonl/datasets/cleaned/`` (sanitized dataset)
-      - ``output/{study}/clean/jsonl/pdf_extractions/`` (PDF extraction JSONL)
-      - ``output/{study}/clean/jsonl/data_dictionary_mappings/`` (parsed data dictionary JSONL)
-  * All source directories must be under ``output/`` (not raw, not keyvault).
-  * Hard-fail on any data/raw/** input path.
-  * Produce deterministic chunk_id via SHA-256(source_file:record_idx:chunk_seq).
-  * Each chunk carries provenance: source_file, record_index, source_type, chunk_seq.
+Accepted clean Trio legs:
+- ``output/{study}/trio_bundle/datasets/``
+- ``output/{study}/trio_bundle/pdf_extractions/``
+- ``output/{study}/trio_bundle/data_dictionary_mappings/``
+
+Design rules:
+- Inputs must already be in the clean output zone.
+- Raw-zone and keyvault access are forbidden by zone guards.
+- Chunk IDs must be deterministic.
+- JSONL reads fail fast on malformed non-object records.
+- Final ``chunks.jsonl`` writes are atomic.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ import hashlib
 import json
 import math
 import re
+import tempfile
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +36,7 @@ from scripts.utils import logging_system as log
 __all__ = [
     # Clean-Trio chunking (pipeline)
     "Chunk",
+    "ChunkingError",
     "chunk_trio",
     "persist_chunks",
     # Base classes used by pdf_chunking
@@ -43,12 +48,56 @@ logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()
 
 
+ATOMIC_WRITE_SUFFIX = ".tmp"
+NAMED_TEMP_PREFIX = "reportalin_chunks_"
+CHUNKS_FILENAME = "chunks.jsonl"
+
+
+class ChunkingError(ValueError):
+    """Raised when clean-Trio chunk inputs are malformed or internally inconsistent."""
+
+
+def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
+    """Write JSONL lines atomically using a named temporary sibling file."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_path.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            for line in lines:
+                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+        tmp_path.replace(output_path)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
+    """Parse one JSONL line and require a top-level JSON object."""
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as exc:
+        raise ChunkingError(
+            f"Malformed JSON in {source_path} at line {line_number}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise ChunkingError(f"Non-object JSON record in {source_path} at line {line_number}")
+    return payload
+
+
 # ===========================================================================
 # TextChunk / TextChunker — base classes for chunking
 # ===========================================================================
 
 
-@dataclass
+@dataclass(slots=True)
 class TextChunk:
     """Text chunk with metadata for vector database storage.
 
@@ -134,14 +183,13 @@ class TextChunker:
         from langchain_text_splitters import RecursiveCharacterTextSplitter
 
         if chunk_size <= 0:
-            raise ValueError(f"chunk_size must be positive, got {chunk_size}")
+            raise ChunkingError(f"chunk_size must be positive, got {chunk_size}")
         if chunk_overlap < 0 or chunk_overlap >= chunk_size:
-            raise ValueError(
-                f"chunk_overlap must be >= 0 and < chunk_size, "
-                f"got overlap={chunk_overlap}, size={chunk_size}"
+            raise ChunkingError(
+                f"chunk_overlap must be >= 0 and < chunk_size, got overlap={chunk_overlap}, size={chunk_size}"
             )
         if strategy not in ("fixed", "semantic", "hybrid"):
-            raise ValueError(
+            raise ChunkingError(
                 f"Invalid strategy '{strategy}'. Must be 'fixed', 'semantic', or 'hybrid'"
             )
 
@@ -188,6 +236,9 @@ class TextChunker:
         """Convert a structured JSON record to a readable NL sentence."""
         if not record:
             return ""
+
+        if not isinstance(record, dict):
+            raise ChunkingError("json_to_natural_language expects a dict record")
 
         parts: list[str] = []
         entity_id: str | None = None
@@ -351,29 +402,25 @@ class TextChunker:
 
         all_chunks: list[TextChunk] = []
         with open(jsonl_path, encoding="utf-8") as fh:
-            for idx, line in enumerate(fh):
-                if max_records is not None and idx >= max_records:
+            for idx, line in enumerate(fh, start=1):
+                if max_records is not None and idx > max_records:
                     break
                 line = line.strip()
                 if not line:
                     continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    logger.warning("Skipping malformed JSON at line %d in %s", idx, jsonl_path)
-                    continue
+                record = _load_json_object_line(line, source_path=jsonl_path, line_number=idx)
                 try:
                     chunks = self.chunk_record(
                         record, source_file=str(jsonl_path.name), strategy=strategy
                     )
                     all_chunks.extend(chunks)
                 except Exception as exc:
-                    logger.warning("Error chunking record %d in %s: %s", idx, jsonl_path, exc)
+                    logger.warning("Error chunking record %d in %s: %s", idx - 1, jsonl_path, exc)
                     continue
 
         logger.info(
             "Chunked %d records → %d chunks from %s",
-            idx + 1 if "idx" in dir() else 0,
+            idx if "idx" in locals() else 0,
             len(all_chunks),
             jsonl_path,
         )
@@ -504,9 +551,9 @@ def chunk_trio(
     came from so downstream consumers can filter by Trio leg.
 
     Args:
-        dataset_cleaned_dir: ``output/{study}/clean/jsonl/datasets/cleaned/``
-        pdf_extractions_dir: ``output/{study}/clean/jsonl/pdf_extractions/``
-        data_dictionary_dir: ``output/{study}/clean/jsonl/data_dictionary_mappings/``
+        dataset_cleaned_dir: ``output/{study}/trio_bundle/datasets/``
+        pdf_extractions_dir: ``output/{study}/trio_bundle/pdf_extractions/``
+        data_dictionary_dir: ``output/{study}/trio_bundle/data_dictionary_mappings/``
         max_tokens: Approximate max whitespace-token count per chunk.
 
     Returns:
@@ -545,11 +592,11 @@ def chunk_trio(
         for src in jsonl_files:
             assert_not_raw(src)
             with open(src, encoding="utf-8") as fh:
-                for rec_idx, line_text in enumerate(fh):
+                for rec_idx, line_text in enumerate(fh, start=1):
                     line_text = line_text.rstrip("\n")
                     if not line_text:
                         continue
-                    record: dict = json.loads(line_text)
+                    record = _load_json_object_line(line_text, source_path=src, line_number=rec_idx)
 
                     source_type = (
                         record.get("source_type")
@@ -565,13 +612,13 @@ def chunk_trio(
                     # Relative name includes Trio leg label for clear provenance
                     rel_name = f"{label}/{src.relative_to(src_dir)}"
                     for seq, part in enumerate(parts):
-                        cid = _stable_id(rel_name, rec_idx, seq)
+                        cid = _stable_id(rel_name, rec_idx - 1, seq)
                         all_chunks.append(
                             Chunk(
                                 chunk_id=cid,
                                 text=part,
                                 source_file=rel_name,
-                                record_index=rec_idx,
+                                record_index=rec_idx - 1,
                                 source_type=source_type,
                                 chunk_seq=seq,
                                 doc_id=str(doc_id),
@@ -602,11 +649,8 @@ def persist_chunks(chunks: list[Chunk], output_dir: str | Path) -> Path:
     """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_file = output_dir / "chunks.jsonl"
-
-    with open(out_file, "w", encoding="utf-8") as fh:
-        for chunk in chunks:
-            fh.write(json.dumps(chunk.to_dict(), ensure_ascii=False) + "\n")
+    out_file = output_dir / CHUNKS_FILENAME
+    _atomic_write_jsonl_lines(out_file, [chunk.to_dict() for chunk in chunks])
 
     log.success("Persisted %d chunks to %s", len(chunks), out_file)
     return out_file

@@ -91,7 +91,6 @@ tmp/
 data/.backup/
 *.tmp
 *.temp
-*.txt
 
 # ============================================================================
 # 5. Operating Systems
@@ -198,7 +197,7 @@ credentials.json
 output/deidentified/mappings/
 
 # Original dataset directories (may contain PHI/PII)
-output/dataset/
+output/datasets/
 
 # Any files marked as containing PHI/PII
 *_phi.json
@@ -244,9 +243,10 @@ cache/
 # 14. Canonical Data Zones (CRITICAL - PHI/PII protection)
 # ============================================================================
 # Raw Vault — contains PHI, never expose to LLM runtime, only for secure storage
-!data/raw/
-# data/raw/**
-# data/Indo-VAP.zip
+# Ignore all raw-study contents under data/raw/ for every study.
+data/raw/**
+# Keep a placeholder only if the repo uses one.
+!data/raw/.gitkeep
 
 # Study-scoped processed artifacts (all under output/{STUDY}/)
 # Note: output/ itself is already ignored below — these entries are
@@ -259,15 +259,11 @@ cache/
 #   output/session_tmp/         — ephemeral session data (shared)
 #   output/vector_db/           — shared vector DB backend (reserved)
 
-# Raw study data now lives under data/raw/ — ignore legacy top-level study dirs
-data/raw/Indo-VAP/
-data/raw/Indo-VAP/**
-
 # ============================================================================
 # 15. Project-Specific
 # ============================================================================
 # Excel temporary files
-data/raw/data_dictionary_and_mapping_specifications/~$*.xlsx
+data/raw/**/~$*.xlsx
 ~$*.xlsx
 
 # Output directory — raw extractions, never commit
@@ -286,7 +282,7 @@ docs/.vision/**
 *.md
 !README.md
 !docs/*.md
-.github/instructions/*.md
+!.github/instructions/*.md
 
 # Temporary documentation files
 FIXES.md

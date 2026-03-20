@@ -4,7 +4,7 @@ Validates:
 - PDF source detection from ``data/raw/{STUDY}/annotated_pdfs/``
 - Failure on missing / invalid PDF source
 - Structured JSONL output generation with provenance
-- Correct output location (``output/{STUDY}/clean/jsonl/pdf_extractions/``)
+- Correct output location (``output/{STUDY}/trio_bundle/pdf_extractions/``)
 - Deterministic, reproducible output
 - Hidden / system file exclusion
 """
@@ -51,12 +51,12 @@ def _strip_volatile(record: dict[str, Any], keys: set[str]) -> dict[str, Any]:
 
 
 class TestConfigPaths:
-    """PDF_EXTRACTIONS_DIR must point to the clean/jsonl/ subtree."""
+    """PDF_EXTRACTIONS_DIR must point to the trio_bundle/ subtree."""
 
-    def test_pdf_extractions_dir_under_clean_jsonl(self) -> None:
-        expected_suffix = Path(config.STUDY_NAME) / "clean" / "jsonl" / "pdf_extractions"
+    def test_pdf_extractions_dir_under_trio_bundle(self) -> None:
+        expected_suffix = Path(config.STUDY_NAME) / "trio_bundle" / "pdf_extractions"
         actual = Path(config.PDF_EXTRACTIONS_DIR)
-        assert actual.parts[-4:] == expected_suffix.parts, (
+        assert actual.parts[-3:] == expected_suffix.parts, (
             f"PDF_EXTRACTIONS_DIR should end with {expected_suffix}, got {actual}"
         )
 
@@ -81,7 +81,7 @@ class TestSourceDetection:
     """extract_pdfs_to_jsonl must fail clearly on bad sources."""
 
     def test_missing_pdf_dir_returns_error(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
             pdf_dir=tmp_path / "nonexistent",
@@ -91,7 +91,7 @@ class TestSourceDetection:
         assert result["files_found"] == 0
 
     def test_empty_pdf_dir_returns_zero(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         empty_dir = tmp_path / "empty_pdfs"
         empty_dir.mkdir()
@@ -105,7 +105,7 @@ class TestSourceDetection:
 
     def test_hidden_files_ignored(self, tmp_path: Path) -> None:
         """Hidden and temp files (.foo.pdf, ~bar.pdf) must be skipped."""
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         pdf_dir = tmp_path / "pdfs"
         pdf_dir.mkdir()
@@ -131,7 +131,7 @@ class TestStructuredOutput:
     """Extraction must produce structured JSONL with provenance."""
 
     def test_extraction_produces_jsonl(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -143,7 +143,7 @@ class TestStructuredOutput:
         assert not result["errors"]
 
     def test_output_has_required_provenance_fields(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -170,7 +170,7 @@ class TestStructuredOutput:
                 assert rec["metadata"].get("source_type") == "pdf"
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -184,7 +184,7 @@ class TestStructuredOutput:
 
     def test_text_not_empty_blob(self, tmp_path: Path) -> None:
         """Each chunk text should be non-trivial (not a single empty string)."""
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
@@ -206,15 +206,15 @@ class TestStructuredOutput:
 class TestOutputLocation:
     """Outputs must land in the correct study-scoped path."""
 
-    def test_default_output_dir_is_clean_jsonl(self) -> None:
+    def test_default_output_dir_is_trio_bundle(self) -> None:
         """When no output_dir is given, extract_pdfs_to_jsonl uses
-        config.PDF_EXTRACTIONS_DIR which must be under clean/jsonl/."""
-        expected = Path(config.STUDY_CLEAN_JSONL_DIR) / "pdf_extractions"
+        config.PDF_EXTRACTIONS_DIR which must be under trio_bundle/."""
+        expected = Path(config.TRIO_BUNDLE_DIR) / "pdf_extractions"
         actual = Path(config.PDF_EXTRACTIONS_DIR)
         assert actual == expected
 
     def test_output_files_written_to_specified_dir(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         out = tmp_path / "my_output"
         extract_pdfs_to_jsonl(
@@ -236,7 +236,7 @@ class TestDeterminism:
     """Two runs with the same input must produce the same output."""
 
     def test_deterministic_output(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         out1 = tmp_path / "run1"
         out2 = tmp_path / "run2"
@@ -263,7 +263,7 @@ class TestSkipForce:
     """Verify idempotent skip logic and --force override."""
 
     def test_skip_existing_valid_output(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         r1 = extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True
@@ -275,7 +275,7 @@ class TestSkipForce:
         assert r2["files_created"] == 0
 
     def test_force_reprocesses(self, tmp_path: Path) -> None:
-        from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=tmp_path, force=True)
         r2 = extract_pdfs_to_jsonl(

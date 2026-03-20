@@ -1,66 +1,45 @@
 #!/usr/bin/env python3
 """Canonical dataset extraction module for RePORTaLiN.
 
-This is the **single** extraction module for all tabular dataset operations.
-It provides:
+This is the single dataset extraction module for the active single-study,
+local-first pipeline. It discovers tabular study files under
+``data/raw/{STUDY_NAME}/datasets/`` and extracts them into a secure,
+OS-managed temporary workspace for downstream PHI sanitization.
 
-1.  **Shared helpers** — type conversion, duplicate-column detection, JSONL
-    writing, file-integrity checks — used by regression tests and the
-    pipeline alike.
-2.  **Secure extraction** — ``extract_datasets_to_session_tmp()`` discovers
-    and extracts tabular files from ``data/raw/{STUDY}/datasets/`` into an
-    OS-managed ``tempfile.TemporaryDirectory``.  **Nothing** is written to
-    the permanent output tree (``output/{STUDY}/clean/...``) during
-    extraction.  The temporary workspace is returned so the downstream
-    sanitization step can consume it.
+Extraction output is still sensitive. It must not be treated as clean or sent
+into retrieval, indexing, or any LLM-facing path. The sanitization step owns
+promotion into permanent clean output locations.
 
-Security contract
------------------
-* Extracted JSONL is **still sensitive** — it may contain PHI.
-* All outputs live inside an OS ``tempfile.TemporaryDirectory`` that is
-  garbage-collected automatically when the context manager exits (or when
-  the caller explicitly calls ``.cleanup()``).
-* A ``_SENSITIVE.marker`` sentinel is written inside the temporary workspace
-  so that any observer can verify the classification.
-* **No** extracted JSONL is written to ``output/{STUDY}/clean/`` or any
-  other permanent location.  That is the sanitization step's responsibility.
+What this module does:
+    1. Discover supported dataset files for the active study
+    2. Read ``.xlsx``, ``.xls``, and ``.csv`` files
+    3. Normalize rows into JSONL-safe records
+    4. Write sensitive extraction output into a temporary workspace
+    5. Mark the workspace as sensitive for downstream handling
 
-Supported formats
------------------
-* ``.xlsx`` — via openpyxl engine
-* ``.xls``  — via xlrd engine
-* ``.csv``  — via pandas read_csv
+Security contract:
+    - Extracted JSONL may contain PHI.
+    - Output is written only to a temporary workspace unless an explicit test
+      or caller-provided output directory is used.
+    - A ``_SENSITIVE.marker`` sentinel is always written.
+    - No extracted dataset JSONL is written into the permanent clean study tree.
 
-Discovery
----------
-Only files directly under ``data/raw/{STUDY_NAME}/datasets/`` are considered.
-Hidden files (``.*``), OS junk (``Thumbs.db``, ``__MACOSX``), and Excel temp
-lock files (``~$*``) are ignored.
+Supported formats:
+    - ``.xlsx`` via ``openpyxl``
+    - ``.xls`` via ``xlrd``
+    - ``.csv`` via ``pandas.read_csv`` (single-file load; preserves one output file per input)
 
-Type Conversion Logic
----------------------
-    The module handles these type conversions:
-    - pandas.NA, numpy.nan → None (JSON null)
-    - numpy.int64, numpy.float64 → Python int, float
-    - numpy.inf, -numpy.inf → None (JSON can't represent infinity)
-    - pandas.Timestamp, datetime → ISO 8601 string
-    - All other types preserved as-is
+Discovery rules:
+    - Only files directly under ``data/raw/{STUDY_NAME}/datasets/`` are considered.
+    - Hidden files, OS junk, and Excel lock files are ignored.
 
-Duplicate Column Detection
---------------------------
-    Columns are flagged as duplicates if:
-    - Name matches pattern: base_name + optional '_' + digits (e.g., SUBJID2, AGE_1)
-    - Base column exists (e.g., SUBJID for SUBJID2)
-    - Content is 100% identical OR entirely null
-
-    Columns are KEPT if they have any differing values from the base column.
-
-Migration note (v0.14)
-----------------------
-    Prior to v0.14, extraction helpers lived in ``scripts/extract_data.py``
-    and wrote PHI-containing output to the permanent output tree.  That
-    module is now a backward-compatibility re-export shim — all logic
-    lives here.
+Notes:
+    - Duplicate-column cleanup is applied to the extracted "cleaned" temp view,
+      but this is still sensitive data and not the same thing as PHI-sanitized output.
+    - The temporary workspace exists so the sanitization step can consume the
+      extracted data before anything permanent is written.
+    - Row iteration uses ``itertuples()`` instead of ``iterrows()`` to avoid dtype coercion and reduce overhead.
+    - JSONL writes are committed atomically via temporary files and ``Path.replace()``.
 """
 
 from __future__ import annotations
@@ -168,7 +147,7 @@ RESULT_PROCESSING_TIME: str = "processing_time"
 DEFAULT_LOG_LEVEL: int = 20
 """Default logging level (INFO) when LOG_LEVEL not configured."""
 
-MODULE_LOGGER_NAME: str = "extract_dataset"
+MODULE_LOGGER_NAME: str = "scripts.extraction.extract_dataset"
 """Logger name for this module when run as standalone script."""
 
 # Secure extraction constants
@@ -194,6 +173,11 @@ SENSITIVE_MARKER_CONTENT: str = (
 )
 
 
+# Atomic write suffix for JSONL
+ATOMIC_WRITE_SUFFIX: str = ".tmp"
+"""Temporary suffix used for atomic JSONL writes before final replace."""
+
+
 # ============================================================================
 # Exported symbols
 # ============================================================================
@@ -206,9 +190,7 @@ __all__ = [
     "extract_single_dataset",
     # Discovery
     "discover_dataset_files",
-    "find_excel_files",
     # Helpers
-    "check_file_integrity",
     "is_dataframe_empty",
     "convert_dataframe_to_jsonl",
     "clean_record_for_json",
@@ -217,8 +199,6 @@ __all__ = [
     "SENSITIVE_MARKER_NAME",
     "write_sensitivity_marker",
     "verify_sensitivity_marker",
-    # Backward-compatible shim
-    "extract_excel_to_jsonl",
 ]
 
 
@@ -269,37 +249,6 @@ def clean_record_for_json(record: dict) -> dict:
 # ============================================================================
 # Discovery helpers
 # ============================================================================
-
-
-def find_excel_files(directory: str) -> list[Path]:
-    """Find all Excel files (.xlsx) in the specified directory.
-
-    Recursively searches for Excel files matching the .xlsx extension pattern.
-
-    Args:
-        directory: Path to directory to search.
-
-    Returns:
-        List of Path objects for found Excel files. Empty list on error.
-    """
-    try:
-        dir_path = Path(directory)
-        if not dir_path.exists():
-            log.warning(f"Directory does not exist: {directory}")
-            vlog.detail(f"WARNING: Directory not found: {directory}")
-            return []
-        if not dir_path.is_dir():
-            log.error(f"Path is not a directory: {directory}")
-            vlog.detail(f"ERROR: Not a directory: {directory}")
-            return []
-        files = list(dir_path.glob(EXCEL_FILE_EXTENSION))
-        log.debug(f"Found {len(files)} Excel files in {directory}")
-        vlog.detail(f"Excel files discovered: {len(files)}")
-        return files
-    except Exception as e:
-        log.error(f"Error searching for Excel files in {directory}: {e}")
-        vlog.detail(f"ERROR: File search failed: {e}")
-        return []
 
 
 def discover_dataset_files(datasets_dir: str | Path) -> list[Path]:
@@ -438,22 +387,37 @@ def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df[columns_to_keep].copy()
 
 
-def check_file_integrity(file_path: Path) -> bool:
-    """Check if JSONL file is valid and readable.
+# ============================================================================
+# JSONL conversion
+# ============================================================================
 
-    Validates: file exists, is non-empty, first line is valid JSON dict.
-    """
+
+# --- Atomic JSONL helpers ---
+
+
+def _atomic_temp_path(output_path: Path) -> Path:
+    """Return the temporary sibling path used for atomic writes."""
+    return output_path.with_suffix(output_path.suffix + ATOMIC_WRITE_SUFFIX)
+
+
+def _iter_clean_json_rows(df: pd.DataFrame):
+    """Yield JSON-safe row dicts using itertuples() for stable, lower-overhead iteration."""
+    columns = list(df.columns)
+    for row_idx, row in enumerate(df.itertuples(index=False, name=None)):
+        yield row_idx, clean_record_for_json(dict(zip(columns, row)))
+
+
+def _atomic_write_jsonl_records(output_path: Path, records: list[dict[str, Any]]) -> None:
+    """Write JSONL records atomically using a temporary sibling file and Path.replace()."""
+    tmp_path = _atomic_temp_path(output_path)
     try:
-        if not file_path.exists() or file_path.stat().st_size == 0:
-            return False
-        with open(file_path, encoding=FILE_ENCODING) as f:
-            first_line = f.readline().strip()
-            if not first_line:
-                return False
-            data = json.loads(first_line)
-            return isinstance(data, dict) and len(data) > 0
-    except (json.JSONDecodeError, OSError):
-        return False
+        with open(tmp_path, "w", encoding=FILE_ENCODING) as fh:
+            for record in records:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        tmp_path.replace(output_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 # ============================================================================
@@ -477,55 +441,50 @@ def convert_dataframe_to_jsonl(df: pd.DataFrame, output_file: Path, source_filen
         Number of records written.
     """
     try:
-        with open(output_file, "w", encoding=FILE_ENCODING) as f:
-            if len(df) == 0 and len(df.columns) > 0:
-                record = dict.fromkeys(df.columns)
-                record.update(
-                    {
-                        SOURCE_FILE_KEY: source_filename,
-                        METADATA_KEY: {
-                            METADATA_TYPE_KEY: METADATA_TYPE_COLUMN_STRUCTURE,
-                            METADATA_COLUMNS_KEY: list(df.columns),
-                            METADATA_NOTE_KEY: METADATA_NOTE_EMPTY_FILE,
-                        },
-                    }
-                )
-                try:
-                    f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    log.debug(f"Created metadata-only record for {source_filename}")
-                    vlog.detail(
-                        f"Metadata record created (empty file with {len(df.columns)} columns)"
-                    )
-                except (TypeError, ValueError) as e:
-                    error_msg = f"JSON serialization error for metadata in {source_filename}: {e}"
-                    log.error(error_msg)
-                    vlog.detail(f"ERROR: {error_msg}")
-                    raise
-                return 1
+        if len(df) == 0 and len(df.columns) > 0:
+            record = dict.fromkeys(df.columns)
+            record.update(
+                {
+                    SOURCE_FILE_KEY: source_filename,
+                    METADATA_KEY: {
+                        METADATA_TYPE_KEY: METADATA_TYPE_COLUMN_STRUCTURE,
+                        METADATA_COLUMNS_KEY: list(df.columns),
+                        METADATA_NOTE_KEY: METADATA_NOTE_EMPTY_FILE,
+                    },
+                }
+            )
+            try:
+                _atomic_write_jsonl_records(output_file, [record])
+                log.debug(f"Created metadata-only record for {source_filename}")
+                vlog.detail(f"Metadata record created (empty file with {len(df.columns)} columns)")
+            except (TypeError, ValueError) as e:
+                error_msg = f"JSON serialization error for metadata in {source_filename}: {e}"
+                log.error(error_msg)
+                vlog.detail(f"ERROR: {error_msg}")
+                raise
+            return 1
 
-            records = 0
-            skipped_rows = 0
-            for row_idx, row in df.iterrows():
-                try:
-                    record = clean_record_for_json(row.to_dict())
-                    record[SOURCE_FILE_KEY] = source_filename
-                    f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                    records += 1
-                except (TypeError, ValueError) as e:
-                    skipped_rows += 1
-                    log.warning(
-                        f"Skipping row {row_idx} in {source_filename} due to JSON error: {e}"
-                    )
-                    vlog.detail(f"WARNING: Row {row_idx} skipped (JSON serialization failed: {e})")
-                    continue
+        records: list[dict[str, Any]] = []
+        skipped_rows = 0
+        for row_idx, record in _iter_clean_json_rows(df):
+            try:
+                record[SOURCE_FILE_KEY] = source_filename
+                records.append(record)
+            except (TypeError, ValueError) as e:
+                skipped_rows += 1
+                log.warning(f"Skipping row {row_idx} in {source_filename} due to JSON error: {e}")
+                vlog.detail(f"WARNING: Row {row_idx} skipped (JSON serialization failed: {e})")
+                continue
 
-            if skipped_rows > 0:
-                log.warning(
-                    f"Skipped {skipped_rows} rows in {source_filename} due to serialization errors"
-                )
-                vlog.detail(f"Total skipped rows: {skipped_rows} out of {len(df)}")
+        _atomic_write_jsonl_records(output_file, records)
 
-            return records
+        if skipped_rows > 0:
+            log.warning(
+                f"Skipped {skipped_rows} rows in {source_filename} due to serialization errors"
+            )
+            vlog.detail(f"Total skipped rows: {skipped_rows} out of {len(df)}")
+
+        return len(records)
 
     except OSError as e:
         error_msg = f"File I/O error writing to {output_file}: {e}"
@@ -540,7 +499,7 @@ def convert_dataframe_to_jsonl(df: pd.DataFrame, output_file: Path, source_filen
 
 
 # ============================================================================
-# Single-file processing (legacy API used by regression tests)
+# Single-file processing utilities used by regression tests and targeted runs
 # ============================================================================
 
 
@@ -776,7 +735,7 @@ def _write_provenance_jsonl(
     extraction_ts: str,
 ) -> int:
     """Write DataFrame rows as provenance-annotated JSONL. Returns record count."""
-    count = 0
+    records: list[dict[str, Any]] = []
 
     if len(df) == 0 and len(df.columns) > 0:
         record: dict[str, Any] = dict.fromkeys(df.columns)
@@ -793,27 +752,25 @@ def _write_provenance_jsonl(
             "columns": list(df.columns),
             "note": "File contains column headers but no data rows",
         }
-        with open(output_path, "w", encoding=FILE_ENCODING) as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        _atomic_write_jsonl_records(output_path, [record])
         return 1
 
-    with open(output_path, "w", encoding=FILE_ENCODING) as fh:
-        for row_idx, row in df.iterrows():
-            try:
-                rec = clean_record_for_json(row.to_dict())
-                rec["source_file"] = source_file
-                rec["_provenance"] = _build_provenance(
-                    source_file=source_file,
-                    sheet_name=sheet_name,
-                    row_index=int(row_idx),
-                    study_name=study_name,
-                    extraction_ts=extraction_ts,
-                )
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                count += 1
-            except (TypeError, ValueError) as exc:
-                log.warning(f"Skipping row {row_idx} in {source_file}[{sheet_name}]: {exc}")
-    return count
+    for row_idx, rec in _iter_clean_json_rows(df):
+        try:
+            rec["source_file"] = source_file
+            rec["_provenance"] = _build_provenance(
+                source_file=source_file,
+                sheet_name=sheet_name,
+                row_index=int(row_idx),
+                study_name=study_name,
+                extraction_ts=extraction_ts,
+            )
+            records.append(rec)
+        except (TypeError, ValueError) as exc:
+            log.warning(f"Skipping row {row_idx} in {source_file}[{sheet_name}]: {exc}")
+
+    _atomic_write_jsonl_records(output_path, records)
+    return len(records)
 
 
 # ============================================================================
@@ -851,22 +808,21 @@ def extract_datasets_to_session_tmp(
 ) -> dict[str, Any]:
     """Discover and extract all dataset files into a secure OS-managed temp dir.
 
-    All output (``original/`` + ``cleaned/`` JSONL) is written inside an
-    OS-managed ``tempfile.TemporaryDirectory``.  **Nothing** is written to the
-    permanent output tree (``output/{STUDY}/clean/...``).
+    All extraction output is written inside an OS-managed
+    ``tempfile.TemporaryDirectory``. **Nothing** is written to the permanent
+    clean output tree during this step.
 
-    When *output_dir* is supplied (e.g. by tests) the caller owns the
-    directory lifetime.  When omitted a ``tempfile.TemporaryDirectory`` is
-    created and its path is returned in the result dict — the caller must
-    keep the returned ``_tmpdir`` object alive until the sanitization step
-    consumes the contents, then call ``.cleanup()``.
+    When *output_dir* is supplied (for example by tests) the caller owns the
+    directory lifetime. When omitted, a ``tempfile.TemporaryDirectory`` is
+    created and returned so the sanitization step can consume it and then
+    clean it up explicitly.
 
     Returns
     -------
     dict
         Extraction summary with keys: ``files_found``, ``files_created``,
         ``total_records``, ``errors``, ``processing_time``, ``output_dir``,
-        ``sensitive``, ``_tmpdir``.
+        ``sensitive``, and ``_tmpdir``.
     """
     overall_start = time.time()
     extraction_ts = datetime.now(UTC).isoformat()
@@ -884,6 +840,13 @@ def extract_datasets_to_session_tmp(
         )
         _output_dir = Path(_tmpdir_obj.name)
         log.info(f"Created OS temp workspace: {_output_dir}")
+
+    if output_dir is None and str(_output_dir).startswith(str(Path(config.OUTPUT_DIR).resolve())):
+        msg = f"Refusing to extract sensitive datasets into permanent output tree: {_output_dir}"
+        log.error(msg)
+        if _tmpdir_obj is not None:
+            _tmpdir_obj.cleanup()
+        return _error_result(msg, overall_start)
 
     # --- validate ---
     if not _datasets_dir.is_dir():
@@ -914,7 +877,7 @@ def extract_datasets_to_session_tmp(
     # --- process ---
     total_records = 0
     files_created = 0
-    errors: list[str] = []
+    errors: list[dict[str, str]] = []
 
     for f in tqdm(files, desc="Extracting datasets", unit="file", file=sys.stdout):
         ok, count, err = extract_single_dataset(f, _output_dir, _study, extraction_ts)
@@ -922,7 +885,7 @@ def extract_datasets_to_session_tmp(
             files_created += 1
             total_records += count
         elif err:
-            errors.append(err)
+            errors.append({"file": f.name, "error": err})
 
     elapsed = time.time() - overall_start
 
@@ -935,8 +898,8 @@ def extract_datasets_to_session_tmp(
         print(f"  ✗ {len(errors)} errors")
 
     log.info(
-        f"Dataset extraction complete: {total_records} records, {files_created} files, "
-        f"{len(errors)} errors, {elapsed:.1f}s"
+        f"[DATASET EXTRACTION] study={_study} files={len(files)} created={files_created} "
+        f"records={total_records} errors={len(errors)} elapsed={elapsed:.1f}s"
     )
 
     return {
@@ -958,32 +921,11 @@ def _error_result(msg: str, start: float) -> dict[str, Any]:
         "files_found": 0,
         "files_created": 0,
         "total_records": 0,
-        "errors": [msg],
+        "errors": [{"file": "", "error": msg}],
         "processing_time": time.time() - start,
         "output_dir": "",
         "sensitive": True,
     }
-
-
-# ============================================================================
-# Backward-compatible shim
-# ============================================================================
-
-
-def extract_excel_to_jsonl() -> dict[str, Any]:
-    """Backward-compatible shim — delegates to secure temp extraction.
-
-    .. deprecated:: 0.14.0
-        Use :func:`extract_datasets_to_session_tmp` directly.
-    """
-    import warnings
-
-    warnings.warn(
-        "extract_excel_to_jsonl() is deprecated. Use extract_datasets_to_session_tmp() directly.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return extract_datasets_to_session_tmp()
 
 
 # ============================================================================

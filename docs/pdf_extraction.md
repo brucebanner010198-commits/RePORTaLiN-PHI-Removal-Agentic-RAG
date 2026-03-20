@@ -45,7 +45,7 @@ data/raw/{STUDY}/annotated_pdfs/*.pdf
   serialize_chunks_to_jsonl()
         │
         ▼
-output/{STUDY}/clean/jsonl/pdf_extractions/{stem}.jsonl
+output/{STUDY}/trio_bundle/pdf_extractions/{stem}.jsonl
 ```
 
 ### Source (input)
@@ -60,7 +60,7 @@ Only `.pdf` files are processed.  Hidden files (`.foo.pdf`) and temp files
 ### Destination (output)
 
 ```
-output/{STUDY_NAME}/clean/jsonl/pdf_extractions/
+output/{STUDY_NAME}/trio_bundle/pdf_extractions/
 ```
 
 One JSONL file per PDF.  Filename = PDF stem + `.jsonl`.
@@ -159,3 +159,223 @@ pytest tests/test_extractor_regression.py::TestPDFExtractor -v
 PDF extraction uses **pypdf** (BSD) and **pdfplumber** (MIT).  Both are
 compatible with the project's MIT license.  No GPL or copyleft dependencies
 are introduced.
+
+# PDF Extraction
+
+> Active runtime reference for annotated-PDF extraction as of 2026-03-20.
+>
+> This document describes the current RePORTaLiN PDF extraction flow, output
+> location, record shape, and downstream usage. It replaces older phase-based
+> wording.
+
+---
+
+## Overview
+
+RePORTaLiN extracts structured content from the active study's annotated PDF
+forms under:
+
+```text
+data/raw/{STUDY_NAME}/annotated_pdfs/
+```
+
+The extractor writes one flat JSONL file per source PDF under the clean JSONL
+output tree:
+
+```text
+output/{STUDY_NAME}/trio_bundle/pdf_extractions/
+```
+
+The current runtime preserves provenance for every extracted chunk so later
+chunking, retrieval, and answer citation can trace each record back to the
+source PDF and page.
+
+---
+
+## Input and output contract
+
+### Source (input)
+
+```text
+data/raw/{STUDY_NAME}/annotated_pdfs/
+```
+
+Processing rules:
+
+- Only `.pdf` files are considered.
+- Hidden files and temporary files are ignored.
+- The extractor operates study-by-study in single-study mode.
+
+### Destination (output)
+
+```text
+output/{STUDY_NAME}/trio_bundle/pdf_extractions/
+```
+
+Rules:
+
+- One JSONL file is written per PDF.
+- Output filename is the PDF stem plus `.jsonl`.
+- The legacy path `output/{STUDY}/pdf_extractions/` is not part of the active runtime contract.
+
+---
+
+## Data flow
+
+```text
+data/raw/{STUDY}/annotated_pdfs/*.pdf
+        │
+        ▼
+  scripts.extraction.extract_pdf_data
+        │
+        ├── page text extraction
+        ├── form code / title detection
+        ├── section header detection
+        ├── table extraction (when available)
+        ├── form-field extraction (when available)
+        └── metadata enrichment
+        │
+        ▼
+  serialize_chunks_to_jsonl()
+        │
+        ▼
+output/{STUDY}/trio_bundle/pdf_extractions/{stem}.jsonl
+```
+
+Backend intent:
+
+- `pdfplumber` is the preferred extraction backend for detailed page objects,
+  text, and tables.
+- `pypdf` remains the lightweight fallback path for PDF text and metadata.
+
+---
+
+## Provenance fields
+
+The extractor preserves these core fields in each output record:
+
+| Field | Description |
+|---|---|
+| `source` | Original PDF filename |
+| `page_number` | 1-indexed page number inside the PDF |
+| `form_code` | Detected form identifier such as `1A` or `12B` |
+| `form_title` | Human-readable form name when detected |
+| `section_title` | Detected section header |
+| `chunk_index` | Sequential chunk number within the PDF output |
+| `chunk_strategy` | Strategy label such as `document_structure` or `fixed` |
+| `folder_path` | Relative source folder path from the study base |
+| `metadata.source_type` | Always `"pdf"` |
+
+Additional metadata may be present when the extraction backend can provide it,
+including table flags, form-field flags, and PDF-level metadata.
+
+---
+
+## JSONL record shape
+
+Each line in the output JSONL file is one JSON object.
+
+Example:
+
+```json
+{
+  "source": "1A Index Case Screening v1.0.pdf",
+  "form_code": "1A",
+  "form_title": "Index Case Screening",
+  "chunk_index": 0,
+  "page_number": 1,
+  "section_title": "I. Demographics",
+  "text": "...",
+  "token_count": 234,
+  "chunk_strategy": "document_structure",
+  "folder_path": "annotated_pdfs",
+  "metadata": {
+    "source_type": "pdf",
+    "filename": "1A Index Case Screening v1.0.pdf",
+    "folder_path": "annotated_pdfs",
+    "form_code": "1A",
+    "form_title": "Index Case Screening",
+    "has_tables": true,
+    "table_count": 2,
+    "has_form_fields": false,
+    "form_field_count": 0,
+    "page_number": 1
+  }
+}
+```
+
+JSONL notes:
+
+- Output is newline-delimited JSON.
+- UTF-8 encoding is expected.
+- Each line is independently parseable as one JSON object.
+
+---
+
+## Extraction capabilities
+
+| Capability | Primary backend | Runtime status |
+|---|---|---|
+| Page-by-page text extraction | `pdfplumber` / `pypdf` | ✅ Active |
+| Form code detection | Regex over filename and extracted text | ✅ Active |
+| Form title detection | Regex / text heuristics | ✅ Active |
+| Section header detection | Regex heuristics | ✅ Active |
+| Table extraction | `pdfplumber` | ✅ Active when tables are machine-readable |
+| Form-field extraction | `pdfplumber` | ✅ Active when form fields exist |
+| PDF metadata enrichment | `pdfplumber` / fallback metadata path | ✅ Active |
+
+Important behavior:
+
+- Structure detection is automatic. The runtime does not depend on hardcoded
+  per-form profiles.
+- Machine-generated PDFs are the primary target. Scanned/image PDFs are not the
+  strong path for this extractor.
+
+---
+
+## Downstream usage
+
+| Downstream area | How PDF JSONL is used |
+|---|---|
+| Variable registry | Detect variable names and presence evidence |
+| Form schema generation | Fuse dictionary metadata with PDF form structure |
+| PHI review / sanitization flow | Review extracted content in the broader security pipeline |
+| Chunking | Split PDF JSONL into retrieval-ready evidence chunks |
+| Retrieval / RAG | Ground answers with PDF citations and provenance |
+
+---
+
+## Running PDF extraction
+
+### Through the main entrypoint
+
+```bash
+python main.py --pipeline
+python main.py --extract-pdfs
+```
+
+### Standalone module execution
+
+```bash
+python -m scripts.extraction.extract_pdf_data
+python -m scripts.extraction.extract_pdf_data --force
+python -m scripts.extraction.extract_pdf_data --pdf-dir /path/to/pdfs
+```
+
+### Tests
+
+```bash
+pytest tests/test_pdf_extraction.py -v
+pytest tests/test_extractor_regression.py::TestPDFExtractor -v
+```
+
+---
+
+## Backend and licensing notes
+
+The active extraction stack uses:
+
+- **pypdf** — BSD-licensed PDF library used for lightweight PDF operations and fallback extraction paths.
+- **pdfplumber** — MIT-licensed PDF extraction library used for detailed text, object, and table extraction.
+
+Both are compatible with the repository's MIT license.

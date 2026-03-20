@@ -46,7 +46,7 @@ class TestDiscoverDictionaryFiles:
     """Validate discover_dictionary_files: source detection and failure modes."""
 
     def test_discovers_xlsx_and_csv_in_trio_min(self) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         files = discover_dictionary_files(str(TRIO_MIN / "data_dictionary"))
         basenames = [os.path.basename(f) for f in files]
@@ -55,20 +55,20 @@ class TestDiscoverDictionaryFiles:
         assert "supplemental_codes.csv" in basenames
 
     def test_sorted_deterministic_order(self) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         files_a = discover_dictionary_files(str(TRIO_MIN / "data_dictionary"))
         files_b = discover_dictionary_files(str(TRIO_MIN / "data_dictionary"))
         assert files_a == files_b
 
     def test_raises_on_missing_directory(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         with pytest.raises(FileNotFoundError, match="Data dictionary directory not found"):
             discover_dictionary_files(str(tmp_path / "nonexistent"))
 
     def test_raises_on_empty_directory(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         empty_dir = tmp_path / "empty_dict"
         empty_dir.mkdir()
@@ -77,7 +77,7 @@ class TestDiscoverDictionaryFiles:
             discover_dictionary_files(str(empty_dir))
 
     def test_raises_on_unsupported_only(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         unsupported_dir = tmp_path / "bad_dict"
         unsupported_dir.mkdir()
@@ -88,7 +88,7 @@ class TestDiscoverDictionaryFiles:
             discover_dictionary_files(str(unsupported_dir))
 
     def test_skips_hidden_and_temp_files(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import discover_dictionary_files
+        from scripts.extraction.load_dictionary import discover_dictionary_files
 
         dict_dir = tmp_path / "dict"
         dict_dir.mkdir()
@@ -113,7 +113,7 @@ class TestExcelDictionaryParsing:
     """Validate process_excel_file for dictionary Excel files."""
 
     def test_excel_output_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         success = process_excel_file(xlsx, str(tmp_path), preserve_na=True)
@@ -124,7 +124,7 @@ class TestExcelDictionaryParsing:
         assert actual == golden
 
     def test_excel_expected_variables_present(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         process_excel_file(xlsx, str(tmp_path), preserve_na=True)
@@ -134,7 +134,7 @@ class TestExcelDictionaryParsing:
         assert variables == {"SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"}
 
     def test_excel_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         process_excel_file(xlsx, str(tmp_path), preserve_na=True)
@@ -143,7 +143,7 @@ class TestExcelDictionaryParsing:
             DictionaryRecord.model_validate(rec)
 
     def test_excel_has_source_file_metadata(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         process_excel_file(xlsx, str(tmp_path), preserve_na=True)
@@ -152,7 +152,7 @@ class TestExcelDictionaryParsing:
             assert rec["__source_file__"] == "RePORT_DEB_to_Tables_mapping.xlsx"
 
     def test_excel_returns_false_on_missing_file(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         result = process_excel_file("/nonexistent/dict.xlsx", str(tmp_path))
         assert result is False
@@ -167,7 +167,7 @@ class TestCsvDictionaryParsing:
     """Validate process_csv_file for dictionary CSV files."""
 
     def test_csv_output_matches_golden(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         csv_path = str(TRIO_MIN / "data_dictionary" / "supplemental_codes.csv")
         success = process_csv_file(csv_path, str(tmp_path), preserve_na=True)
@@ -180,7 +180,7 @@ class TestCsvDictionaryParsing:
         assert actual == golden
 
     def test_csv_has_provenance_metadata(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         csv_path = str(TRIO_MIN / "data_dictionary" / "supplemental_codes.csv")
         process_csv_file(csv_path, str(tmp_path), preserve_na=True)
@@ -191,7 +191,7 @@ class TestCsvDictionaryParsing:
             assert rec["__source_file__"] == "supplemental_codes.csv"
 
     def test_csv_expected_codes_present(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         csv_path = str(TRIO_MIN / "data_dictionary" / "supplemental_codes.csv")
         process_csv_file(csv_path, str(tmp_path), preserve_na=True)
@@ -204,13 +204,13 @@ class TestCsvDictionaryParsing:
         assert ("SITE", "Site_B") in codes
 
     def test_csv_returns_false_on_missing_file(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         result = process_csv_file("/nonexistent/codes.csv", str(tmp_path))
         assert result is False
 
     def test_csv_handles_empty_file(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         empty_csv = tmp_path / "empty.csv"
         empty_csv.write_text("Col1,Col2\n")  # Header only, no data
@@ -227,7 +227,7 @@ class TestLoadStudyDictionary:
     """Validate load_study_dictionary: multi-file discovery + processing."""
 
     def test_processes_all_files_in_fixture_dir(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         success = load_study_dictionary(
             dictionary_dir=str(TRIO_MIN / "data_dictionary"),
@@ -241,7 +241,7 @@ class TestLoadStudyDictionary:
         assert (tmp_path / "supplemental_codes" / "supplemental_codes_table.jsonl").exists()
 
     def test_raises_on_missing_dictionary_dir(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         with pytest.raises(FileNotFoundError):
             load_study_dictionary(
@@ -250,7 +250,7 @@ class TestLoadStudyDictionary:
             )
 
     def test_raises_on_empty_dictionary_dir(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         empty_dir = tmp_path / "empty"
         empty_dir.mkdir()
@@ -263,7 +263,7 @@ class TestLoadStudyDictionary:
 
     def test_legacy_file_path_parameter(self, tmp_path: Path) -> None:
         """Backward-compatible file_path kwarg derives directory."""
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
         success = load_study_dictionary(
@@ -284,11 +284,9 @@ class TestOutputLocation:
     """Verify outputs are written only to the correct study-scoped path."""
 
     def test_no_output_outside_target_dir(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
-        output_dir = (
-            tmp_path / "output" / "TestStudy" / "clean" / "jsonl" / "data_dictionary_mappings"
-        )
+        output_dir = tmp_path / "output" / "TestStudy" / "trio_bundle" / "data_dictionary_mappings"
         load_study_dictionary(
             dictionary_dir=str(TRIO_MIN / "data_dictionary"),
             json_output_dir=str(output_dir),
@@ -301,7 +299,7 @@ class TestOutputLocation:
             )
 
     def test_output_contains_only_jsonl(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         output_dir = tmp_path / "dict_out"
         load_study_dictionary(
@@ -323,7 +321,7 @@ class TestDeterminism:
     """Verify repeated runs produce identical outputs."""
 
     def test_excel_deterministic(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_excel_file
+        from scripts.extraction.load_dictionary import process_excel_file
 
         xlsx = str(TRIO_MIN / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx")
 
@@ -339,7 +337,7 @@ class TestDeterminism:
         assert _load_jsonl(file_a) == _load_jsonl(file_b)
 
     def test_csv_deterministic(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import process_csv_file
+        from scripts.extraction.load_dictionary import process_csv_file
 
         csv_path = str(TRIO_MIN / "data_dictionary" / "supplemental_codes.csv")
 
@@ -355,7 +353,7 @@ class TestDeterminism:
         assert _load_jsonl(file_a) == _load_jsonl(file_b)
 
     def test_full_pipeline_deterministic(self, tmp_path: Path) -> None:
-        from scripts.load_dictionary import load_study_dictionary
+        from scripts.extraction.load_dictionary import load_study_dictionary
 
         out_a = tmp_path / "run_a"
         out_b = tmp_path / "run_b"

@@ -1,19 +1,26 @@
-"""Tests for scripts/rag/evidence_retriever.py — Phase 11 retrieval pipeline.
+"""Evidence-retriever tests for the active RePORTaLiN FAISS retrieval path.
 
-Tests cover:
-- retrieve_evidence: end-to-end retrieval from a FAISS index
-- load_study_index: loading and caching
-- EvidenceBlock: data model and prompt formatting
-- EvidenceChunk: data model
-- Zone guard enforcement on index paths
-- Edge cases: empty index, top_k clamping, score threshold
+These tests verify:
+- ``EvidenceChunk`` and ``EvidenceBlock`` data-model behavior
+- cached study-index loading
+- top-k retrieval, score filtering, and model-name resolution
+- input validation and empty-index behavior
+- zone-guard enforcement for raw/keyvault/output boundaries
+- prompt-block formatting with real chunk IDs
+
+Why this shape is correct:
+- Retrieval tests should exercise the live FAISS-backed contract, not the retired
+  phase-based prompt format.
+- ``unittest.mock.patch`` must target the namespace where the object is looked up.
+- The prompt block must expose real chunk IDs because downstream prompting now
+  cites chunk identifiers directly.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import faiss
 import numpy as np
@@ -22,16 +29,11 @@ import pytest
 from scripts.rag.evidence_retriever import (
     EvidenceBlock,
     EvidenceChunk,
+    EvidenceRetrieverError,
     load_study_index,
     retrieve_evidence,
 )
-from scripts.vector_db.embedder import (
-    CHUNK_MAP_FILENAME,
-    INDEX_FILENAME,
-    ChunkMeta,
-    StudyIndex,
-)
-
+from scripts.vector_db.embedder import CHUNK_MAP_FILENAME, INDEX_FILENAME, StudyIndex
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -69,21 +71,17 @@ SAMPLE_CHUNKS = [
 
 
 def _build_test_index(index_dir: Path, chunks: list[dict] | None = None, dim: int = 384) -> Path:
-    """Build a small test FAISS index in *index_dir* with random embeddings."""
+    """Build a small persisted FAISS index in *index_dir*."""
     chunks = chunks or SAMPLE_CHUNKS
     n = len(chunks)
 
-    # Generate random normalized embeddings
     rng = np.random.default_rng(42)
     embeddings = rng.standard_normal((n, dim)).astype(np.float32)
-    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-    embeddings = embeddings / norms  # L2-normalize
+    embeddings /= np.linalg.norm(embeddings, axis=1, keepdims=True)
 
-    # Build FAISS index
     index = faiss.IndexFlatIP(dim)
     index.add(embeddings)
 
-    # Persist
     index_dir.mkdir(parents=True, exist_ok=True)
     faiss.write_index(index, str(index_dir / INDEX_FILENAME))
 
@@ -93,9 +91,7 @@ def _build_test_index(index_dir: Path, chunks: list[dict] | None = None, dim: in
         "num_vectors": n,
         "chunks": chunks,
     }
-    with open(index_dir / CHUNK_MAP_FILENAME, "w") as fh:
-        json.dump(map_data, fh)
-
+    (index_dir / CHUNK_MAP_FILENAME).write_text(json.dumps(map_data), encoding="utf-8")
     return index_dir
 
 
@@ -104,7 +100,7 @@ def _build_test_index(index_dir: Path, chunks: list[dict] | None = None, dim: in
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@pytest.fixture()
 def index_dir(tmp_path: Path) -> Path:
     """Build a test FAISS index and return its directory."""
     idx_dir = tmp_path / "output" / "TestStudy" / "index"
@@ -114,7 +110,7 @@ def index_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _clear_index_cache():
-    """Clear the lru_cache before each test so tests are independent."""
+    """Clear the LRU cache before and after each test."""
     load_study_index.cache_clear()
     yield
     load_study_index.cache_clear()
@@ -128,7 +124,7 @@ def _clear_index_cache():
 class TestEvidenceChunk:
     """Tests for the EvidenceChunk data model."""
 
-    def test_creation(self):
+    def test_creation(self) -> None:
         chunk = EvidenceChunk(
             chunk_id="c1",
             text="Hello",
@@ -143,7 +139,7 @@ class TestEvidenceChunk:
         assert chunk.score == 0.95
         assert chunk.source_type == "dataset"
 
-    def test_frozen(self):
+    def test_frozen(self) -> None:
         chunk = EvidenceChunk("c1", "text", 0.9, "f", "t", 0, 0, "d")
         with pytest.raises(AttributeError):
             chunk.text = "new"  # type: ignore[misc]
@@ -157,7 +153,7 @@ class TestEvidenceChunk:
 class TestEvidenceBlock:
     """Tests for the EvidenceBlock data model."""
 
-    def test_texts_property(self):
+    def test_texts_property(self) -> None:
         block = EvidenceBlock(
             chunks=(
                 EvidenceChunk("c1", "Alpha", 0.9, "", "", 0, 0, ""),
@@ -167,7 +163,7 @@ class TestEvidenceBlock:
         )
         assert block.texts == ["Alpha", "Beta"]
 
-    def test_to_prompt_block(self):
+    def test_to_prompt_block(self) -> None:
         block = EvidenceBlock(
             chunks=(
                 EvidenceChunk("c1", "Alpha text", 0.9, "f1.jsonl", "dataset", 0, 0, ""),
@@ -176,14 +172,14 @@ class TestEvidenceBlock:
             query="test",
         )
         prompt = block.to_prompt_block()
-        assert "[1] (chunk_id=c1" in prompt
-        assert "[2] (chunk_id=c2" in prompt
+        assert "[chunk_id=c1]" in prompt
+        assert "[chunk_id=c2]" in prompt
         assert "Alpha text" in prompt
         assert "Beta text" in prompt
         assert "source=f1.jsonl" in prompt
         assert "type=pdf" in prompt
 
-    def test_empty_block(self):
+    def test_empty_block(self) -> None:
         block = EvidenceBlock(chunks=(), query="test")
         assert block.texts == []
         assert block.to_prompt_block() == ""
@@ -197,18 +193,18 @@ class TestEvidenceBlock:
 class TestLoadStudyIndex:
     """Tests for index loading and caching."""
 
-    def test_loads_index(self, index_dir: Path):
+    def test_loads_index(self, index_dir: Path) -> None:
         study_idx = load_study_index(str(index_dir))
         assert isinstance(study_idx, StudyIndex)
         assert len(study_idx) == 3
         assert study_idx.model_name == "mock-model"
 
-    def test_caches_result(self, index_dir: Path):
+    def test_caches_result(self, index_dir: Path) -> None:
         idx1 = load_study_index(str(index_dir))
         idx2 = load_study_index(str(index_dir))
-        assert idx1 is idx2  # same object from cache
+        assert idx1 is idx2
 
-    def test_missing_index_raises(self, tmp_path: Path):
+    def test_missing_index_raises(self, tmp_path: Path) -> None:
         empty_dir = tmp_path / "output" / "empty" / "index"
         empty_dir.mkdir(parents=True)
         with pytest.raises(FileNotFoundError):
@@ -224,26 +220,20 @@ class TestRetrieveEvidence:
     """Tests for the main retrieval function."""
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_returns_evidence_block(self, mock_embed, index_dir: Path):
-        """Basic retrieval returns an EvidenceBlock with chunks."""
-        # Return a random query vector (normalized)
+    def test_returns_evidence_block(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
         mock_embed.return_value = qvec
 
-        # score_threshold=-1 to include chunks with negative inner product
-        result = retrieve_evidence(
-            "What is enrollment?", index_dir, top_k=3, score_threshold=-1.0
-        )
+        result = retrieve_evidence("What is enrollment?", index_dir, top_k=3, score_threshold=-1.0)
 
         assert isinstance(result, EvidenceBlock)
         assert len(result.chunks) == 3
         assert result.query == "What is enrollment?"
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_chunk_metadata_preserved(self, mock_embed, index_dir: Path):
-        """Retrieved chunks preserve metadata from the index."""
+    def test_chunk_metadata_preserved(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
@@ -251,16 +241,14 @@ class TestRetrieveEvidence:
 
         result = retrieve_evidence("query", index_dir, top_k=3, score_threshold=-1.0)
 
-        chunk_ids = {c.chunk_id for c in result.chunks}
+        chunk_ids = {chunk.chunk_id for chunk in result.chunks}
         assert chunk_ids == {"abc123", "def456", "ghi789"}
-        # All chunks have scores
         for chunk in result.chunks:
             assert isinstance(chunk.score, float)
-            assert chunk.text  # non-empty
+            assert chunk.text
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_top_k_limits_results(self, mock_embed, index_dir: Path):
-        """top_k limits the number of returned chunks."""
+    def test_top_k_limits_results(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
@@ -270,47 +258,41 @@ class TestRetrieveEvidence:
         assert len(result.chunks) == 2
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_top_k_clamped_to_index_size(self, mock_embed, index_dir: Path):
-        """top_k larger than index size returns all chunks."""
+    def test_top_k_clamped_to_index_size(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
         mock_embed.return_value = qvec
 
         result = retrieve_evidence("query", index_dir, top_k=100, score_threshold=-1.0)
-        assert len(result.chunks) == 3  # only 3 in the index
+        assert len(result.chunks) == 3
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_score_threshold(self, mock_embed, index_dir: Path):
-        """score_threshold filters out low-scoring chunks."""
+    def test_score_threshold(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
         mock_embed.return_value = qvec
 
-        # With threshold=1.0, cosine scores of random vectors should all be < 1.0
         result = retrieve_evidence("query", index_dir, top_k=3, score_threshold=1.0)
         assert len(result.chunks) == 0
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_chunks_ordered_by_score(self, mock_embed, index_dir: Path):
-        """Returned chunks are in descending order of score (FAISS default)."""
+    def test_chunks_ordered_by_score(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
         mock_embed.return_value = qvec
 
         result = retrieve_evidence("query", index_dir, top_k=3)
-        scores = [c.score for c in result.chunks]
+        scores = [chunk.score for chunk in result.chunks]
         assert scores == sorted(scores, reverse=True)
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_empty_index(self, mock_embed, tmp_path: Path):
-        """Empty index returns an EvidenceBlock with no chunks."""
+    def test_empty_index(self, mock_embed, tmp_path: Path) -> None:
         idx_dir = tmp_path / "output" / "empty" / "index"
         idx_dir.mkdir(parents=True, exist_ok=True)
 
-        # Build a genuinely empty FAISS index (0 vectors)
         dim = 384
         index = faiss.IndexFlatIP(dim)
         faiss.write_index(index, str(idx_dir / INDEX_FILENAME))
@@ -320,25 +302,21 @@ class TestRetrieveEvidence:
             "num_vectors": 0,
             "chunks": [],
         }
-        with open(idx_dir / CHUNK_MAP_FILENAME, "w") as fh:
-            json.dump(map_data, fh)
+        (idx_dir / CHUNK_MAP_FILENAME).write_text(json.dumps(map_data), encoding="utf-8")
 
-        # _embed_query should NOT be called because the empty index triggers early return
         result = retrieve_evidence("query", idx_dir, top_k=5)
         assert len(result.chunks) == 0
         assert result.query == "query"
         mock_embed.assert_not_called()
 
-    def test_missing_index_raises(self, tmp_path: Path):
-        """Missing index directory raises FileNotFoundError."""
+    def test_missing_index_raises(self, tmp_path: Path) -> None:
         missing_dir = tmp_path / "output" / "missing" / "index"
         missing_dir.mkdir(parents=True)
         with pytest.raises(FileNotFoundError):
             retrieve_evidence("query", missing_dir)
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_model_name_override(self, mock_embed, index_dir: Path):
-        """model_name kwarg is passed to _embed_query."""
+    def test_model_name_override(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
@@ -348,16 +326,26 @@ class TestRetrieveEvidence:
         mock_embed.assert_called_once_with("query", "custom-model")
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_uses_index_model_name(self, mock_embed, index_dir: Path):
-        """When no model_name override, uses the model name from the index metadata."""
+    def test_uses_index_model_name(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
         mock_embed.return_value = qvec
 
         retrieve_evidence("query", index_dir)
-        # Index was built with model_name="mock-model"
         mock_embed.assert_called_once_with("query", "mock-model")
+
+    def test_invalid_query_raises(self, index_dir: Path) -> None:
+        with pytest.raises(EvidenceRetrieverError, match="query must be a non-empty string"):
+            retrieve_evidence("", index_dir)
+
+    def test_invalid_top_k_raises(self, index_dir: Path) -> None:
+        with pytest.raises(EvidenceRetrieverError, match="top_k must be a positive integer"):
+            retrieve_evidence("query", index_dir, top_k=0)
+
+    def test_invalid_score_threshold_raises(self, index_dir: Path) -> None:
+        with pytest.raises(EvidenceRetrieverError, match="score_threshold must be numeric"):
+            retrieve_evidence("query", index_dir, score_threshold="bad")  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -366,42 +354,60 @@ class TestRetrieveEvidence:
 
 
 class TestZoneGuards:
-    """Verify zone guards block raw and keyvault paths."""
+    """Verify zone guards block raw and keyvault paths and enforce output zone."""
 
-    def test_rejects_raw_path(self, tmp_path: Path):
+    def test_rejects_raw_path(self, tmp_path: Path) -> None:
         import scripts.security.zone_guard as zg
 
         raw_dir = tmp_path / "data" / "raw" / "study" / "index"
         raw_dir.mkdir(parents=True)
         raw_marker = str((tmp_path / "data" / "raw").resolve())
+        output_marker = str((tmp_path / "output").resolve())
 
-        with patch.object(zg, "_RAW_MARKER", raw_marker):
-            with pytest.raises(zg.ZoneViolationError):
-                retrieve_evidence("query", raw_dir)
+        with (
+            patch.object(zg, "_RAW_MARKER", raw_marker),
+            patch.object(zg, "_OUTPUT_MARKER", output_marker),
+            pytest.raises(zg.ZoneViolationError),
+        ):
+            retrieve_evidence("query", raw_dir)
 
-    def test_rejects_keyvault_path(self, tmp_path: Path):
+    def test_rejects_keyvault_path(self, tmp_path: Path) -> None:
         import scripts.security.zone_guard as zg
 
         kv_dir = tmp_path / "output" / "study" / "keyvault"
         kv_dir.mkdir(parents=True)
-        kv_marker = str((tmp_path / "output" / "study" / "keyvault").resolve())
+        kv_marker = str(kv_dir.resolve())
+        output_marker = str((tmp_path / "output").resolve())
 
-        with patch.object(zg, "_KEYVAULT_MARKER", kv_marker):
+        with (
+            patch.object(zg, "_KEYVAULT_MARKER", kv_marker),
+            patch.object(zg, "_OUTPUT_MARKER", output_marker),
+            pytest.raises(zg.ZoneViolationError),
+        ):
+            retrieve_evidence("query", kv_dir)
+
+    def test_rejects_non_output_path(self, tmp_path: Path) -> None:
+        import scripts.security.zone_guard as zg
+
+        idx_dir = tmp_path / "somewhere" / "else" / "index"
+        idx_dir.mkdir(parents=True)
+        output_marker = str((tmp_path / "output").resolve())
+
+        with patch.object(zg, "_OUTPUT_MARKER", output_marker):
             with pytest.raises(zg.ZoneViolationError):
-                retrieve_evidence("query", kv_dir)
+                retrieve_evidence("query", idx_dir)
 
 
 # ---------------------------------------------------------------------------
-# Tests: Integration with query pipeline
+# Tests: Integration with prompt construction
 # ---------------------------------------------------------------------------
 
 
 class TestQueryPipelineIntegration:
-    """Verify retrieve_evidence integrates with the query pipeline contract."""
+    """Verify retrieval output matches downstream prompt expectations."""
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_evidence_block_to_prompt(self, mock_embed, index_dir: Path):
-        """EvidenceBlock.to_prompt_block() produces the expected format."""
+    def test_evidence_block_to_prompt(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)
@@ -410,15 +416,13 @@ class TestQueryPipelineIntegration:
         result = retrieve_evidence("What is enrollment?", index_dir, top_k=2)
         prompt = result.to_prompt_block()
 
-        assert "[1]" in prompt
-        assert "[2]" in prompt
-        # Prompt should contain chunk_id references
         for chunk in result.chunks:
+            assert f"[chunk_id={chunk.chunk_id}]" in prompt
             assert chunk.chunk_id in prompt
+            assert chunk.text in prompt
 
     @patch("scripts.rag.evidence_retriever._embed_query")
-    def test_evidence_chunk_ids_are_valid(self, mock_embed, index_dir: Path):
-        """All chunk_ids in evidence are from the original index."""
+    def test_evidence_chunk_ids_are_valid(self, mock_embed, index_dir: Path) -> None:
         rng = np.random.default_rng(99)
         qvec = rng.standard_normal((1, 384)).astype(np.float32)
         qvec /= np.linalg.norm(qvec)

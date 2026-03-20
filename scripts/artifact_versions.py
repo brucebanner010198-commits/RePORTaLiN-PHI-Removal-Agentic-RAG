@@ -1,32 +1,88 @@
-"""Artifact and schema version registry for RePORTaLiN.
+"""Canonical artifact-version registry for RePORTaLiN.
 
-Single source of truth for all generated artifact versions.
-Bump the relevant constant when you change the corresponding schema,
-strategy, model, or output format — then rebuild affected artifacts.
+This module is the single supported source of truth for generated artifact,
+schema, prompt, and API version identifiers in the single-study,
+privacy-first, local-first runtime.
 
-Usage:
-    >>> from scripts.artifact_versions import VERSIONS
-    >>> VERSIONS["clean_jsonl_schema"]
-    '1.0.0'
+Design rules:
+- Versions use semantic-version strings in ``MAJOR.MINOR.PATCH`` form.
+- Each key maps to one artifact contract that can require rebuilds.
+- The public registry exposed to callers is read-only.
+- Callers should read versions from here, not duplicate literals elsewhere.
 """
 
 from __future__ import annotations
 
-__all__ = ["VERSIONS"]
+import re
+from collections.abc import Mapping
+from types import MappingProxyType
 
-VERSIONS: dict[str, str] = {
+__all__ = [
+    "ArtifactVersionError",
+    "VERSIONS",
+    "get_version",
+    "snapshot_versions",
+    "validate_versions",
+]
+
+_SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+
+
+class ArtifactVersionError(ValueError):
+    """Raised when artifact-version keys or values are invalid."""
+
+
+_VERSIONS: dict[str, str] = {
     # --- Data schemas ---
-    "clean_jsonl_schema": "1.0.0",  # Structure of de-identified JSONL records
-    "variable_registry_schema": "1.0.0",  # Structure of variables.jsonl records
+    "clean_jsonl_schema": "1.0.0",  # De-identified dataset JSONL record shape
+    "variable_registry_schema": "1.0.0",  # variables.jsonl record shape
     # --- Pipeline strategies ---
-    "chunking_strategy": "1.0.0",  # clean_chunker.py chunk logic + chunk_id hash
-    # --- LLM interface ---
-    "prompt_pack": "1.0.0",  # System/user prompt templates in prompt_pack.py
-    # --- API ---
-    "api_response_schema": "1.0.0",  # QueryResponse / VariableRecord pydantic models
+    "chunking_strategy": "1.0.0",  # clean chunker logic + chunk_id contract
+    # --- LLM / prompt contracts ---
+    "prompt_pack": "1.0.0",  # prompt_pack.py JSON contract and prompting rules
+    # --- API contracts ---
+    "api_response_schema": "1.0.0",  # Query/API response payload contract
 }
-"""Version map keyed by artifact type.
 
-Whenever a version here changes, previously generated artifacts for that
-type must be rebuilt (``make nuke && make quickstart``, etc.).
+
+def validate_versions(versions: Mapping[str, str] | None = None) -> None:
+    """Validate artifact version keys and values.
+
+    Args:
+        versions: Mapping to validate. Defaults to the internal registry.
+
+    Raises:
+        ArtifactVersionError: If any key or version value is invalid.
+    """
+    target = _VERSIONS if versions is None else versions
+    for key, value in target.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ArtifactVersionError("Artifact version keys must be non-empty strings")
+        if not isinstance(value, str) or not _SEMVER_RE.fullmatch(value):
+            raise ArtifactVersionError(
+                f"Artifact version for {key!r} must be a semantic version string in MAJOR.MINOR.PATCH form"
+            )
+
+
+validate_versions()
+VERSIONS: Mapping[str, str] = MappingProxyType(_VERSIONS)
+"""Read-only artifact version map keyed by artifact contract name.
+
+When a version here changes, previously generated artifacts for that contract
+should be rebuilt.
 """
+
+
+def get_version(name: str) -> str:
+    """Return the registered version for one artifact contract."""
+    if not isinstance(name, str) or not name.strip():
+        raise ArtifactVersionError("Artifact version name must be a non-empty string")
+    try:
+        return VERSIONS[name]
+    except KeyError as exc:
+        raise ArtifactVersionError(f"Unknown artifact version key: {name}") from exc
+
+
+def snapshot_versions() -> dict[str, str]:
+    """Return a plain mutable snapshot of the current registry."""
+    return dict(VERSIONS)

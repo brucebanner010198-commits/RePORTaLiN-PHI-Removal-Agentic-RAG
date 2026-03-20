@@ -1,67 +1,24 @@
-"""Unified LLM adapter factory for dynamic provider selection.
+"""Canonical LLM adapter factory for RePORTaLiN.
 
-This module provides a centralized factory for creating LLM adapters based on
-configuration. It supports dynamic provider selection via environment variables,
-config settings, or explicit parameters.
+This module is the single supported provider-factory entry point for the active
+single-study, privacy-first, local-first runtime. It resolves provider
+configuration from explicit arguments first, then environment variables, then
+``config.py`` defaults, and finally constructs the appropriate adapter class by
+lazy-importing provider-specific implementations.
 
-Architecture:
-    The factory pattern enables:
+Supported providers:
+- ``openai``
+- ``anthropic``
+- ``google``
+- ``ollama``
+- ``llamacpp``
+- ``custom`` (OpenAI-compatible endpoint)
 
-    1. Dynamic provider selection at runtime
-    2. Lazy loading of provider-specific dependencies
-    3. Unified configuration handling
-    4. Fallback chain for model/provider discovery
-
-Supported Providers:
-    - openai: OpenAI GPT models (GPT-4, GPT-3.5-turbo)
-    - anthropic: Anthropic Claude models (Claude 3, Claude 2)
-    - google: Google Gemini models (Gemini 1.5 Pro)
-    - ollama: Local Ollama server models
-    - llamacpp: Local GGUF models via llama-cpp-python
-    - custom: OpenAI-compatible custom endpoints
-
-Environment Variables:
-    - LLM_PROVIDER: Default provider selection
-    - OPENAI_API_KEY: OpenAI API key
-    - ANTHROPIC_API_KEY: Anthropic API key
-    - GOOGLE_API_KEY: Google AI API key
-    - OLLAMA_BASE_URL: Ollama server URL
-    - OLLAMA_MODEL: Default Ollama model
-    - GGUF_MODEL_PATH: Path to GGUF model file
-
-Configuration Priority:
-    1. Explicit function parameters
-    2. Environment variables
-    3. config.py settings
-    4. Default values
-
-Usage:
-    >>> from scripts.llm.adapter_factory import create_adapter, get_adapter
-    >>>
-    >>> # Async factory (recommended)
-    >>> adapter = await get_adapter(provider="openai")
-    >>>
-    >>> # Sync factory
-    >>> adapter = create_adapter(provider="ollama", model="mistral:7b")
-    >>>
-    >>> # Auto-detect from environment
-    >>> adapter = create_adapter()  # Uses LLM_PROVIDER env var
-    >>>
-    >>> # Provider-specific configuration
-    >>> adapter = create_adapter(
-    ...     provider="llamacpp",
-    ...     model_path="/path/to/model.gguf",
-    ...     n_gpu_layers=-1
-    ... )
-
-See Also:
-    - scripts/llm/base_adapter.py: Base adapter interface
-    - scripts/llm/openai_adapter.py: OpenAI implementation
-    - scripts/llm/anthropic_adapter.py: Anthropic implementation
-    - scripts/llm/google_adapter.py: Google AI implementation
-    - scripts/llm/ollama_adapter.py: Ollama implementation
-    - scripts/llm/llamacpp_adapter.py: llama-cpp-python implementation
-    - config.py: Default configuration values
+Design rules:
+- Provider selection must be explicit and validated.
+- Provider-specific secrets must never be logged.
+- Adapter creation must fail fast on malformed configuration.
+- Lazy imports are kept so optional provider dependencies remain optional.
 """
 
 import os
@@ -74,8 +31,10 @@ from .base_adapter import BaseLLMAdapter, LLMProvider
 
 logger = log.get_logger(__name__)
 
+
 __all__ = [
     "AdapterConfig",
+    "AdapterFactoryError",
     "create_adapter",
     "get_adapter",
     "get_adapter_sync",
@@ -84,7 +43,76 @@ __all__ = [
 ]
 
 
-@dataclass
+class AdapterFactoryError(ValueError):
+    """Raised when provider selection or adapter configuration is invalid."""
+
+
+_SUPPORTED_FACTORY_PROVIDERS = tuple(dict.fromkeys([p.value for p in LLMProvider] + ["custom"]))
+
+
+def _normalize_provider(provider: str | None) -> str | None:
+    """Normalize provider input to a validated lowercase identifier."""
+    if provider is None:
+        return None
+    normalized = provider.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in _SUPPORTED_FACTORY_PROVIDERS:
+        raise AdapterFactoryError(
+            f"Unsupported LLM provider: {normalized}. Supported providers: {', '.join(_SUPPORTED_FACTORY_PROVIDERS)}"
+        )
+    return normalized
+
+
+def _get_int_env(name: str, default: int) -> int:
+    """Load an integer environment variable with a fail-fast error on invalid input."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise AdapterFactoryError(f"Environment variable {name} must be an integer") from exc
+
+
+def _get_float_env(name: str, default: float) -> float:
+    """Load a float environment variable with a fail-fast error on invalid input."""
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except ValueError as exc:
+        raise AdapterFactoryError(f"Environment variable {name} must be a float") from exc
+
+
+def _redacted_target(provider: str, adapter_kwargs: dict[str, Any]) -> str:
+    """Return a safe log label for the selected model target without leaking secrets."""
+    if provider == "llamacpp":
+        model_path = adapter_kwargs.get("model_path")
+        if isinstance(model_path, str) and model_path:
+            return os.path.basename(model_path)
+        return "<unset-model-path>"
+    model = adapter_kwargs.get("model")
+    if isinstance(model, str) and model:
+        return model
+    return "default"
+
+
+def _validate_required_settings(provider: str, adapter_kwargs: dict[str, Any]) -> None:
+    """Fail fast when a provider-specific required setting is missing."""
+    if provider in {"openai", "anthropic", "google"} and not adapter_kwargs.get("api_key"):
+        raise AdapterFactoryError(f"{provider} provider requires api_key")
+    if provider == "llamacpp" and not adapter_kwargs.get("model_path"):
+        raise AdapterFactoryError("llamacpp provider requires model_path")
+    if provider == "custom":
+        if not adapter_kwargs.get("api_key"):
+            raise AdapterFactoryError("custom provider requires api_key")
+        if not adapter_kwargs.get("base_url"):
+            raise AdapterFactoryError("custom provider requires base_url")
+
+
+@dataclass(slots=True)
 class AdapterConfig:
     """Configuration for LLM adapter creation.
 
@@ -156,7 +184,7 @@ class AdapterConfig:
         Returns:
             AdapterConfig populated from environment
         """
-        provider = provider or os.environ.get("LLM_PROVIDER", "").lower()
+        provider = _normalize_provider(provider or os.environ.get("LLM_PROVIDER", ""))
 
         config = cls(provider=provider)
 
@@ -182,13 +210,13 @@ class AdapterConfig:
 
         elif provider == "llamacpp":
             config.model_path = os.environ.get("GGUF_MODEL_PATH")
-            config.n_gpu_layers = int(os.environ.get("LLM_GPU_LAYERS", "0"))
-            config.n_ctx = int(os.environ.get("LLM_CONTEXT_WINDOW", "4096"))
+            config.n_gpu_layers = _get_int_env("LLM_GPU_LAYERS", 0)
+            config.n_ctx = _get_int_env("LLM_CONTEXT_WINDOW", 4096)
 
         # Common settings
-        config.timeout = int(os.environ.get("LLM_TIMEOUT", "60"))
-        config.temperature = float(os.environ.get("LLM_TEMPERATURE", "0.7"))
-        config.max_tokens = int(os.environ.get("LLM_MAX_TOKENS", "1024"))
+        config.timeout = _get_int_env("LLM_TIMEOUT", 60)
+        config.temperature = _get_float_env("LLM_TEMPERATURE", 0.7)
+        config.max_tokens = _get_int_env("LLM_MAX_TOKENS", 1024)
 
         return config
 
@@ -210,9 +238,9 @@ class AdapterConfig:
 
         # Empty string means "not yet configured" — do NOT fall back to
         # any single provider here.  Let the caller handle the empty case.
-        provider = provider or getattr(app_config, "LLM_PROVIDER", "") or ""
+        provider = _normalize_provider(provider or getattr(app_config, "LLM_PROVIDER", "") or "")
 
-        config = cls(provider=provider if provider else None)
+        config = cls(provider=provider)
 
         # Load provider-specific settings from config module
         if provider == "openai":
@@ -262,10 +290,12 @@ def _get_adapter_class(provider: str) -> type[BaseLLMAdapter]:
         Adapter class
 
     Raises:
-        ValueError: If provider not supported
+        AdapterFactoryError: If provider not supported
         ImportError: If provider dependencies not installed
     """
-    provider = provider.lower()
+    provider = _normalize_provider(provider)
+    if not provider:
+        raise AdapterFactoryError("LLM provider not specified")
 
     if provider == "openai":
         from .openai_adapter import OpenAIAdapter
@@ -298,11 +328,10 @@ def _get_adapter_class(provider: str) -> type[BaseLLMAdapter]:
 
         return OpenAIAdapter
 
-    else:
-        valid = list_providers()
-        raise ValueError(
-            f"Unsupported LLM provider: {provider}. Supported providers: {', '.join(valid)}"
-        )
+    valid = list_providers()
+    raise AdapterFactoryError(
+        f"Unsupported LLM provider: {provider}. Supported providers: {', '.join(valid)}"
+    )
 
 
 def create_adapter(
@@ -351,14 +380,13 @@ def create_adapter(
             config = AdapterConfig.from_config_module(provider)
 
     # Override with explicit provider
-    if provider:
-        config.provider = provider.lower()
+    if provider is not None:
+        config.provider = _normalize_provider(provider)
 
     # Validate provider is set
     if not config.provider:
-        raise ValueError(
-            "LLM provider not specified. Set LLM_PROVIDER environment "
-            "variable, configure in config.py, or pass provider argument."
+        raise AdapterFactoryError(
+            "LLM provider not specified. Set LLM_PROVIDER, configure config.py, or pass provider explicitly."
         )
 
     # Get adapter class
@@ -436,6 +464,14 @@ def create_adapter(
             }
         )
 
+    # Validate required provider-specific settings and merge config.extra
+    _validate_required_settings(config.provider, adapter_kwargs)
+
+    if config.extra:
+        for key, value in config.extra.items():
+            if key not in adapter_kwargs:
+                adapter_kwargs[key] = value
+
     # Add any extra kwargs
     for key, value in kwargs.items():
         if key not in adapter_kwargs:
@@ -443,7 +479,9 @@ def create_adapter(
 
     # Create and return adapter
     logger.info(
-        f"Creating {config.provider} adapter with model: {adapter_kwargs.get('model', adapter_kwargs.get('model_path', 'default'))}"
+        "Creating %s adapter with target: %s",
+        config.provider,
+        _redacted_target(config.provider, adapter_kwargs),
     )
 
     return adapter_class(**adapter_kwargs)
@@ -491,7 +529,7 @@ def list_providers() -> list[str]:
     Returns:
         List of provider names
     """
-    return [p.value for p in LLMProvider]
+    return list(_SUPPORTED_FACTORY_PROVIDERS)
 
 
 def get_provider_requirements(provider: str) -> dict[str, Any]:

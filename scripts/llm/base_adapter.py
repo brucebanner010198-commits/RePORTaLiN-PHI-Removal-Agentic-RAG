@@ -1,161 +1,40 @@
-"""Base LLM adapter interface for multi-provider LLM integration.
+"""Canonical base LLM adapter contract for RePORTaLiN.
 
-Defines abstract base class and data structures for unified LLM provider access
-(OpenAI, Anthropic, Google, Ollama, custom). Provides type-safe message/response
-handling, connection validation, token counting, and async streaming support.
-Foundation for extensible, provider-agnostic LLM integration in RePORTaLiN.
+This module defines the provider-agnostic runtime contract for the active
+single-study, privacy-first, local-first LLM layer. It provides typed message
+and response containers, the canonical provider enum, and the abstract base
+class that all provider adapters must implement.
 
-**Architecture:**
-```
-BaseLLMAdapter (Abstract)
-    ↓
-Provider-Specific Adapters (OpenAIAdapter, AnthropicAdapter, etc.)
-    ↓
-LLM API (OpenAI, Anthropic, Google, Ollama)
-```
-
-**Key Components:**
-
-1. **LLMMessage**: Type-safe conversation message with role validation
-2. **LLMResponse**: Standardized LLM response with usage tracking
-3. **LLMProvider**: Enum of supported providers (extensible)
-4. **BaseLLMAdapter**: Abstract base defining adapter contract
-
-**Capabilities:**
-
-- **Multi-Provider Support**: Unified interface for OpenAI, Anthropic, Google, Ollama
-- **Type Safety**: Dataclasses for messages/responses, enum for providers
-- **Async Support**: All generation methods are async (await-able)
-- **Streaming**: AsyncIterator-based streaming for real-time responses
-- **Connection Validation**: validate_connection() for health checks
-- **Token Counting**: Provider-specific token counting
-- **Retry Logic**: max_retries configuration for resilience
-- **Metadata**: Optional metadata dict for all messages/responses
-
-**Supported Providers:**
-
-- **OpenAI**: GPT-3.5, GPT-4, GPT-4-turbo (via OpenAI API)
-- **Anthropic**: Claude 2, Claude 3 (via Anthropic API)
-- **Google**: PaLM, Gemini (via Google AI API)
-- **Ollama**: Local models (llama2, mistral, etc.)
-- **Custom**: Extensible for custom providers
-
-**Usage Patterns:**
-
-Subclass BaseLLMAdapter for custom provider:
-    >>> from scripts.llm.base_adapter import BaseLLMAdapter, LLMProvider, LLMResponse, LLMMessage
-    >>> from typing import AsyncIterator
-    >>>
-    >>> class CustomAdapter(BaseLLMAdapter):  # doctest: +SKIP
-    ...     @property
-    ...     def provider(self) -> LLMProvider:
-    ...         return LLMProvider.CUSTOM
-    ...
-    ...     def _validate_config(self) -> None:
-    ...         if not self.api_key:
-    ...             raise ValueError("API key required")
-    ...
-    ...     async def generate(self, prompt: str, **kwargs) -> LLMResponse:
-    ...         # Implementation
-    ...         pass
-    ...
-    ...     async def generate_chat(self, messages: list, **kwargs) -> LLMResponse:
-    ...         # Implementation
-    ...         pass
-    ...
-    ...     async def stream_generate(self, prompt: str, **kwargs) -> AsyncIterator[str]:
-    ...         # Implementation
-    ...         pass
-    ...
-    ...     async def count_tokens(self, text: str) -> int:
-    ...         # Implementation
-    ...         pass
-    ...
-    ...     async def validate_connection(self) -> bool:
-    ...         # Implementation
-    ...         pass
-
-Create and use adapter (example):
-    >>> # Actual usage with implemented adapter:
-    >>> # adapter = OpenAIAdapter(api_key="sk-...", model="gpt-4")  # doctest: +SKIP
-    >>> #
-    >>> # # Single prompt generation
-    >>> # response = await adapter.generate(
-    >>> #     prompt="Explain clinical trial data management",
-    >>> #     max_tokens=500,
-    >>> #     temperature=0.5
-    >>> # )  # doctest: +SKIP
-    >>> # print(response.content)  # doctest: +SKIP
-    >>> #
-    >>> # # Chat conversation
-    >>> # messages = [
-    >>> #     LLMMessage(role="system", content="You are a helpful assistant"),
-    >>> #     LLMMessage(role="user", content="What is TB?")
-    >>> # ]  # doctest: +SKIP
-    >>> # response = await adapter.generate_chat(messages, max_tokens=200)  # doctest: +SKIP
-    >>> #
-    >>> # # Streaming generation
-    >>> # async for chunk in adapter.stream_generate(
-    >>> #     prompt="Describe data privacy regulations",
-    >>> #     max_tokens=1000
-    >>> # ):
-    >>> #     print(chunk, end='', flush=True)  # doctest: +SKIP
-
-Message validation:
-    >>> msg = LLMMessage(role="user", content="Hello")
-    >>> msg.role
-    'user'
-    >>> # Invalid role raises ValueError:
-    >>> # LLMMessage(role="invalid", content="test")  # Raises ValueError
-
-**Dependencies:**
-- abc: Abstract base class support
-- dataclasses: Type-safe data structures
-- enum: Provider enumeration
-- typing: Type hints (AsyncIterator, Optional, etc.)
-- logging_system: Centralized logging
-
-**Error Handling:**
-- ValueError: Invalid LLMMessage role, invalid provider configuration
-- NotImplementedError: Abstract methods called without implementation
-- Provider-specific errors: Handled by concrete adapter implementations
-
-**Configuration:**
-
-Initialization parameters (BaseLLMAdapter):
-- api_key: Provider API key (optional for local models)
-- model: Model identifier (e.g., "gpt-4", "claude-3-opus")
-- base_url: Custom API endpoint (optional)
-- timeout: Request timeout in seconds (default: 60)
-- max_retries: Retry attempts for failed requests (default: 3)
-
-Generation parameters:
-- max_tokens: Maximum response tokens (default: 1024)
-- temperature: Sampling temperature 0.0-1.0 (default: 0.7)
-- system_prompt: System message (for generate())
-- stop_sequences: Stop generation sequences
-
-See Also:
-    Future implementations: scripts.llm.openai_adapter, scripts.llm.anthropic_adapter
-
-Note:
-    All generation methods are async—must be awaited or used in async context.
-    Concrete adapters must implement all abstract methods. Provider enum
-    extensible for new providers. Metadata dicts are optional for custom tracking.
-    Token counting is provider-specific—implementation varies by model.
+Design rules:
+- Provider adapters must expose a validated ``provider`` property.
+- Request/response shapes stay deterministic and typed.
+- Generation, chat, streaming, token counting, and connection validation remain
+  async across all providers.
+- Provider-specific adapters own SDK behavior; this file owns the shared
+  interface and base validation only.
 """
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-# Import enhanced logging system
 from scripts.utils import logging_system as log
 
-# Setup enhanced logger for LLM operations
-log.setup_logging(module_name="scripts.llm.base_adapter", log_level="INFO")
+__all__ = [
+    "BaseAdapterError",
+    "LLMMessage",
+    "LLMResponse",
+    "LLMProvider",
+    "BaseLLMAdapter",
+]
+
+logger = log.get_logger(__name__)
+
+
+class BaseAdapterError(ValueError):
+    """Raised when shared adapter inputs or base configuration are invalid."""
 
 
 # ============================================================================
@@ -163,7 +42,7 @@ log.setup_logging(module_name="scripts.llm.base_adapter", log_level="INFO")
 # ============================================================================
 
 
-@dataclass
+@dataclass(slots=True)
 class LLMMessage:
     """Single message in LLM conversation with role validation.
 
@@ -216,29 +95,18 @@ class LLMMessage:
     metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
-        """Validate message role after initialization.
-
-        Checks that role is one of {'system', 'user', 'assistant'}. Called
-        automatically by dataclass after __init__.
-
-        Raises:
-            ValueError: If role not in valid set.
-
-        Example:
-            Automatic validation on creation:
-                >>> msg = LLMMessage(role="user", content="test")  # Valid, no error
-                >>> # LLMMessage(role="bot", content="test")  # Raises ValueError
-
-        Note:
-            Called by dataclass machinery, not manually invoked. Part of
-            dataclass initialization chain.
-        """
         valid_roles = {"system", "user", "assistant"}
         if self.role not in valid_roles:
-            raise ValueError(f"Invalid role: {self.role}. Must be one of {valid_roles}")
+            raise BaseAdapterError(f"Invalid role: {self.role}. Must be one of {valid_roles}")
+        if not isinstance(self.content, str):
+            raise BaseAdapterError("LLMMessage content must be a string")
+        if not self.content.strip():
+            raise BaseAdapterError("LLMMessage content must not be empty")
+        if self.metadata is not None and not isinstance(self.metadata, dict):
+            raise BaseAdapterError("LLMMessage metadata must be a dict or None")
 
 
-@dataclass
+@dataclass(slots=True)
 class LLMResponse:
     """Standardized LLM response with usage tracking and metadata.
 
@@ -296,9 +164,32 @@ class LLMResponse:
     content: str
     model: str
     provider: str
-    usage: dict[str, int]  # {'prompt_tokens': X, 'completion_tokens': Y, 'total_tokens': Z}
-    finish_reason: str
+    usage: dict[str, int] = field(
+        default_factory=dict
+    )  # {'prompt_tokens': X, 'completion_tokens': Y, 'total_tokens': Z}
+    finish_reason: str = ""
     metadata: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate response shape shared across providers."""
+        if not isinstance(self.content, str):
+            raise BaseAdapterError("LLMResponse content must be a string")
+        if not isinstance(self.model, str) or not self.model.strip():
+            raise BaseAdapterError("LLMResponse model must be a non-empty string")
+        if not isinstance(self.provider, str) or not self.provider.strip():
+            raise BaseAdapterError("LLMResponse provider must be a non-empty string")
+        if not isinstance(self.usage, dict):
+            raise BaseAdapterError("LLMResponse usage must be a dict")
+        required_usage_keys = {"prompt_tokens", "completion_tokens", "total_tokens"}
+        missing = required_usage_keys - set(self.usage)
+        if missing:
+            raise BaseAdapterError(f"LLMResponse usage missing keys: {sorted(missing)}")
+        for key in required_usage_keys:
+            value = self.usage[key]
+            if not isinstance(value, int) or value < 0:
+                raise BaseAdapterError(f"LLMResponse usage[{key!r}] must be a non-negative int")
+        if self.metadata is not None and not isinstance(self.metadata, dict):
+            raise BaseAdapterError("LLMResponse metadata must be a dict or None")
 
 
 class LLMProvider(str, Enum):
@@ -475,10 +366,19 @@ class BaseLLMAdapter(ABC):
         self.timeout = timeout
         self.max_retries = max_retries
 
+        if not isinstance(timeout, int) or timeout <= 0:
+            raise BaseAdapterError("timeout must be a positive integer")
+        if not isinstance(max_retries, int) or max_retries < 0:
+            raise BaseAdapterError("max_retries must be a non-negative integer")
+        if not isinstance(model, str):
+            raise BaseAdapterError("model must be a string")
+        if base_url is not None and not isinstance(base_url, str):
+            raise BaseAdapterError("base_url must be a string or None")
+
         # Validate configuration
         self._validate_config()
 
-        log.info(f"Initialized {self.provider.value} adapter with model: {model}")
+        logger.info("Initialized %s adapter with model: %s", self.provider.value, model)
 
     @property
     @abstractmethod
@@ -512,7 +412,7 @@ class BaseLLMAdapter(ABC):
         base_url, etc.). Must raise ValueError for invalid configuration.
 
         Raises:
-            ValueError: If configuration invalid (missing API key, invalid model,
+            BaseAdapterError: If configuration invalid (missing API key, invalid model,
                 malformed base_url, etc.). Error message should be descriptive.
 
         Example:
@@ -822,9 +722,13 @@ class BaseLLMAdapter(ABC):
             Doesn't include api_key (security). Shows None for base_url if not set.
             Inherited by all subclasses (no override needed).
         """
+        model_display = self.model if isinstance(self.model, str) and self.model else "<unset>"
+        base_url_display = (
+            self.base_url if isinstance(self.base_url, str) and self.base_url else None
+        )
         return (
             f"{self.__class__.__name__}("
             f"provider={self.provider.value}, "
-            f"model={self.model}, "
-            f"base_url={self.base_url})"
+            f"model={model_display}, "
+            f"base_url={base_url_display})"
         )

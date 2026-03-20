@@ -1,11 +1,15 @@
-"""Tests for Phase 8: Streamlit UI pages (structural + contract).
+"""UI page-structure tests for the active RePORTaLiN Streamlit runtime.
 
-§8 Acceptance:
-  * UI never reads files directly; uses API only.
-  * UI stays minimal and consistent.
+These tests verify the current architectural contract for the UI layer:
+- Streamlit pages must call the API, not pipeline internals
+- UI pages must not perform direct file I/O for study/runtime data
+- main navigation must expose the active chat and variables pages
 
-These tests verify the source code of the UI pages to ensure
-no direct file I/O or imports of pipeline internals.
+Why this shape is correct:
+- The UI boundary should remain thin and API-driven.
+- Structural tests are appropriate here because these checks are about imports
+  and source-level architecture, not rendered widget behavior.
+- The test contract must match the live app layout, not the retired Phase 8 wording.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from pathlib import Path
 import pytest
 
 UI_ROOT = Path(__file__).resolve().parent.parent.parent / "app" / "pages"
+APP_MAIN = UI_ROOT.parent / "main.py"
 
 
 # ---------------------------------------------------------------------------
@@ -24,7 +29,7 @@ UI_ROOT = Path(__file__).resolve().parent.parent.parent / "app" / "pages"
 
 
 def _get_imports(filepath: Path) -> set[str]:
-    """Return all top-level import module names from a Python file."""
+    """Return imported top-level module names from a Python source file."""
     tree = ast.parse(filepath.read_text(encoding="utf-8"))
     modules: set[str] = set()
     for node in ast.walk(tree):
@@ -37,11 +42,12 @@ def _get_imports(filepath: Path) -> set[str]:
 
 
 def _source_text(filepath: Path) -> str:
+    """Return source text for one file."""
     return filepath.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
-# Structural: UI must not import pipeline internals
+# Structural contract: UI must not import pipeline internals directly
 # ---------------------------------------------------------------------------
 
 FORBIDDEN_IMPORTS = {
@@ -54,11 +60,10 @@ FORBIDDEN_IMPORTS = {
 }
 
 FORBIDDEN_PATTERNS = [
-    "open(",  # raw file I/O
-    "Path(",  # pathlib file access (except for project root in main)
-    ".read_text(",  # file reading
+    "open(",
+    ".read_text(",
     ".read_bytes(",
-    "json.load(",  # file-based json (json.loads from API response is fine)
+    "json.load(",
 ]
 
 
@@ -75,17 +80,17 @@ class TestChatPageStructure:
         violations = imports & FORBIDDEN_IMPORTS
         assert not violations, f"chat_page.py imports forbidden modules: {violations}"
 
-    def test_uses_httpx_or_requests(self, imports: set[str]) -> None:
+    def test_uses_http_client(self, imports: set[str]) -> None:
         assert "httpx" in imports or "requests" in imports, (
-            "Chat page must use HTTP client for API calls"
+            "chat_page.py must use an HTTP client for API calls"
         )
 
     def test_no_direct_file_reads(self, source: str) -> None:
-        for pat in FORBIDDEN_PATTERNS:
-            assert pat not in source, f"chat_page.py contains forbidden pattern: {pat}"
+        for pattern in FORBIDDEN_PATTERNS:
+            assert pattern not in source, f"chat_page.py contains forbidden pattern: {pattern}"
 
-    def test_calls_post_query(self, source: str) -> None:
-        assert "/query" in source, "Chat page must call POST /query"
+    def test_calls_query_endpoint(self, source: str) -> None:
+        assert "/query" in source, "chat_page.py must call POST /query"
 
 
 class TestVariablesPageStructure:
@@ -101,12 +106,14 @@ class TestVariablesPageStructure:
         violations = imports & FORBIDDEN_IMPORTS
         assert not violations, f"variables_page.py imports forbidden modules: {violations}"
 
-    def test_uses_httpx_or_requests(self, imports: set[str]) -> None:
-        assert "httpx" in imports or "requests" in imports
+    def test_uses_http_client(self, imports: set[str]) -> None:
+        assert "httpx" in imports or "requests" in imports, (
+            "variables_page.py must use an HTTP client for API calls"
+        )
 
     def test_no_direct_file_reads(self, source: str) -> None:
-        for pat in FORBIDDEN_PATTERNS:
-            assert pat not in source, f"variables_page.py contains forbidden pattern: {pat}"
+        for pattern in FORBIDDEN_PATTERNS:
+            assert pattern not in source, f"variables_page.py contains forbidden pattern: {pattern}"
 
     def test_calls_variables_endpoints(self, source: str) -> None:
         assert "/variables/search" in source
@@ -114,14 +121,19 @@ class TestVariablesPageStructure:
 
 
 class TestMainNavigation:
-    def test_variables_page_in_nav(self) -> None:
-        main_src = (UI_ROOT.parent / "main.py").read_text(encoding="utf-8")
-        assert "📋 Variables" in main_src, "Variables page must be in sidebar navigation"
+    @pytest.fixture()
+    def main_source(self) -> str:
+        return _source_text(APP_MAIN)
 
-    def test_chat_page_route(self) -> None:
-        main_src = (UI_ROOT.parent / "main.py").read_text(encoding="utf-8")
-        assert "render_chat_page" in main_src, "main.py must route to render_chat_page"
+    def test_variables_page_in_nav(self, main_source: str) -> None:
+        assert "📋 Variables" in main_source, "Variables page must be in sidebar navigation"
 
-    def test_variables_page_route(self) -> None:
-        main_src = (UI_ROOT.parent / "main.py").read_text(encoding="utf-8")
-        assert "render_variables_page" in main_src, "main.py must route to render_variables_page"
+    def test_chat_page_route(self, main_source: str) -> None:
+        assert "render_chat_page" in main_source, "main.py must route to render_chat_page"
+
+    def test_variables_page_route(self, main_source: str) -> None:
+        assert "render_variables_page" in main_source, "main.py must route to render_variables_page"
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

@@ -1,92 +1,68 @@
-"""
-RePORTaLiN v2.0 Streamlit Application (Single-Study Mode)
+"""Canonical Streamlit entrypoint for the RePORTaLiN local runtime.
 
-Main entry point for the web interface.
-After login, users land directly in chat (no upload page, no study chooser).
-The active study is auto-detected from data/raw/{STUDY_NAME}/ by config.py.
+This module initializes the multipage Streamlit shell, applies global page
+configuration, initializes session state, and routes the user to the active UI
+pages.
 
-Usage:
-    streamlit run app/main.py
+Design rules:
+- ``st.set_page_config(...)`` is called before any other Streamlit command.
+- Global UI state lives in Streamlit session state and is initialized through
+  the centralized session-state component.
+- Main-page routing stays thin and delegates page rendering to ``app.pages.*``.
+- Authentication actions use the centralized auth component instead of ad hoc
+  session clearing.
 """
+
+from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Final
 
-# Ensure project root is on sys.path so `from app.pages…` and `from scripts…`
+# Ensure project root is on sys.path so `from app.pages...` and `from scripts...`
 # resolve correctly regardless of how Streamlit is launched.
-_PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
+_PROJECT_ROOT: Final[str] = str(Path(__file__).resolve().parent.parent)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 import streamlit as st  # noqa: E402
 
-# Page configuration - must be first Streamlit command
+# Page configuration must be set before other Streamlit commands in this entrypoint.
 st.set_page_config(
-    page_title="RePORTaLiN v2.0",
+    page_title="RePORTaLiN",
     page_icon="🔬",
     layout="wide",
     initial_sidebar_state="expanded",
     menu_items={
         "Get Help": "https://github.com/solomonsjoseph/RePORTaLiN-RAG",
         "Report a bug": "https://github.com/solomonsjoseph/RePORTaLiN-RAG/issues",
-        "About": "RePORTaLiN v2.0 - Single-Study Privacy-First RAG for Clinical Research",
+        "About": "RePORTaLiN - Single-Study Privacy-First RAG for Clinical Research",
     },
 )
 
+from app.components.auth import logout_user  # noqa: E402
+from app.components.session_state import init_session_state  # noqa: E402
 
-def load_css():
-    """Load custom CSS styling."""
-    css_path = Path(__file__).parent / "static" / "styles.css"
-    if css_path.exists():
-        with open(css_path) as f:
-            st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+_APP_VERSION: Final[str] = "v2.0"
 
 
-def init_session_state():
-    """Initialize session state variables."""
-    defaults = {
-        # Authentication
-        "authenticated": False,
-        "user_role": None,  # "admin" | "analyst" | "clinician"
-        "username": None,
-        # Single-study mode — study is auto-detected from data/raw/, not user-selected
-        "active_study_name": None,
-        "active_study_path": None,
-        # Configuration
-        "setup_complete": False,
-        "llm_provider": None,
-        "llm_model": None,
-        "global_index_path": None,
-        "session_index_path": None,
-        "user_data_path": None,
-        "output_path": None,
-        # Chat state
-        "messages": [],
-        "current_query": "",
-        # Artifacts
-        "artifacts": [],
-        "exports": [],
-        # RAG components (lazy loaded)
-        "retriever": None,
-        "llm_adapter": None,
-    }
-
-    for key, default_value in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = default_value
+def load_css() -> None:
+    """Load optional app-wide CSS from ``app/static/styles.css``."""
+    css_path = Path(__file__).resolve().parent / "static" / "styles.css"
+    if css_path.is_file():
+        st.markdown(
+            f"<style>{css_path.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True
+        )
 
 
-def render_sidebar():
-    """Render the sidebar navigation."""
+def render_sidebar() -> str:
+    """Render sidebar navigation and return the selected page label."""
     with st.sidebar:
         st.markdown("## 🔬 RePORTaLiN")
         st.markdown("---")
-
-        # Navigation
         st.markdown("### Navigation")
 
-        # Determine available pages based on state
-        if not st.session_state.authenticated:
+        if not st.session_state.get("authenticated", False):
             pages = ["🔐 Login"]
         else:
             pages = [
@@ -97,112 +73,107 @@ def render_sidebar():
             ]
 
         selected_page = st.radio("Go to", pages, label_visibility="collapsed")
-
         st.markdown("---")
 
-        # Session info
-        if st.session_state.authenticated:
+        if st.session_state.get("authenticated", False):
             st.markdown("### Session Info")
-            st.caption(f"👤 User: {st.session_state.username}")
-            st.caption(f"🎭 Role: {st.session_state.user_role}")
+            st.caption(f"👤 User: {st.session_state.get('username')}")
+            st.caption(f"🎭 Role: {st.session_state.get('user_role')}")
 
-            if st.session_state.llm_provider:
-                st.caption(f"🤖 LLM: {st.session_state.llm_provider}")
+            llm_provider = st.session_state.get("llm_provider")
+            if llm_provider:
+                st.caption(f"🤖 LLM: {llm_provider}")
 
-            msg_count = len(st.session_state.messages)
-            st.caption(f"💬 Messages: {msg_count}")
+            message_count = len(st.session_state.get("messages", []))
+            artifact_count = len(st.session_state.get("artifacts", []))
+            st.caption(f"💬 Messages: {message_count}")
+            st.caption(f"📦 Artifacts: {artifact_count}")
 
         st.markdown("---")
-        st.caption("RePORTaLiN v2.0")
+        st.caption(f"RePORTaLiN {_APP_VERSION}")
         st.caption("© 2025 RePORTaLiN Team")
-
         return selected_page
 
 
-def main():
-    """Main application entry point."""
+def render_welcome() -> None:
+    """Render the fallback welcome page."""
+    st.title("🔬 Welcome to RePORTaLiN")
+    st.markdown(
+        """
+        ### Single-Study, Privacy-First RAG for Clinical Research
 
-    # Load custom styles
+        RePORTaLiN is a retrieval-augmented generation system designed for
+        secure analysis of one clinical research study. The runtime provides
+        grounded retrieval, citations, deterministic variable warnings, and a
+        pluggable LLM layer over a single processed study.
+
+        #### Key Features
+
+        - 🔍 **Grounded Retrieval**: Study-specific evidence with citations
+        - 🤖 **Pluggable LLM**: OpenAI, Anthropic, Google, Ollama, or LlamaCpp
+        - 🔐 **Secure by Design**: PHI sanitization, zone guards, encrypted keyvault
+        - 📊 **Variable Registry**: Deterministic variable catalog with presence warnings
+        - 🧪 **Single-Study Mode**: One processed study is always active
+
+        #### Getting Started
+
+        1. **Login** with your credentials
+        2. **Configure** your LLM provider
+        3. **Ask questions** about the active study
+        4. **Review citations** and export findings
+        """
+    )
+
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Supported LLMs", "5", help="OpenAI, Anthropic, Google, Ollama, LlamaCpp")
+    with col2:
+        st.metric("Retrieval Mode", "Chunked", help="Chunked clean evidence for FAISS retrieval")
+    with col3:
+        st.metric(
+            "Security Level",
+            "High",
+            help="PHI sanitization, zone guards, and encrypted keyvault mappings",
+        )
+
+
+def main() -> None:
+    """Main application entrypoint."""
     load_css()
-
-    # Initialize session state
     init_session_state()
 
-    # Render sidebar and get selected page
     selected_page = render_sidebar()
 
-    # Route to appropriate page
     if selected_page == "🔐 Login":
         from app.pages.login import render_login_page
 
         render_login_page()
+        return
 
-    elif selected_page == "🔐 Logout":
-        # Clear session state
-        for key in list(st.session_state.keys()):
-            del st.session_state[key]
+    if selected_page == "🔐 Logout":
+        logout_user()
         st.rerun()
+        return
 
-    elif selected_page == "💬 Chat":
+    if selected_page == "💬 Chat":
         from app.pages.chat_page import render_chat_page
 
         render_chat_page()
+        return
 
-    elif selected_page == "📋 Variables":
+    if selected_page == "📋 Variables":
         from app.pages.variables_page import render_variables_page
 
         render_variables_page()
+        return
 
-    elif selected_page == "⚙️ Settings":
-        from app.pages.settings import render_settings
+    if selected_page == "⚙️ Settings":
+        from app.pages.settings import render_settings_page
 
-        render_settings()
+        render_settings_page()
+        return
 
-    else:
-        # Default: show welcome page
-        render_welcome()
-
-
-def render_welcome():
-    """Render the welcome page."""
-    st.title("🔬 Welcome to RePORTaLiN v2.0")
-
-    st.markdown("""
-    ### Single-Study, Privacy-First RAG for Clinical Research
-
-    RePORTaLiN is a **Retrieval-Augmented Generation (RAG)** system designed for
-    secure analysis of one clinical research study. The system provides
-    study-specific RAG, grounded retrieval, citations, and deterministic warnings.
-    **You provide the LLM; the system provides the study context.**
-
-    #### Key Features
-
-    - 🔍 **Grounded Retrieval**: Study-specific evidence with citations
-    - 🤖 **Pluggable LLM**: Bring your own provider (OpenAI, Anthropic, Google, Ollama, LlamaCpp)
-    - 🔐 **Secure by Design**: PHI sanitization, zone guards, encrypted keyvault
-    - 📊 **Variable Registry**: Deterministic variable catalog with presence warnings
-    - � **Study-Specific**: One study, fully processed, always available
-
-    #### Getting Started
-
-    1. **Login** with your credentials
-    2. **Configure** your LLM provider (Setup Wizard)
-    3. **Ask questions** about the study data
-    4. **Analyze** and export your findings
-    """)
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.metric("Supported LLMs", "5", help="OpenAI, Anthropic, Google, Ollama, LlamaCpp")
-
-    with col2:
-        st.metric("Search Types", "Chunked", help="Document chunking for retrieval")
-
-    with col3:
-        st.metric(
-            "Security Level", "High", help="PHI sanitization, zone guards, keyvault encryption"
-        )
+    render_welcome()
 
 
 if __name__ == "__main__":

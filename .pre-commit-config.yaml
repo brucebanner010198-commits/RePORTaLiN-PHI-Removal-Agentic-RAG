@@ -14,3 +14,22 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
         exclude: ^tests/  # Test files may contain key format strings for validation
+
+# Pre-commit configuration for RePORTaLiN
+# Reference: https://pre-commit.com
+# Notes:
+# - Keep hook revs pinned to released tags.
+# - Use `pre-commit autoupdate` to refresh versions deliberately.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+      - id: check-merge-conflict
+      - id: detect-private-key
+        exclude: ^tests/

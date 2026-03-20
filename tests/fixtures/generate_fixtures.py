@@ -1,24 +1,50 @@
 #!/usr/bin/env python3
 """Generate synthetic Trio fixture files for regression testing.
 
-Creates minimal Excel datasets, a data dictionary, and a PDF in tests/fixtures/trio_min/.
-All data is synthetic — NO real PHI. Run once to regenerate fixtures.
+This script generates the canonical synthetic Trio fixture set under
+``tests/fixtures/trio_min/`` for regression and integration tests.
+
+Generated artifacts:
+- ``datasets/test_enrollment.xlsx``
+- ``data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx``
+- ``annotated_pdfs/CRF-ENR_Enrollment.pdf``
+
+Design rules:
+- All fixture data is synthetic. No real PHI is allowed.
+- The directory structure is created explicitly before files are written.
+- The dataset fixture includes one duplicate column so extraction/cleanup tests
+  can verify duplicate-column removal behavior.
+- The PDF fixture stays small and deterministic.
 
 Usage:
     uv run python tests/fixtures/generate_fixtures.py
 """
+
+from __future__ import annotations
 
 from pathlib import Path
 
 import pandas as pd
 from fpdf import FPDF  # type: ignore[import-untyped]
 
-FIXTURE_DIR = Path(__file__).parent / "trio_min"
-GOLDEN_DIR = Path(__file__).parent / "golden"
+FIXTURE_DIR = Path(__file__).resolve().parent / "trio_min"
+DATASETS_DIR = FIXTURE_DIR / "datasets"
+DATA_DICTIONARY_DIR = FIXTURE_DIR / "data_dictionary"
+ANNOTATED_PDFS_DIR = FIXTURE_DIR / "annotated_pdfs"
+
+DATASET_FILENAME = "test_enrollment.xlsx"
+DICTIONARY_FILENAME = "RePORT_DEB_to_Tables_mapping.xlsx"
+PDF_FILENAME = "CRF-ENR_Enrollment.pdf"
 
 
-def create_dataset_excel() -> None:
-    """Create test_enrollment.xlsx with 3 rows, including a duplicate column."""
+def ensure_fixture_directories() -> None:
+    """Create the canonical Trio fixture directory structure."""
+    for directory in (FIXTURE_DIR, DATASETS_DIR, DATA_DICTIONARY_DIR, ANNOTATED_PDFS_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+def create_dataset_excel() -> Path:
+    """Create a small enrollment dataset fixture with one duplicate column."""
     df = pd.DataFrame(
         {
             "SUBJID": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
@@ -26,17 +52,17 @@ def create_dataset_excel() -> None:
             "SEX": ["M", "F", "M"],
             "ENROLLDT": pd.to_datetime(["2024-01-15", "2024-02-20", "2024-03-10"]),
             "SITE": ["Site_A", "Site_B", "Site_A"],
-            # Duplicate column — identical to SUBJID, should be removed in cleaned output
             "SUBJID2": ["SUBJ-001", "SUBJ-002", "SUBJ-003"],
         }
     )
-    out = FIXTURE_DIR / "datasets" / "test_enrollment.xlsx"
-    df.to_excel(out, index=False, engine="openpyxl")
-    print(f"✓ Created {out}")
+    output_path = DATASETS_DIR / DATASET_FILENAME
+    df.to_excel(output_path, index=False, engine="openpyxl")
+    print(f"✓ Created {output_path}")
+    return output_path
 
 
-def create_dictionary_excel() -> None:
-    """Create RePORT_DEB_to_Tables_mapping.xlsx with one sheet, one table."""
+def create_dictionary_excel() -> Path:
+    """Create a minimal study dictionary fixture workbook."""
     df = pd.DataFrame(
         {
             "Variable": ["SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"],
@@ -51,18 +77,19 @@ def create_dictionary_excel() -> None:
             "Table": ["Enrollment"] * 5,
         }
     )
-    out = FIXTURE_DIR / "data_dictionary" / "RePORT_DEB_to_Tables_mapping.xlsx"
-    df.to_excel(out, sheet_name="Enrollment", index=False, engine="openpyxl")
-    print(f"✓ Created {out}")
+    output_path = DATA_DICTIONARY_DIR / DICTIONARY_FILENAME
+    df.to_excel(output_path, sheet_name="Enrollment", index=False, engine="openpyxl")
+    print(f"✓ Created {output_path}")
+    return output_path
 
 
-def create_annotated_pdf() -> None:
-    """Create a minimal 1-page PDF simulating an annotated clinical form."""
+def create_annotated_pdf() -> Path:
+    """Create a deterministic one-page PDF simulating an annotated CRF."""
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 16)
     pdf.cell(0, 10, "CRF-ENR: Enrollment Form", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("Helvetica", "", 11)
+    pdf.set_font("Helvetica", size=11)
 
     lines = [
         "Section: Demographics",
@@ -77,14 +104,20 @@ def create_annotated_pdf() -> None:
     for line in lines:
         pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
 
-    out = FIXTURE_DIR / "annotated_pdfs" / "CRF-ENR_Enrollment.pdf"
-    pdf.output(str(out))
-    print(f"✓ Created {out}")
+    output_path = ANNOTATED_PDFS_DIR / PDF_FILENAME
+    pdf.output(str(output_path))
+    print(f"✓ Created {output_path}")
+    return output_path
 
 
-if __name__ == "__main__":
-    FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
+def main() -> None:
+    """Generate the full synthetic Trio fixture set."""
+    ensure_fixture_directories()
     create_dataset_excel()
     create_dictionary_excel()
     create_annotated_pdf()
-    print("\n✓ All fixtures generated in", FIXTURE_DIR)
+    print(f"\n✓ All fixtures generated in {FIXTURE_DIR}")
+
+
+if __name__ == "__main__":
+    main()

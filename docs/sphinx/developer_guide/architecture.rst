@@ -1,7 +1,8 @@
 Architecture
 ============
 
-This document describes the technical architecture of the RePORTaLiN data pipeline.
+This document describes the active technical architecture of the RePORTaLiN
+runtime.
 
 System Overview
 ---------------
@@ -9,296 +10,374 @@ System Overview
 RePORTaLiN is a **single-study, privacy-first, local-first RAG system**. It
 processes one fixed study under ``data/raw/{STUDY_NAME}/`` and is built as a
 modular pipeline with clear separation of concerns. The user provides the LLM;
-the system provides study-specific extraction, sanitization, chunking, retrieval,
-and grounded citations.
+the system provides study-specific extraction, sanitization, chunking,
+retrieval, and grounded citations.
 
 .. code-block:: text
 
-   ┌─────────────────────────────────────────────────────────────┐
-   │                     RePORTaLiN System                       │
-   ├─────────────────────────────────────────────────────────────┤
-   │                                                             │
-   │  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐       │
-   │  │   Config    │  │   Logging   │  │   Utilities  │       │
-   │  │   System    │  │   System    │  │   (Utils)    │       │
-   │  └─────────────┘  └─────────────┘  └──────────────┘       │
-   │                                                             │
-   │  ┌──────────────────────────────────────────────────────┐  │
-   │  │              Core Pipeline Modules                   │  │
-   │  ├──────────────────────────────────────────────────────┤  │
-   │  │  ┌──────────────┐  ┌──────────────┐  ┌───────────┐  │  │
-   │  │  │   Dictionary │→ │    Extract   │→ │  Deidentify│ │  │
-   │  │  │    Loader    │  │     Data     │  │            │  │  │
-   │  │  └──────────────┘  └──────────────┘  └───────────┘  │  │
-   │  └──────────────────────────────────────────────────────┘  │
-   │                                                             │
-   │  ┌──────────────────────────────────────────────────────┐  │
-   │  │             Supporting Services                      │  │
-   │  ├──────────────────────────────────────────────────────┤  │
-   │  │  ┌──────────────┐  ┌──────────────┐  ┌───────────┐  │  │
-   │  │  │  Vector DB   │  │     LLM      │  │   Cache   │  │  │
-   │  │  │   Service    │  │   Adapters   │  │  Service  │  │  │
-   │  │  └──────────────┘  └──────────────┘  └───────────┘  │  │
-   │  └──────────────────────────────────────────────────────┘  │
-   │                                                             │
-   └─────────────────────────────────────────────────────────────┘
+   ┌────────────────────────────────────────────────────────────────────┐
+   │                         RePORTaLiN Runtime                        │
+   ├────────────────────────────────────────────────────────────────────┤
+   │                                                                    │
+   │   Config / Paths / Logging / Version                               │
+   │                                                                    │
+   │   data/raw/{STUDY_NAME}/                                           │
+   │        │                                                           │
+   │        ├── data_dictionary/ ──→ extraction.load_dictionary         │
+   │        ├── datasets/        ──→ extraction.extract_dataset         │
+   │        └── annotated_pdfs/  ──→ extraction.extract_pdf_data        │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                        security.phi_sanitizer                      │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                    variables.registry_builder                      │
+   │                    variables.form_schema_builder                   │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                      vector_db.clean_chunker                       │
+   │                      vector_db.pdf_chunking                        │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                         vector_db.embedder                         │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                       rag.evidence_retriever                       │
+   │                                   │                                │
+   │                                   ▼                                │
+   │                        api.query_pipeline                          │
+   │                     ┌──────────────┴──────────────┐                │
+   │                     ▼                             ▼                │
+   │               FastAPI surface                Streamlit UI          │
+   │                                                                    │
+   │   output/{STUDY_NAME}/                                             │
+   │      clean/   chunks/   index/   keyvault/                         │
+   │                                                                    │
+   └────────────────────────────────────────────────────────────────────┘
 
 Core Components
 ---------------
 
-Configuration System (config.py)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Configuration System
+~~~~~~~~~~~~~~~~~~~~
 
-Centralized configuration management using dataclasses and environment variables.
+**Primary locations:** ``config.py``, ``config/config.yaml``, environment variables
 
 **Responsibilities:**
 
-* Load configuration from `config.py` and `.env`
-* Provide type-safe access to settings
-* Validate configuration on startup
-* Support environment-specific overrides
-
-**Key Classes:**
-
-* ``Config``: Main configuration dataclass
+* define canonical study, raw-zone, clean-zone, chunk, index, and keyvault paths
+* provide runtime defaults for providers, PHI jurisdiction, and logging
+* support environment-variable overrides for secrets and deployment-local settings
+* keep path construction centralized so the pipeline, API, and app use the same runtime contract
 
 Logging System
 ~~~~~~~~~~~~~~
 
-Comprehensive logging with file rotation and structured output.
-
 **Location:** ``scripts/utils/logging_system.py``
 
-**Features:**
+**Responsibilities:**
 
-* Automatic log rotation
-* Configurable log levels
-* Structured logging with timestamps
-* Error tracking and reporting
-
-**Key Functions:**
-
-* ``get_logger(name)``: Get a configured logger
-* ``setup_logging()``: Initialize logging system
+* initialize repository logging
+* keep operational logs structured and timestamped
+* support security-oriented PHI audit logging
+* avoid logging raw sensitive values in normal runtime flows
 
 Pipeline Modules
 ----------------
 
-Dictionary Loader (Phase 2)
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+Dictionary Loader
+~~~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/load_dictionary.py``
+**Location:** ``scripts/extraction/load_dictionary.py``
 
-**Purpose:** Discover, parse, and normalize study data dictionary/mapping files
-into structured JSONL artifacts for downstream schema and registry generation.
+**Purpose:** Discover, parse, and normalize study data dictionary or mapping files
+into JSONL artifacts for downstream schema and registry generation.
 
-**Supported Formats:** ``.xlsx``, ``.xls``, ``.csv``
+**Supported formats:** ``.xlsx``, ``.xls``, ``.csv``
 
-**Key Functions:**
+**Primary responsibilities:**
 
-* ``load_study_dictionary(dictionary_dir, json_output_dir)``: Primary API —
-  discovers all supported dictionary files and processes each one.
-* ``discover_dictionary_files(dictionary_dir)``: Scans the study's
-  ``data_dictionary/`` directory for supported files; raises on missing/empty.
-* ``process_excel_file(excel_path, output_dir)``: Parses an Excel workbook,
-  detects multi-table boundaries within sheets, and writes per-table JSONL.
-* ``process_csv_file(csv_path, output_dir)``: Parses a single CSV file and
-  writes a single JSONL output with provenance metadata.
+* discover supported dictionary files in ``data/raw/{STUDY_NAME}/data_dictionary/``
+* parse workbook sheets or CSV content
+* detect table boundaries where possible
+* inject provenance metadata
+* write deterministic JSONL outputs into the clean study tree
 
-**Source:** ``data/raw/{STUDY_NAME}/data_dictionary/``
+**Output location:** ``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``
 
-**Output:** ``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``
-
-Each output record includes provenance metadata (``__sheet__``, ``__table__``,
-``__source_file__``) for data lineage.
-
-**Data Flow:**
-
-1. Discover all supported dictionary files in the study directory
-2. For each file, read sheets/tables (Excel) or rows (CSV)
-3. Detect multi-table boundaries within Excel sheets
-4. Normalise column names, inject provenance metadata
-5. Write deterministic JSONL output per table
-6. Fail clearly on missing directory or unsupported-only content
-
-Data Extraction
-~~~~~~~~~~~~~~~
+Dataset Extraction
+~~~~~~~~~~~~~~~~~~
 
 **Location:** ``scripts/extraction/extract_dataset.py``
 
-**Purpose:** Extract structured data from PDFs and Excel files
+**Purpose:** Extract structured row data from tabular study source files into a
+sensitive temporary JSONL workspace for downstream sanitization.
 
-**Key Components:**
+**Supported formats:** ``.xlsx``, ``.xls``, ``.csv``
 
-* **PDF Parser**: Extract text from PDFs
-* **LLM Extractor**: Use LLM to identify and extract fields
-* **Excel Reader**: Direct column mapping for Excel data
-* **Validator**: Validate against data dictionary
+**Primary responsibilities:**
 
-**Data Flow:**
+* discover supported dataset files in ``data/raw/{STUDY_NAME}/datasets/``
+* read rows and preserve source provenance
+* emit ``original/`` and duplicate-column-cleaned ``cleaned/`` JSONL views
+* mark the workspace as sensitive with explicit provenance and marker files
+* hand off extracted output to the PHI sanitizer
 
-1. Read source files (PDF/Excel)
-2. Chunk content for processing
-3. Extract fields using LLM or direct mapping
-4. Validate against dictionary
-5. Merge data from multiple sources
-6. Generate extraction report
+**Important boundary rule:** dataset extraction output is still sensitive and is
+not part of the permanent clean retrieval/indexing surface.
 
-**Extraction Strategies:**
+PDF Extraction
+~~~~~~~~~~~~~~
 
-* **Template-based**: For structured forms
-* **LLM-based**: For variable layouts
-* **Hybrid**: Combine both approaches
+**Location:** ``scripts/extraction/extract_pdf_data.py``
 
-De-identification (PHI Sanitization)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+**Purpose:** Extract structured content from annotated study PDFs into JSONL with
+provenance suitable for schema generation, chunking, retrieval, and citation.
+
+**Primary responsibilities:**
+
+* read PDFs from ``data/raw/{STUDY_NAME}/annotated_pdfs/``
+* extract page text and metadata
+* detect form codes, form titles, and section headers where possible
+* extract tables or form-field-like structures when available
+* write flat JSONL outputs to ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/``
+
+**Backend intent:**
+
+* ``pdfplumber`` is the preferred detailed extraction backend
+* ``pypdf`` remains the lightweight fallback path for text and metadata
+
+PHI Sanitization
+~~~~~~~~~~~~~~~~
 
 **Location:** ``scripts/security/phi_sanitizer.py``
 
-**Purpose:** Remove or pseudonymize PHI from dataset JSONL
+**Purpose:** Remove or pseudonymize PHI from dataset-derived JSONL before any
+retrieval, indexing, or LLM-facing use.
 
-**Key Components:**
+**Architecture:**
 
-* **Layer 1 — Field-name-aware**: Authoritative for structured data
-* **Layer 2 — Regex + Presidio**: Sweep for remaining free-text PHI
-* **Keyvault**: Encrypted mapping storage (AES-256-GCM)
-* **Audit**: Generate PHI audit trail
+* **Layer 1 — field-name-aware sanitization** for structured dataset fields
+* **Layer 2 — regex + optional Presidio sweep** for remaining free-text PHI
+* **Keyvault** for encrypted mapping storage
+* **Audit output** for counts, hashes, and run metadata
 
-**Data Flow:**
+**Primary responsibilities:**
 
-1. Identify PHI fields from field names (Layer 1)
-2. Sweep free text for remaining PHI patterns (Layer 2)
-3. Pseudonymize or sanitize as required
-4. Store encrypted mappings in keyvault
-5. Generate audit report
-6. Output clean dataset JSONL
+* consume sensitive extracted dataset JSONL
+* apply jurisdiction-aware PHI rules
+* write clean dataset outputs into the study clean zone
+* write encrypted mappings to ``output/{STUDY_NAME}/keyvault/``
+* write audit reports to ``output/{STUDY_NAME}/clean/audit/``
+
+Variable and Schema Layer
+-------------------------
+
+Registry Builder
+~~~~~~~~~~~~~~~~
+
+**Location:** ``scripts/variables/registry_builder.py``
+
+**Purpose:** Build a deterministic variable registry from dictionary, dataset,
+and PDF-derived evidence.
+
+**Responsibilities:**
+
+* merge evidence across sources
+* mark presence across dictionary/dataset/PDF surfaces
+* support downstream variable validation and warning generation
+
+Variable Matcher
+~~~~~~~~~~~~~~~~
+
+**Location:** ``scripts/variables/variable_matcher.py``
+
+**Purpose:** Match user-requested variables against the registry and return
+validated variable usage information.
+
+Form Schema Builder
+~~~~~~~~~~~~~~~~~~~
+
+**Location:** ``scripts/variables/form_schema_builder.py``
+
+**Purpose:** Fuse dictionary information with PDF structure into form-level schema
+artifacts for downstream use.
 
 Supporting Services
 -------------------
 
-Vector Database Service
-~~~~~~~~~~~~~~~~~~~~~~~~
+Vector Database Layer
+~~~~~~~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/vector_db/``
+**Primary location:** ``scripts/vector_db/``
 
-**Purpose:** Document chunking for retrieval
+**Purpose:** Convert clean JSONL into retrieval-ready chunks, embeddings, and
+FAISS indexes.
 
-.. note::
-   FAISS ``IndexFlatIP`` and sentence-transformers were re-added in v0.13
-   (Phase 10). The embedder lives in ``scripts/vector_db/embedder.py``.
+**Key modules:**
 
-**Key Modules:**
-
-* ``clean_chunker.py``: Clean JSONL chunking for indexing; also provides TextChunk / TextChunker base classes
-* ``pdf_chunking.py``: PDF text chunking with structure awareness
+* ``clean_chunker.py``: chunk clean JSONL for indexing
+* ``pdf_chunking.py``: chunk PDF-derived text with structure-aware behavior
+* ``embedder.py``: build embeddings and FAISS indexes
 
 **Architecture:**
 
 .. code-block:: text
 
-   ┌─────────────┐
-   │  Clean JSONL │
-   └──────┬──────┘
-          │
-          ▼
-   ┌─────────────┐
-   │   Chunker   │
-   └──────┬──────┘
-          │
-          ▼
-   ┌─────────────┐
-   │   Chunks    │
-   │  (output)   │
-   └─────────────┘
+   clean JSONL
+        │
+        ▼
+   chunkers
+        │
+        ▼
+   chunk JSONL
+        │
+        ▼
+   embedder / FAISS index build
+        │
+        ▼
+   output/{STUDY_NAME}/index/
 
-LLM Adapters
-~~~~~~~~~~~~
+**Purpose of FAISS:** FAISS is a library for efficient similarity search over
+dense vectors and supports exact and approximate index structures for vector
+retrieval. citeturn259945search2
 
-**Location:** ``scripts/llm/``
+RAG Retrieval Layer
+~~~~~~~~~~~~~~~~~~~
 
-**Purpose:** Abstract LLM provider interactions
+**Location:** ``scripts/rag/evidence_retriever.py``
 
-**Key Modules:**
+**Purpose:** Retrieve relevant clean evidence chunks from the FAISS-backed index
+for use in grounded question answering.
 
-* ``base_adapter.py``: Base adapter interface
-* Provider-specific adapters (future)
+**Responsibilities:**
 
-**Design Pattern:** Strategy pattern for swappable LLM providers
+* search embedded chunk space
+* return chunk text plus provenance
+* support answer citation and evidence display
 
-**Key Features:**
+LLM Layer
+~~~~~~~~~
 
-* Unified interface for multiple providers
-* Streaming support
-* JSON mode for structured output
-* Error handling and retries
-* Token counting and cost tracking
+**Primary location:** ``scripts/llm/``
 
-Cache Service
-~~~~~~~~~~~~~
+**Purpose:** Abstract LLM provider interactions behind a unified adapter surface.
 
-(Removed — not part of Phase 1–8 pipeline.)
+**Key modules:**
 
-Utilities
----------
+* ``base_adapter.py``: adapter interface and shared behavior
+* ``prompt_pack.py``: system and user prompt assembly
+* provider-specific adapter implementations: runtime-provider surface
 
-Logging System
-~~~~~~~~~~~~~~
+**Design intent:** strategy-style provider swapping without rewriting the query pipeline.
 
-**Location:** ``scripts/utils/logging_system.py``
+Application Surfaces
+--------------------
 
-**Purpose:** Centralized logging with dual output, color-coded severity, configurable verbosity
+FastAPI Surface
+~~~~~~~~~~~~~~~
 
-* ``migrate_to_version(data, target_version)``: Version migration
-* ``validate_schema(data, schema)``: Schema validation
+**Primary location:** ``scripts/api/``
+
+**Key modules:**
+
+* ``app.py``: FastAPI application surface
+* ``query_pipeline.py``: query orchestration
+
+**Responsibilities:**
+
+* accept study-scoped questions
+* run question-time PHI gating
+* retrieve clean evidence
+* run evidence-time PHI gating
+* invoke the selected LLM adapter
+* validate returned variables and suggestions
+* return grounded answer payloads
+
+Streamlit Surface
+~~~~~~~~~~~~~~~~~
+
+**Primary location:** ``app/``
+
+**Key modules:**
+
+* ``app/main.py``: entrypoint and page routing
+* ``app/pages/chat_page.py``: API-backed chat surface
+* ``app/pages/variables_page.py``: API-backed variable search/detail surface
+* ``app/pages/settings.py``: session-scoped provider settings
+* ``app/pages/login.py``: login page
+* ``app/components/auth.py``: centralized local auth/session logic
+* ``app/components/session_state.py``: session-state management
+* ``app/components/export.py``: session export helpers
+
+**Important boundary rule:** Streamlit pages do not read raw study files directly;
+they interact through the API or centralized session helpers.
 
 Data Flow
 ---------
 
-End-to-End Data Flow
-~~~~~~~~~~~~~~~~~~~~
+End-to-End Runtime Flow
+~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: text
 
-   Input Files                 Processing Stages              Output
-   ───────────                 ─────────────────              ──────
+   data/raw/{STUDY_NAME}/data_dictionary/ ──┐
+                                            ├──→ load_dictionary ───────┐
+   data/raw/{STUDY_NAME}/datasets/ ─────────┼──→ extract_dataset ───────┤
+                                            │                           │
+   data/raw/{STUDY_NAME}/annotated_pdfs/ ───┴──→ extract_pdf_data ──────┤
+                                                                        │
+                                                  dataset-only          │
+                                                  sanitization          │
+                                                                        ▼
+                                       output/{STUDY_NAME}/trio_bundle/...
+                                                                        │
+                                       registry / schema / chunking / index
+                                                                        │
+                                                                        ▼
+                                                 FAISS-backed retrieval layer
+                                                                        │
+                                                                        ▼
+                                                      query_pipeline / LLM
+                                                                        │
+                                       ┌────────────────────────────────┴───────┐
+                                       ▼                                        ▼
+                                  FastAPI response                         Streamlit UI
 
-   Data Dict ──┐
-               ├──→ Dictionary Loader ──→ Dict Object ──┐
-   Config ─────┘                                         │
-                                                         │
-   PDFs ───────┐                                         │
-               ├──→ Data Extraction ──→ Raw Data ───────┤
-   Excel ──────┘         ▲                               │
-                         │                               │
-                         │                               │
-                    Vector DB                            │
-                    (Context)                            │
-                                                         │
-                                                         ▼
-   De-ID Rules ─────→ De-identification ──→ Clean Data ──→ Output Files
+Security Boundaries
+-------------------
 
-Error Handling Strategy
-~~~~~~~~~~~~~~~~~~~~~~~~
+Zone Enforcement
+~~~~~~~~~~~~~~~~
 
-**Levels:**
+**Primary location:** ``scripts/security/zone_guard.py``
 
-1. **Validation**: Catch errors early during validation
-2. **Graceful Degradation**: Continue processing on non-critical errors
-3. **Recovery**: Save partial results before exit
-4. **Logging**: Comprehensive error logging for debugging
+The zone guard enforces the runtime boundary model:
 
-**Example:**
+* raw study data is not allowed into retrieval/indexing paths
+* keyvault artifacts are not allowed into the LLM runtime path
+* processed output must remain inside the output-zone contract
+* clean-zone requirements are enforced where needed
 
-.. code-block:: python
+PHI Gate
+~~~~~~~~
 
-   try:
-       data = extract_from_pdf(pdf_path)
-   except ExtractionError as e:
-       logger.error(f"Failed to extract from {pdf_path}: {e}")
-       # Save partial results
-       save_partial_results(partial_data)
-       # Continue with next file
-       continue
+**Primary location:** ``scripts/security/phi_gate.py``
+
+The query pipeline applies PHI checks to:
+
+1. the user question, and
+2. the retrieved evidence,
+
+before any LLM call is made.
+
+Keyvault
+~~~~~~~~
+
+**Primary location:** ``scripts/security/keyvault.py``
+
+Sensitive mappings are encrypted in the keyvault. The canonical keyvault path
+uses AES-GCM authenticated encryption for mapping storage.
 
 Design Principles
 -----------------
@@ -306,35 +385,25 @@ Design Principles
 Modularity
 ~~~~~~~~~~
 
-Each component has a single, well-defined responsibility. Components communicate through clear interfaces.
+Each component has a narrow, explicit responsibility and a clear runtime role.
 
-Extensibility
-~~~~~~~~~~~~~
+Determinism where possible
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-New features can be added without modifying existing code:
+Variable validation, warnings, sanitization rules, and zone enforcement are code-driven
+rather than delegated to the LLM.
 
-* Plugin architecture for LLM providers
-* Configurable de-identification rules
-* Custom validators
+Security-first boundaries
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Raw study data, sensitive extracted dataset output, clean study artifacts, and
+keyvault mappings are treated as distinct runtime zones.
 
 Testability
 ~~~~~~~~~~~
 
-All components are unit-testable:
-
-* Dependency injection for external services
-* Mock-friendly interfaces
-* Isolated test fixtures
-
-Performance
-~~~~~~~~~~~
-
-Optimized for large-scale processing:
-
-* Batch processing
-* Parallel execution
-* Result caching
-* Efficient data structures
+Core modules are structured so extraction, sanitization, retrieval, query
+orchestration, and UI-adjacent helpers can be tested independently.
 
 Technology Stack
 ----------------
@@ -342,79 +411,68 @@ Technology Stack
 Core Libraries
 ~~~~~~~~~~~~~~
 
-* **Python 3.11+**: Programming language
-* **pandas**: Data manipulation
-* **openpyxl**: Excel file handling
-* **PyPDF2/pypdf**: PDF processing
+* **Python 3.11+**: runtime language
+* **pandas**: tabular parsing and transformation
+* **openpyxl**: Excel workbook handling
+* **xlrd**: legacy ``.xls`` handling
+* **pypdf**: lightweight PDF text/metadata path
+* **pdfplumber**: detailed PDF text/table extraction
 
-LLM Integration
-~~~~~~~~~~~~~~~
+Retrieval / Indexing
+~~~~~~~~~~~~~~~~~~~~
 
-* **OpenAI API**: GPT models
-* **Anthropic API**: Claude models (future)
-* **Langchain**: LLM orchestration (future)
+* **FAISS**: dense-vector similarity search and indexing citeturn259945search2
+* embedding model/runtime: configured through the active vector DB layer
 
-Document Chunking
-~~~~~~~~~~~~~~~~~
+Documentation / Developer Tooling
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* **NLTK/tiktoken**: Tokenization and text processing
-* **langchain-text-splitters**: Document splitting
-
-.. note::
-   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
-
-Development Tools
-~~~~~~~~~~~~~~~~~
-
-* **pytest**: Testing framework
-* **ruff**: Linting and formatting
-* **mypy**: Type checking
-* **sphinx**: Documentation generation
+* **Sphinx**: documentation generation
+* **pytest**: test execution
+* **ruff**: linting and formatting
+* **mypy**: static type checking
 
 Deployment Considerations
---------------------------
+-------------------------
 
-Environment Setup
-~~~~~~~~~~~~~~~~~
+Local Runtime Contract
+~~~~~~~~~~~~~~~~~~~~~~
 
-1. Python virtual environment
-2. Environment variables in `.env`
-3. Configuration in `config.py`
-4. Data directories structure
+The active documented runtime is local-first and single-study only.
 
-Resource Requirements
-~~~~~~~~~~~~~~~~~~~~~
+Expected source tree:
 
-* **CPU**: Multi-core for parallel processing
-* **RAM**: 8GB minimum, 16GB recommended
-* **Disk**: 2GB for app, varies for data
-* **Network**: For LLM API calls
+.. code-block:: text
 
-Scalability
-~~~~~~~~~~~
+   data/raw/{STUDY_NAME}/
+   ├── datasets/
+   ├── annotated_pdfs/
+   └── data_dictionary/
 
-* Vertical: Increase batch size and worker count
-* Caching: Reduce redundant LLM calls
-* Multi-study: Future work (Phase 14) — not part of current single-study architecture
+Expected processed tree:
 
-Security
-~~~~~~~~
+.. code-block:: text
 
-* API keys in environment variables (not in code)
-* Secure storage of de-identification mappings
-* Encrypted data at rest (when required)
-* Audit logging for compliance
+   output/{STUDY_NAME}/
+   ├── clean/
+   ├── chunks/
+   ├── index/
+   └── keyvault/
 
-Future Enhancements (Phase 14)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Resource Notes
+~~~~~~~~~~~~~~
 
-These features are **out of current scope** and deferred to Phase 14:
+* CPU, memory, and disk requirements depend mostly on study size, PDF volume,
+  chunk count, embedding model choice, and provider selection.
+* Hosted-provider workflows require working provider credentials and network access.
+* Local ``llamacpp`` workflows require a valid GGUF model path and suitable host resources.
 
-* Upload flow and multi-study support
-* HPC deployment (Singularity, SLURM, vLLM)
-* Real-time processing dashboard
-* Advanced validation rules engine
-* Multi-language support
-* Distributed processing for large-scale studies
+Out-of-Scope / Deferred Areas
+-----------------------------
 
-See :doc:`contributing` for information on contributing to these features.
+These are not part of the active local architecture contract described here:
+
+* upload-driven multi-study workflows
+* HPC / Slurm deployment surfaces
+* distributed processing claims
+* historical phase-based roadmap promises

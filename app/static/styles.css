@@ -1,458 +1,380 @@
 /*
- * RePORTaLiN v2.0 - Custom Streamlit Styles
- * Modern, professional UI styling for clinical research application
+ * RePORTaLiN - Streamlit UI styles
+ *
+ * Notes:
+ * - This stylesheet is loaded by the app entrypoint as global CSS.
+ * - Streamlit DOM selectors can evolve over time, so selectors here stay as
+ *   conservative and component-oriented as possible.
  */
 
 /* ==========================================================================
-   Root Variables & Theme
+   Root Variables
    ========================================================================== */
 
 :root {
-    /* Primary Colors - Clinical/Scientific Blue */
-    --primary-color: #1E88E5;
-    --primary-dark: #1565C0;
-    --primary-light: #64B5F6;
+    /* Brand / semantic colors */
+    --rp-primary: #1e88e5;
+    --rp-primary-dark: #1565c0;
+    --rp-primary-light: #64b5f6;
+    --rp-secondary: #26a69a;
+    --rp-secondary-dark: #00897b;
+    --rp-secondary-light: #80cbc4;
+    --rp-success: #2e7d32;
+    --rp-success-soft: rgba(46, 125, 50, 0.10);
+    --rp-warning: #ed6c02;
+    --rp-warning-soft: rgba(237, 108, 2, 0.10);
+    --rp-error: #d32f2f;
+    --rp-error-soft: rgba(211, 47, 47, 0.10);
+    --rp-info: #0288d1;
+    --rp-info-soft: rgba(2, 136, 209, 0.10);
 
-    /* Secondary Colors - Healthcare Green */
-    --secondary-color: #26A69A;
-    --secondary-dark: #00897B;
-    --secondary-light: #80CBC4;
+    /* Neutral palette */
+    --rp-bg: #f7f9fc;
+    --rp-surface: #ffffff;
+    --rp-surface-alt: #f2f5f9;
+    --rp-border: #d8e0ea;
+    --rp-text: #18212b;
+    --rp-text-muted: #5f6b7a;
 
-    /* Accent Colors */
-    --accent-warning: #FFA726;
-    --accent-error: #EF5350;
-    --accent-success: #66BB6A;
-    --accent-info: #42A5F5;
+    /* Layout */
+    --rp-max-width: 1200px;
+    --rp-radius-sm: 6px;
+    --rp-radius-md: 10px;
+    --rp-radius-lg: 14px;
+    --rp-space-xs: 0.25rem;
+    --rp-space-sm: 0.5rem;
+    --rp-space-md: 1rem;
+    --rp-space-lg: 1.5rem;
+    --rp-space-xl: 2rem;
 
-    /* Neutral Colors */
-    --bg-primary: #FAFAFA;
-    --bg-secondary: #FFFFFF;
-    --bg-tertiary: #F5F5F5;
-    --text-primary: #212121;
-    --text-secondary: #757575;
-    --text-muted: #9E9E9E;
-    --border-color: #E0E0E0;
-
-    /* Spacing */
-    --spacing-xs: 0.25rem;
-    --spacing-sm: 0.5rem;
-    --spacing-md: 1rem;
-    --spacing-lg: 1.5rem;
-    --spacing-xl: 2rem;
-
-    /* Border Radius */
-    --radius-sm: 4px;
-    --radius-md: 8px;
-    --radius-lg: 12px;
-    --radius-xl: 16px;
-
-    /* Shadows */
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
-    --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
-    --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
-
-    /* Transitions */
-    --transition-fast: 150ms ease;
-    --transition-normal: 250ms ease;
+    /* Effects */
+    --rp-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --rp-shadow-md: 0 6px 16px rgba(15, 23, 42, 0.08);
+    --rp-transition: 180ms ease;
 }
 
-/* Dark mode overrides */
-[data-theme="dark"] {
-    --bg-primary: #121212;
-    --bg-secondary: #1E1E1E;
-    --bg-tertiary: #2D2D2D;
-    --text-primary: #FAFAFA;
-    --text-secondary: #B0B0B0;
-    --text-muted: #757575;
-    --border-color: #424242;
+@media (prefers-color-scheme: dark) {
+    :root {
+        --rp-bg: #0f141b;
+        --rp-surface: #151c24;
+        --rp-surface-alt: #1b2430;
+        --rp-border: #2a3644;
+        --rp-text: #edf3fa;
+        --rp-text-muted: #9fb0c3;
+        --rp-success-soft: rgba(76, 175, 80, 0.14);
+        --rp-warning-soft: rgba(255, 167, 38, 0.14);
+        --rp-error-soft: rgba(239, 83, 80, 0.14);
+        --rp-info-soft: rgba(66, 165, 245, 0.14);
+        --rp-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+        --rp-shadow-md: 0 8px 20px rgba(0, 0, 0, 0.36);
+    }
 }
 
 /* ==========================================================================
-   Global Styles
+   Global Layout
    ========================================================================== */
 
-/* Main container padding adjustment */
-.main .block-container {
-    padding-top: var(--spacing-lg);
-    padding-bottom: var(--spacing-xl);
-    max-width: 1200px;
-}
-
-/* Improve text rendering */
-body {
+html,
+body,
+[data-testid="stAppViewContainer"] {
+    background: var(--rp-bg);
+    color: var(--rp-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
 
+.main .block-container {
+    max-width: var(--rp-max-width);
+    padding-top: var(--rp-space-lg);
+    padding-bottom: var(--rp-space-xl);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    color: var(--rp-text);
+    letter-spacing: -0.01em;
+}
+
+p,
+li,
+label,
+[data-testid="stMarkdownContainer"] {
+    color: var(--rp-text);
+}
+
+small,
+caption,
+[data-testid="stCaptionContainer"] {
+    color: var(--rp-text-muted);
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid var(--rp-border);
+}
+
 /* ==========================================================================
-   Sidebar Styles
+   Sidebar
    ========================================================================== */
 
-/* Sidebar background */
 [data-testid="stSidebar"] {
-    background: linear-gradient(180deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
-    border-right: 1px solid var(--border-color);
+    background: linear-gradient(180deg, var(--rp-surface) 0%, var(--rp-surface-alt) 100%);
+    border-right: 1px solid var(--rp-border);
 }
 
-/* Sidebar content padding */
 [data-testid="stSidebar"] .block-container {
-    padding-top: var(--spacing-lg);
+    padding-top: var(--rp-space-lg);
 }
 
-/* Sidebar header styling */
 [data-testid="stSidebar"] h1,
 [data-testid="stSidebar"] h2,
 [data-testid="stSidebar"] h3 {
-    color: var(--primary-color);
-    font-weight: 600;
-}
-
-/* Sidebar dividers */
-[data-testid="stSidebar"] hr {
-    border-color: var(--border-color);
-    margin: var(--spacing-md) 0;
+    color: var(--rp-primary);
 }
 
 /* ==========================================================================
-   Button Styles
+   Buttons
    ========================================================================== */
 
-/* Primary buttons */
+.stButton > button {
+    border-radius: var(--rp-radius-md);
+    padding: 0.55rem 1rem;
+    font-weight: 600;
+    transition: transform var(--rp-transition), box-shadow var(--rp-transition), border-color var(--rp-transition), background var(--rp-transition);
+    box-shadow: var(--rp-shadow-sm);
+}
+
+.stButton > button:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--rp-shadow-md);
+}
+
 .stButton > button[kind="primary"],
 .stButton > button[type="primary"] {
-    background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary-dark) 100%);
-    border: none;
-    border-radius: var(--radius-md);
-    color: white;
-    font-weight: 500;
-    padding: var(--spacing-sm) var(--spacing-lg);
-    transition: all var(--transition-normal);
-    box-shadow: var(--shadow-sm);
+    background: linear-gradient(135deg, var(--rp-primary) 0%, var(--rp-primary-dark) 100%);
+    border: 1px solid transparent;
+    color: #ffffff;
 }
 
 .stButton > button[kind="primary"]:hover,
 .stButton > button[type="primary"]:hover {
-    background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary-color) 100%);
-    box-shadow: var(--shadow-md);
-    transform: translateY(-1px);
+    background: linear-gradient(135deg, var(--rp-primary-dark) 0%, var(--rp-primary) 100%);
 }
 
-/* Secondary buttons */
-.stButton > button[kind="secondary"],
-.stButton > button:not([kind="primary"]) {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    color: var(--text-primary);
-    font-weight: 500;
-    padding: var(--spacing-sm) var(--spacing-lg);
-    transition: all var(--transition-normal);
+.stButton > button:not([kind="primary"]):not([type="primary"]) {
+    background: var(--rp-surface);
+    border: 1px solid var(--rp-border);
+    color: var(--rp-text);
 }
 
-.stButton > button[kind="secondary"]:hover,
-.stButton > button:not([kind="primary"]):hover {
-    background: var(--bg-tertiary);
-    border-color: var(--primary-light);
-    color: var(--primary-color);
+.stButton > button:not([kind="primary"]):not([type="primary"]):hover {
+    border-color: var(--rp-primary-light);
+    color: var(--rp-primary);
 }
 
 /* ==========================================================================
-   Form Input Styles
+   Inputs / Selects / Chat Input
    ========================================================================== */
 
-/* Text inputs */
 .stTextInput > div > div > input,
-.stTextArea > div > div > textarea,
-.stSelectbox > div > div > div {
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-sm) var(--spacing-md);
-    transition: all var(--transition-fast);
+.stTextArea textarea,
+.stNumberInput input,
+.stSelectbox [data-baseweb="select"] > div,
+.stChatInput textarea {
+    border-radius: var(--rp-radius-md);
+    border: 1px solid var(--rp-border);
+    background: var(--rp-surface);
+    color: var(--rp-text);
+    transition: border-color var(--rp-transition), box-shadow var(--rp-transition);
 }
 
 .stTextInput > div > div > input:focus,
-.stTextArea > div > div > textarea:focus {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(30, 136, 229, 0.1);
+.stTextArea textarea:focus,
+.stNumberInput input:focus,
+.stChatInput textarea:focus {
+    border-color: var(--rp-primary);
+    box-shadow: 0 0 0 3px rgba(30, 136, 229, 0.14);
     outline: none;
 }
 
-/* Selectbox */
-.stSelectbox [data-baseweb="select"] {
-    border-radius: var(--radius-md);
-}
-
-/* Checkbox and radio */
 .stCheckbox label,
 .stRadio label {
-    font-weight: 400;
-    color: var(--text-primary);
+    color: var(--rp-text);
 }
 
 /* ==========================================================================
-   Card & Container Styles
+   Cards / Expanders / Metrics
    ========================================================================== */
 
-/* Expander styling */
 .streamlit-expanderHeader {
-    background: var(--bg-tertiary);
-    border-radius: var(--radius-md);
-    font-weight: 500;
+    background: var(--rp-surface-alt);
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-md);
+    font-weight: 600;
 }
 
 .streamlit-expanderContent {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-    border-top: none;
-    border-radius: 0 0 var(--radius-md) var(--radius-md);
-    padding: var(--spacing-md);
+    background: var(--rp-surface);
+    border: 1px solid var(--rp-border);
+    border-top: 0;
+    border-radius: 0 0 var(--rp-radius-md) var(--rp-radius-md);
+    padding: var(--rp-space-md);
 }
 
-/* Metric cards */
 [data-testid="metric-container"] {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    padding: var(--spacing-md);
-    box-shadow: var(--shadow-sm);
+    background: var(--rp-surface);
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-lg);
+    padding: var(--rp-space-md);
+    box-shadow: var(--rp-shadow-sm);
 }
 
 [data-testid="metric-container"] label {
-    color: var(--text-secondary);
+    color: var(--rp-text-muted);
     font-size: 0.875rem;
 }
 
-[data-testid="metric-container"] [data-testid="stMetricValue"] {
-    color: var(--primary-color);
-    font-weight: 600;
+[data-testid="stMetricValue"] {
+    color: var(--rp-primary);
+    font-weight: 700;
 }
 
 /* ==========================================================================
-   Chat Interface Styles
+   Chat UI
    ========================================================================== */
 
-/* Chat message container */
-.stChatMessage {
-    border-radius: var(--radius-lg);
-    margin-bottom: var(--spacing-md);
-    padding: var(--spacing-md);
+[data-testid="stChatMessage"] {
+    border-radius: var(--rp-radius-lg);
+    margin-bottom: var(--rp-space-md);
+    padding: var(--rp-space-sm);
 }
 
-/* User message */
-.stChatMessage[data-testid="user-message"] {
-    background: linear-gradient(135deg, var(--primary-light) 0%, var(--primary-color) 100%);
-    color: white;
+[data-testid="stChatMessage"][aria-label="Chat message from user"] {
+    background: linear-gradient(135deg, rgba(30, 136, 229, 0.12) 0%, rgba(30, 136, 229, 0.06) 100%);
+    border: 1px solid rgba(30, 136, 229, 0.18);
 }
 
-/* Assistant message */
-.stChatMessage[data-testid="assistant-message"] {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-}
-
-/* Chat input */
-.stChatInput {
-    border-radius: var(--radius-lg);
-    border: 2px solid var(--border-color);
-    transition: all var(--transition-fast);
-}
-
-.stChatInput:focus-within {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(30, 136, 229, 0.1);
+[data-testid="stChatMessage"][aria-label="Chat message from assistant"] {
+    background: var(--rp-surface);
+    border: 1px solid var(--rp-border);
 }
 
 /* ==========================================================================
-   Alert Styles
+   Alerts / Status Messages
    ========================================================================== */
 
-/* Success alert */
 .stSuccess {
-    background: linear-gradient(135deg, rgba(102, 187, 106, 0.1) 0%, rgba(102, 187, 106, 0.05) 100%);
-    border-left: 4px solid var(--accent-success);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md);
+    background: linear-gradient(135deg, var(--rp-success-soft) 0%, rgba(46, 125, 50, 0.04) 100%);
+    border-left: 4px solid var(--rp-success);
+    border-radius: var(--rp-radius-md);
+    padding: var(--rp-space-md);
 }
 
-/* Warning alert */
 .stWarning {
-    background: linear-gradient(135deg, rgba(255, 167, 38, 0.1) 0%, rgba(255, 167, 38, 0.05) 100%);
-    border-left: 4px solid var(--accent-warning);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md);
+    background: linear-gradient(135deg, var(--rp-warning-soft) 0%, rgba(237, 108, 2, 0.04) 100%);
+    border-left: 4px solid var(--rp-warning);
+    border-radius: var(--rp-radius-md);
+    padding: var(--rp-space-md);
 }
 
-/* Error alert */
 .stError {
-    background: linear-gradient(135deg, rgba(239, 83, 80, 0.1) 0%, rgba(239, 83, 80, 0.05) 100%);
-    border-left: 4px solid var(--accent-error);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md);
+    background: linear-gradient(135deg, var(--rp-error-soft) 0%, rgba(211, 47, 47, 0.04) 100%);
+    border-left: 4px solid var(--rp-error);
+    border-radius: var(--rp-radius-md);
+    padding: var(--rp-space-md);
 }
 
-/* Info alert */
 .stInfo {
-    background: linear-gradient(135deg, rgba(66, 165, 245, 0.1) 0%, rgba(66, 165, 245, 0.05) 100%);
-    border-left: 4px solid var(--accent-info);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md);
+    background: linear-gradient(135deg, var(--rp-info-soft) 0%, rgba(2, 136, 209, 0.04) 100%);
+    border-left: 4px solid var(--rp-info);
+    border-radius: var(--rp-radius-md);
+    padding: var(--rp-space-md);
 }
 
 /* ==========================================================================
-   Table Styles
+   Tables / Dataframes / Tabs
    ========================================================================== */
 
-/* Dataframe styling */
 .stDataFrame {
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--rp-border);
+    border-radius: var(--rp-radius-lg);
     overflow: hidden;
 }
 
-.stDataFrame thead th {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-    font-weight: 600;
-    padding: var(--spacing-md);
-    border-bottom: 2px solid var(--primary-color);
-}
-
-.stDataFrame tbody td {
-    padding: var(--spacing-sm) var(--spacing-md);
-    border-bottom: 1px solid var(--border-color);
-}
-
-.stDataFrame tbody tr:hover {
-    background: rgba(30, 136, 229, 0.05);
-}
-
-/* ==========================================================================
-   Tab Styles
-   ========================================================================== */
-
 .stTabs [data-baseweb="tab-list"] {
-    background: var(--bg-tertiary);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding: var(--spacing-xs);
-    gap: var(--spacing-xs);
+    background: var(--rp-surface-alt);
+    border-radius: var(--rp-radius-lg) var(--rp-radius-lg) 0 0;
+    padding: var(--rp-space-xs);
+    gap: var(--rp-space-xs);
 }
 
 .stTabs [data-baseweb="tab"] {
-    background: transparent;
-    border-radius: var(--radius-md);
-    color: var(--text-secondary);
-    font-weight: 500;
-    padding: var(--spacing-sm) var(--spacing-md);
-    transition: all var(--transition-fast);
+    border-radius: var(--rp-radius-md);
+    color: var(--rp-text-muted);
+    font-weight: 600;
+    transition: background var(--rp-transition), color var(--rp-transition);
 }
 
 .stTabs [data-baseweb="tab"]:hover {
-    background: var(--bg-secondary);
-    color: var(--primary-color);
+    background: var(--rp-surface);
+    color: var(--rp-primary);
 }
 
 .stTabs [aria-selected="true"] {
-    background: var(--bg-secondary) !important;
-    color: var(--primary-color) !important;
-    box-shadow: var(--shadow-sm);
+    background: var(--rp-surface) !important;
+    color: var(--rp-primary) !important;
+    box-shadow: var(--rp-shadow-sm);
 }
 
 .stTabs [data-baseweb="tab-panel"] {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-    border-top: none;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-    padding: var(--spacing-lg);
+    background: var(--rp-surface);
+    border: 1px solid var(--rp-border);
+    border-top: 0;
+    border-radius: 0 0 var(--rp-radius-lg) var(--rp-radius-lg);
+    padding: var(--rp-space-lg);
 }
 
 /* ==========================================================================
-   Progress & Status Styles
+   Code / Tooltip / Progress
    ========================================================================== */
 
-/* Progress bar */
+pre,
+code {
+    font-family: "JetBrains Mono", "Fira Code", "Source Code Pro", monospace;
+}
+
 .stProgress > div > div {
-    background: linear-gradient(90deg, var(--primary-color) 0%, var(--secondary-color) 100%);
-    border-radius: var(--radius-sm);
+    background: linear-gradient(90deg, var(--rp-primary) 0%, var(--rp-secondary) 100%);
+    border-radius: 999px;
 }
-
-/* Spinner */
-.stSpinner > div {
-    border-color: var(--primary-color) transparent transparent transparent;
-}
-
-/* Status indicator */
-.status-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: var(--spacing-xs) var(--spacing-sm);
-    border-radius: var(--radius-sm);
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-}
-
-.status-badge.success {
-    background: rgba(102, 187, 106, 0.2);
-    color: var(--accent-success);
-}
-
-.status-badge.warning {
-    background: rgba(255, 167, 38, 0.2);
-    color: var(--accent-warning);
-}
-
-.status-badge.error {
-    background: rgba(239, 83, 80, 0.2);
-    color: var(--accent-error);
-}
-
-/* ==========================================================================
-   Code Block Styles
-   ========================================================================== */
-
-/* Code blocks */
-.stCodeBlock {
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-color);
-}
-
-pre code {
-    font-family: 'JetBrains Mono', 'Fira Code', 'Source Code Pro', monospace;
-    font-size: 0.875rem;
-}
-
-/* ==========================================================================
-   Tooltip & Popover Styles
-   ========================================================================== */
 
 [data-baseweb="tooltip"] {
-    background: var(--text-primary);
-    border-radius: var(--radius-sm);
-    color: var(--bg-secondary);
+    background: var(--rp-text);
+    border-radius: var(--rp-radius-sm);
+    color: var(--rp-surface);
     font-size: 0.875rem;
-    padding: var(--spacing-sm) var(--spacing-md);
+    padding: var(--rp-space-sm) var(--rp-space-md);
 }
 
 /* ==========================================================================
-   Responsive Adjustments
+   Responsive / Print / Accessibility
    ========================================================================== */
 
 @media (max-width: 768px) {
     .main .block-container {
-        padding-left: var(--spacing-md);
-        padding-right: var(--spacing-md);
+        padding-left: var(--rp-space-md);
+        padding-right: var(--rp-space-md);
     }
 
-    /* Stack columns on mobile */
     [data-testid="column"] {
         width: 100% !important;
         flex: 1 1 100% !important;
     }
 }
-
-/* ==========================================================================
-   Print Styles
-   ========================================================================== */
 
 @media print {
     [data-testid="stSidebar"],
@@ -466,29 +388,23 @@ pre code {
     }
 }
 
-/* ==========================================================================
-   Accessibility
-   ========================================================================== */
-
-/* Focus outlines */
 *:focus-visible {
-    outline: 2px solid var(--primary-color);
+    outline: 2px solid var(--rp-primary);
     outline-offset: 2px;
 }
 
-/* Reduce motion */
 @media (prefers-reduced-motion: reduce) {
     * {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }
 
-/* High contrast mode */
 @media (prefers-contrast: high) {
     :root {
-        --border-color: #000000;
-        --text-secondary: #000000;
+        --rp-border: #000000;
+        --rp-text-muted: var(--rp-text);
     }
 }

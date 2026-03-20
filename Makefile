@@ -1,28 +1,46 @@
-# Makefile for RePORTaLiN
-# ========================
-# Package manager: uv (required)  |  Python: 3.11+ (3.13 recommended)
+# ============================================================================
+# RePORTaLiN - Local Development Makefile
+# ============================================================================
+# Package manager: uv (required)
+# Python: 3.11+
 #
 # Primary workflow:
-#   make quickstart   — sync deps → build full pipeline → launch local stack
-#   make local        — launch FastAPI + Streamlit (assumes index exists)
+#   make quickstart   — sync deps → pipeline → build index → launch local stack
+#   make local        — launch FastAPI + Streamlit (assumes pipeline + index exist)
+#
+# Notes:
+#   - Phony targets are declared explicitly so recipes always run even if a file
+#     with the same name exists.
+#   - Streamlit CLI config options use the documented `--section.option value`
+#     form, e.g. `--server.port 8501`. citeturn801168search2turn801168search3
+#   - GNU Make `.PHONY` targets are never considered up to date and are the
+#     correct pattern for command-style targets like `clean`, `test`, and `run`. citeturn801168search1turn801168search4
+# ============================================================================
+
+SHELL := /bin/bash
 
 UV := $(shell command -v uv 2>/dev/null)
 ifndef UV
 $(error uv is required. Install: curl -LsSf https://astral.sh/uv/install.sh | sh)
 endif
 
-PYTHON  := uv run python
-FASTAPI_PORT  ?= 8000
+PYTHON := $(UV) run python
+RUFF := $(UV) run ruff
+MYPY := $(UV) run mypy
+PYTEST := $(PYTHON) -m pytest
+UVICORN := $(UV) run uvicorn
+STREAMLIT := $(UV) run streamlit
+
+FASTAPI_PORT ?= 8000
 STREAMLIT_PORT ?= 8501
 VERBOSE ?=
 
-# Verbose / debug: set VERBOSE=1 or use `make debug`
 ifdef VERBOSE
-VFLAG   := --verbose
-UV_LOG  := --log-level debug
+VFLAG := --verbose
+UVICORN_LOG_LEVEL := debug
 else
-VFLAG   :=
-UV_LOG  :=
+VFLAG :=
+UVICORN_LOG_LEVEL := info
 endif
 
 # Colors
@@ -33,8 +51,9 @@ R := \033[0;31m
 N := \033[0m
 
 .DEFAULT_GOAL := help
-.PHONY: help quickstart sync pipeline build-index local serve app \
-        test lint ci verify docs clean nuke version debug
+.PHONY: \
+	help quickstart debug sync pipeline build-index local serve app \
+	test lint typecheck ci verify docs clean nuke version
 
 # ═══════════════════════════════════════════════════════════════════════
 # HELP
@@ -46,12 +65,12 @@ help:
 	@echo "$(C)═══════════════════════════════════════════════$(N)"
 	@echo ""
 	@echo "$(G)Primary:$(N)"
-	@echo "  make quickstart    — Sync deps → full pipeline → launch local stack"
-	@echo "  make local         — Launch FastAPI + Streamlit (index must exist)"
+	@echo "  make quickstart    — Sync deps → pipeline → build index → launch local stack"
+	@echo "  make local         — Launch FastAPI + Streamlit (pipeline + index must exist)"
 	@echo ""
 	@echo "$(G)Pipeline:$(N)"
 	@echo "  make pipeline      — Extract → Sanitize → Registry → Chunk"
-	@echo "  make build-index   — Chunk + embed + build FAISS index"
+	@echo "  make build-index   — Build FAISS index from clean chunks"
 	@echo ""
 	@echo "$(G)Services:$(N)"
 	@echo "  make serve         — FastAPI only  (port $(FASTAPI_PORT))"
@@ -59,9 +78,10 @@ help:
 	@echo ""
 	@echo "$(G)Development:$(N)"
 	@echo "  make test          — Run pytest suite"
-	@echo "  make lint          — Ruff check + fix"
+	@echo "  make lint          — Ruff check + format"
+	@echo "  make typecheck     — Run mypy"
 	@echo "  make ci            — lint → typecheck → test"
-	@echo "  make verify        — Prove all 10 local-readiness conditions"
+	@echo "  make verify        — Local readiness checks"
 	@echo "  make docs          — Build Sphinx HTML docs"
 	@echo ""
 	@echo "$(G)Maintenance:$(N)"
@@ -71,24 +91,24 @@ help:
 	@echo ""
 	@echo "$(Y)Verbose / Debug:$(N)"
 	@echo "  make debug         — Alias: quickstart with DEBUG logging"
-	@echo "  VERBOSE=1 make <target>  — Run any target with --verbose"
+	@echo "  VERBOSE=1 make <target>  — Run any target with extra verbosity"
 	@echo ""
 
 # ═══════════════════════════════════════════════════════════════════════
 # PRIMARY WORKFLOW
 # ═══════════════════════════════════════════════════════════════════════
 
-quickstart: sync pipeline local
+quickstart: sync pipeline build-index local
 
 sync:
-	@echo "$(C)Syncing all dependencies with uv...$(N)"
-	@uv sync --all-groups
+	@echo "$(C)Syncing dependencies with uv...$(N)"
+	@$(UV) sync --all-groups
 	@echo "$(G)✓ Dependencies synced$(N)"
 
 pipeline:
-	@echo "$(C)Full pipeline: Extract → Sanitize → Registry → Index$(N)"
+	@echo "$(C)Running pipeline: Extract → Sanitize → Registry → Chunk$(N)"
 	@$(PYTHON) main.py --pipeline $(VFLAG)
-	@echo "$(G)✓ Pipeline complete — ready to serve$(N)"
+	@echo "$(G)✓ Pipeline complete$(N)"
 
 build-index:
 	@echo "$(C)Building FAISS index from clean chunks...$(N)"
@@ -106,44 +126,54 @@ local:
 	@echo "$(C)      Streamlit → http://localhost:$(STREAMLIT_PORT)          $(N)"
 	@echo "$(C)═══════════════════════════════════════════════$(N)"
 	@echo "$(Y)Ctrl+C to stop both services$(N)"
-	@trap 'kill 0' INT TERM; \
-	uv run uvicorn scripts.api.app:app \
-		--host 0.0.0.0 --port $(FASTAPI_PORT) --reload $(UV_LOG) & \
-	sleep 1 && \
-	uv run streamlit run app/main.py \
-		--server.port $(STREAMLIT_PORT) --server.headless true & \
+	@trap 'kill 0' INT TERM EXIT; \
+	$(UVICORN) scripts.api.app:app \
+		--host 0.0.0.0 \
+		--port $(FASTAPI_PORT) \
+		--reload \
+		--log-level $(UVICORN_LOG_LEVEL) & \
+	sleep 1; \
+	$(STREAMLIT) run app/main.py \
+		--server.port $(STREAMLIT_PORT) \
+		--server.headless true & \
 	wait
 
 serve:
 	@echo "$(C)FastAPI → http://localhost:$(FASTAPI_PORT)$(N)"
-	@uv run uvicorn scripts.api.app:app --host 0.0.0.0 --port $(FASTAPI_PORT) --reload $(UV_LOG)
+	@$(UVICORN) scripts.api.app:app \
+		--host 0.0.0.0 \
+		--port $(FASTAPI_PORT) \
+		--reload \
+		--log-level $(UVICORN_LOG_LEVEL)
 
 app:
 	@echo "$(C)Streamlit → http://localhost:$(STREAMLIT_PORT)$(N)"
-	@uv run streamlit run app/main.py --server.port $(STREAMLIT_PORT)
+	@$(STREAMLIT) run app/main.py --server.port $(STREAMLIT_PORT) --server.headless true
 
 # ═══════════════════════════════════════════════════════════════════════
 # DEVELOPMENT
 # ═══════════════════════════════════════════════════════════════════════
 
 test:
-	@$(PYTHON) -m pytest tests/ -v --tb=short
+	@$(PYTEST) tests/ -v --tb=short
 
 lint:
-	@uv run ruff check . --fix
-	@uv run ruff format .
+	@$(RUFF) check . --fix
+	@$(RUFF) format .
 	@echo "$(G)✓ Lint + format done$(N)"
 
-ci: lint
-	@uv run mypy scripts/ main.py config.py --ignore-missing-imports
-	@$(PYTHON) -m pytest tests/ -v --tb=short
+typecheck:
+	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports
+	@echo "$(G)✓ Typecheck passed$(N)"
+
+ci: lint typecheck test
 	@echo "$(G)✓ All CI gates passed$(N)"
 
 verify:
-	@echo "$(C)🔍 Local verification — 10 conditions$(N)"
-	@uv run ruff check . --quiet && echo "$(G)✓ Lint$(N)"
-	@uv run mypy scripts/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
-	@$(PYTHON) -m pytest tests/ -q --tb=line 2>&1 | tail -3
+	@echo "$(C)🔍 Local verification$(N)"
+	@$(RUFF) check . --quiet && echo "$(G)✓ Lint$(N)"
+	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
+	@$(PYTEST) tests/ -q --tb=line 2>&1 | tail -3
 	@echo ""
 	@for f in \
 		tests/fixtures/trio_min/datasets/test_enrollment.xlsx \
@@ -167,10 +197,10 @@ docs:
 version:
 	@$(PYTHON) main.py --version
 	@$(PYTHON) --version
-	@uv --version
+	@$(UV) --version
 
 debug:
-	@echo "$(Y)⚙ Debug mode — all targets run with --verbose$(N)"
+	@echo "$(Y)⚙ Debug mode — quickstart with DEBUG logging$(N)"
 	@$(MAKE) quickstart VERBOSE=1
 
 # ═══════════════════════════════════════════════════════════════════════

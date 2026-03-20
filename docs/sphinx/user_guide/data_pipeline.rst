@@ -87,7 +87,7 @@ Process
 Output
 ~~~~~~
 
-* **Output root:** ``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``
+* **Output root:** ``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``
 * One subdirectory per sheet / CSV stem (e.g. ``Codelists/``, ``tblENROL/``)
 * One JSONL file per table (e.g. ``Codelists_table_1.jsonl``)
 * Every record includes ``__sheet__``, ``__table__``, ``__source_file__``
@@ -116,7 +116,7 @@ Example Usage
    # Or specify paths explicitly
    success = load_study_dictionary(
        dictionary_dir="data/raw/Indo-VAP/data_dictionary",
-       json_output_dir="output/Indo-VAP/clean/jsonl/data_dictionary_mappings",
+       json_output_dir="output/Indo-VAP/trio_bundle/data_dictionary_mappings",
    )
 
 Configuration Options
@@ -125,7 +125,7 @@ Configuration Options
 * ``config.DATA_DICTIONARY_DIR``: Source directory
   (``data/raw/{STUDY_NAME}/data_dictionary/``)
 * ``config.DICTIONARY_JSON_OUTPUT_DIR``: Output directory
-  (``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``)
+  (``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``)
 
 Stage 2: Data Extraction
 -------------------------

@@ -1,11 +1,22 @@
-"""Variable matching + warning computation for retrieved evidence.
+"""Canonical variable matching and deterministic warning computation.
 
-Phase 6.2–6.3 (main.instructions.md §6.2, §6.3):
-  * Scan evidence texts against variable registry (exact word-boundary match).
-  * Compute ALLOWED_VARIABLES with presence flags.
-  * Compute deterministic warnings per §6.3 policy:
-    - No warning only if in_dictionary AND in_dataset AND in_pdf.
-    - Otherwise, list exactly what is missing.
+This module is the code-owned truth boundary for variable access in the active
+single-study, privacy-first RePORTaLiN runtime path. It scans retrieved clean
+study evidence against the variable registry and returns only registry-backed
+matches.
+
+Design rules:
+  - Variables are never invented by the LLM.
+  - Retrieval provides the evidence texts.
+  - The registry provides the allowed variable universe.
+  - Warnings are computed deterministically in code.
+
+Behavior:
+  - Match registry variables against retrieved evidence text.
+  - Return only variables both present in the registry and found in evidence.
+  - Compute warnings strictly from registry presence flags:
+      * no warning only if in_dictionary AND in_dataset AND in_pdf
+      * otherwise, list exactly what is missing
 """
 
 from __future__ import annotations
@@ -14,10 +25,39 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from json import JSONDecodeError
 from pathlib import Path
 from typing import Any
 
-__all__ = ["MatchedVariable", "match_variables", "load_registry"]
+__all__ = ["MatchedVariable", "VariableMatcherError", "match_variables", "load_registry"]
+
+# ---------------------------------------------------------------------------
+# VariableMatcherError and registry helpers
+# ---------------------------------------------------------------------------
+
+
+class VariableMatcherError(ValueError):
+    """Raised when the variable registry is malformed or internally inconsistent."""
+
+
+def _load_registry_line(line: str, *, path: Path, line_number: int) -> dict[str, Any]:
+    """Parse one registry JSONL line and require a top-level JSON object."""
+    try:
+        payload = json.loads(line)
+    except JSONDecodeError as exc:
+        raise VariableMatcherError(
+            f"Malformed JSON in registry {path} at line {line_number}: {exc}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise VariableMatcherError(
+            f"Non-object JSON record in registry {path} at line {line_number}"
+        )
+    variable = payload.get("variable")
+    if not isinstance(variable, str) or not variable.strip():
+        raise VariableMatcherError(
+            f"Registry record missing non-empty 'variable' in {path} at line {line_number}"
+        )
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -48,27 +88,38 @@ class MatchedVariable:
 
 
 def load_registry(path: str | Path) -> list[dict[str, Any]]:
-    """Load variables.jsonl and return list of registry records."""
+    """Load ``variables.jsonl`` and return validated registry records."""
     path = Path(path)
     if path.is_dir():
         path = path / "variables.jsonl"
     if not path.exists():
         raise FileNotFoundError(f"Variable registry not found: {path}")
+
     records: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line:
-            records.append(json.loads(line))
-    return records
+    seen_variables: set[str] = set()
+    with path.open("r", encoding="utf-8") as fh:
+        for line_number, line in enumerate(fh, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            payload = _load_registry_line(line, path=path, line_number=line_number)
+            key = payload["variable"].casefold()
+            if key in seen_variables:
+                raise VariableMatcherError(
+                    f"Duplicate variable in registry {path}: {payload['variable']}"
+                )
+            seen_variables.add(key)
+            records.append(payload)
+    return sorted(records, key=lambda rec: rec["variable"].casefold())
 
 
 # ---------------------------------------------------------------------------
-# Warning computation (§6.3 — deterministic, code-only)
+# Deterministic warning computation
 # ---------------------------------------------------------------------------
 
 
 def _compute_warnings(rec: dict[str, Any]) -> tuple[str, ...]:
-    """Return warning strings for a variable record per §6.3 policy.
+    """Return deterministic warning strings for one registry record.
 
     No warning (best case) only if all three are True.
     Otherwise list exactly what is missing.
@@ -84,35 +135,49 @@ def _compute_warnings(rec: dict[str, Any]) -> tuple[str, ...]:
 
 
 # ---------------------------------------------------------------------------
-# Matching
+# Evidence matching
 # ---------------------------------------------------------------------------
+
+
+def _compile_exact_variable_pattern(variable: str) -> re.Pattern[str]:
+    """Compile an exact variable matcher with identifier-safe boundaries."""
+    return re.compile(
+        rf"(?<![A-Za-z0-9_]){re.escape(variable)}(?![A-Za-z0-9_])",
+        re.IGNORECASE,
+    )
 
 
 def match_variables(
     evidence_texts: Sequence[str],
     registry: list[dict[str, Any]],
 ) -> list[MatchedVariable]:
-    """Scan *evidence_texts* for registry variables. Return matched + warnings.
+    """Match retrieved evidence text against the variable registry.
 
-    Uses exact word-boundary matching (case-insensitive) per §4.2 / §6.2.
-    Only variables confirmed in registry AND found in evidence are returned
-    (no false positives — never invented by LLM).
+    This function is deterministic and code-only. It does not use the LLM.
+    Only variables that exist in the registry and are confirmed in retrieved
+    evidence are returned.
+
+    Matching uses case-insensitive exact token-style boundaries so variables are
+    not accepted as loose substrings inside larger identifiers.
 
     Args:
-        evidence_texts: Chunk texts from the evidence block.
-        registry: Variable registry records (from ``load_registry``).
+        evidence_texts: Retrieved clean evidence chunk texts.
+        registry: Variable registry records loaded from ``variables.jsonl``.
 
     Returns:
-        Sorted list of :class:`MatchedVariable` with deterministic warnings.
+        Alphabetically sorted ``MatchedVariable`` entries with deterministic
+        warning strings.
     """
     if not evidence_texts or not registry:
         return []
 
-    combined = "\n".join(evidence_texts)
+    searchable_texts = [text for text in evidence_texts if isinstance(text, str) and text]
+    if not searchable_texts:
+        return []
 
-    # Pre-compile patterns
+    # Pre-compile exact-match patterns for registry variables.
     patterns: dict[str, re.Pattern[str]] = {
-        rec["variable"]: re.compile(rf"\b{re.escape(rec['variable'])}\b", re.IGNORECASE)
+        rec["variable"]: _compile_exact_variable_pattern(rec["variable"])
         for rec in registry
         if rec.get("variable")
     }
@@ -121,7 +186,7 @@ def match_variables(
     for rec in registry:
         var = rec.get("variable", "")
         pat = patterns.get(var)
-        if not pat or not pat.search(combined):
+        if not pat or not any(pat.search(text) for text in searchable_texts):
             continue
         matched.append(
             MatchedVariable(
@@ -134,4 +199,4 @@ def match_variables(
             )
         )
 
-    return sorted(matched, key=lambda m: m.name)
+    return sorted(matched, key=lambda m: m.name.casefold())

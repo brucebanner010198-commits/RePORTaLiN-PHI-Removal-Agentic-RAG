@@ -1,11 +1,18 @@
-"""Tests for Phase 3: PHI sanitization pipeline, keyvault, and query-time gate.
+"""PHI pipeline tests for the active RePORTaLiN security runtime.
 
-Acceptance criteria (main.instructions.md §3):
-  * Known PHI strings from fixtures never appear in clean dataset JSONL.
-  * Query-time gate blocks PHI-like queries and evidence.
-  * Keyvault encrypts/decrypts round-trip correctly.
-  * Audit report is generated with correct structure.
-  * Multi-jurisdiction PHI detection works for India (IN) and US.
+These tests verify:
+- offline dataset sanitization and PDF forwarding behavior
+- AES-GCM keyvault round-trip and persisted-key behavior
+- audit report generation and category counts
+- query-time PHI gate blocking for unsafe prompts/evidence
+- centralized jurisdiction-aware PHI rule registry behavior
+- jurisdiction-aware sanitization and gating for IN and US
+
+Why this shape is correct:
+- The sanitizer now enforces output-zone boundaries for clean, audit, and
+  keyvault artifacts.
+- The keyvault is also output-zone constrained.
+- The tests should match the live security contract, not the older phase wording.
 """
 
 from __future__ import annotations
@@ -82,25 +89,29 @@ def phi_raw_dir(tmp_path: Path) -> Path:
         raw/pdf_extractions/CRF-ENR.jsonl           (PDF — forwarded)
     """
     raw = tmp_path / "raw"
-    # Dataset must be under datasets/cleaned/ for the sanitizer to detect it
     dataset_dir = raw / "datasets" / "cleaned"
     dataset_dir.mkdir(parents=True)
     (dataset_dir / "test_enrollment.jsonl").write_text(
         "\n".join(json.dumps(r) for r in _PHI_RECORDS) + "\n",
         encoding="utf-8",
     )
-    # PDF goes under pdf_extractions/ (forwarded as-is)
+
     pdf_dir = raw / "pdf_extractions"
     pdf_dir.mkdir(parents=True)
-    (pdf_dir / "CRF-ENR.jsonl").write_text(json.dumps(_PDF_RECORD) + "\n", encoding="utf-8")
+    (pdf_dir / "CRF-ENR.jsonl").write_text(
+        json.dumps(_PDF_RECORD) + "\n",
+        encoding="utf-8",
+    )
     return raw
 
 
 @pytest.fixture()
 def clean_dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
-    clean_jsonl = tmp_path / "clean" / "jsonl"
-    audit = tmp_path / "clean" / "audit"
-    vault = tmp_path / "keyvault"
+    """Return clean/audit/keyvault paths under the enforced output zone."""
+    output_root = tmp_path / "output" / "TestStudy"
+    clean_jsonl = output_root / "trio_bundle"
+    audit = output_root / "audit"
+    vault = output_root / "keyvault"
     return clean_jsonl, audit, vault
 
 
@@ -115,11 +126,10 @@ class TestOfflineSanitizer:
     def test_known_phi_never_in_clean_output(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
     ) -> None:
-        """Acceptance: known PHI strings from fixtures never appear in clean dataset JSONL."""
         clean_jsonl, audit, vault = clean_dirs
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
-        clean_dataset = clean_jsonl / "datasets" / "cleaned" / "test_enrollment.jsonl"
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
         assert clean_dataset.exists(), f"Expected sanitized output at {clean_dataset}"
         content = clean_dataset.read_text(encoding="utf-8")
 
@@ -129,7 +139,6 @@ class TestOfflineSanitizer:
     def test_pdf_records_forwarded_unchanged(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
     ) -> None:
-        """PDF JSONL must be forwarded unchanged."""
         clean_jsonl, audit, vault = clean_dirs
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
@@ -141,32 +150,24 @@ class TestOfflineSanitizer:
     def test_deterministic_pseudonyms(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
     ) -> None:
-        """Same salt → same pseudonyms across runs."""
         clean_jsonl, audit, vault = clean_dirs
         salt = "fixed-test-salt-abc123"
 
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, salt=salt, presidio=False)
-        run1 = (clean_jsonl / "datasets" / "cleaned" / "test_enrollment.jsonl").read_text(
-            encoding="utf-8"
-        )
+        run1 = (clean_jsonl / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
 
-        # Second run to a different output
-        clean2 = clean_jsonl.parent / "jsonl2"
+        clean2 = clean_jsonl.parent / "trio_bundle2"
         sanitize_raw_jsonl(phi_raw_dir, clean2, audit, vault, salt=salt, presidio=False)
-        run2 = (clean2 / "datasets" / "cleaned" / "test_enrollment.jsonl").read_text(
-            encoding="utf-8"
-        )
+        run2 = (clean2 / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
 
         assert run1 == run2
 
     def test_only_dataset_records_sanitized(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
     ) -> None:
-        """Records without dataset source_file should not be redacted."""
         clean_jsonl, audit, vault = clean_dirs
         sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
 
-        # PDF record should be untouched
         pdf_content = (
             (clean_jsonl / "pdf_extractions" / "CRF-ENR.jsonl").read_text(encoding="utf-8").strip()
         )
@@ -183,25 +184,26 @@ class TestKeyvault:
     """Tests for AES-GCM keyvault."""
 
     def test_round_trip(self, tmp_path: Path) -> None:
-        vault = Keyvault(tmp_path / "vault")
+        vault = Keyvault(tmp_path / "output" / "TestStudy" / "keyvault")
         data = {"original": "John Smith", "pseudonym": "PATIENT-ABC123"}
         vault.save("test_mapping", data)
         loaded = vault.load("test_mapping")
         assert loaded == data
 
     def test_wrong_key_fails(self, tmp_path: Path) -> None:
-        vault1 = Keyvault(tmp_path / "vault1")
+        vault_dir = tmp_path / "output" / "TestStudy" / "keyvault"
+        vault1 = Keyvault(vault_dir)
         vault1.save("secret", {"a": 1})
 
-        vault2 = Keyvault(tmp_path / "vault1", key=b"\x00" * 32)
+        vault2 = Keyvault(vault_dir, key=b"\x00" * 32)
         with pytest.raises(Exception):
             vault2.load("secret")
 
     def test_key_persisted(self, tmp_path: Path) -> None:
-        vdir = tmp_path / "vault"
+        vdir = tmp_path / "output" / "TestStudy" / "keyvault"
         v1 = Keyvault(vdir)
         v1.save("data", {"x": 42})
-        v2 = Keyvault(vdir)  # Should reload same key
+        v2 = Keyvault(vdir)
         assert v2.load("data") == {"x": 42}
 
 
@@ -269,7 +271,6 @@ class TestPHIGate:
         )
 
     def test_gate_blocks_phi_in_evidence_chunks(self) -> None:
-        """Gate must scan ALL evidence chunks."""
         safe = "The enrollment rate was 85%."
         toxic = "Patient email: test@example.com"
         result = phi_gate_check([safe, toxic], presidio=False)
@@ -280,7 +281,7 @@ class TestPHIGate:
         result = phi_gate_check("Hello world", presidio=False)
         assert isinstance(result, PHIGateResult)
         assert result.blocked is False
-        assert bool(result) is True  # truthy = safe
+        assert bool(result) is True
 
     def test_gate_multiple_findings(self) -> None:
         text = "SSN 123-45-6789 and email test@test.com"
@@ -441,9 +442,7 @@ class TestOfflineSanitizerJurisdiction:
         sanitize_raw_jsonl(
             india_raw_dir, clean_jsonl, audit, vault, presidio=False, jurisdiction="IN"
         )
-        content = (clean_jsonl / "datasets" / "cleaned" / "india_test.jsonl").read_text(
-            encoding="utf-8"
-        )
+        content = (clean_jsonl / "datasets" / "india_test.jsonl").read_text(encoding="utf-8")
         assert "1234 5678 9012" not in content
         assert "Chennai" not in content
         assert "RK" not in content
@@ -460,7 +459,6 @@ class TestOfflineSanitizerJurisdiction:
     def test_us_jurisdiction_flag(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
     ) -> None:
-        """US jurisdiction still sanitizes common PHI (email, SSN, etc.)."""
         clean_jsonl, audit, vault = clean_dirs
         result = sanitize_raw_jsonl(
             phi_raw_dir, clean_jsonl, audit, vault, presidio=False, jurisdiction="US"

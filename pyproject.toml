@@ -1,18 +1,21 @@
 # ============================================================================
-# RePORTaLiN - Project Configuration (uv)
+# RePORTaLiN - Project Configuration (uv + hatchling)
 # ============================================================================
-# Package manager: uv (required)
-# Python: 3.11+ (3.13 recommended)
-# Last Updated: March 12, 2026
+# Package manager: uv
+# Build backend: hatchling
+# Python: 3.11+
 #
 # Installation:
-#   uv sync                    # Install all dependencies
+#   uv sync                    # Install runtime dependencies
 #   uv sync --group dev        # Include development dependencies
 #   uv sync --group docs       # Include documentation dependencies
 #   uv sync --all-groups       # Install everything
 #
-# Quick start:
-#   make quickstart            # Sync deps + launch app
+# Notes:
+#   - `project.dependencies` defines published/runtime dependencies.
+#   - `[dependency-groups]` defines local development groups for uv.
+#   - `project.optional-dependencies` is omitted intentionally because the
+#     current repository uses uv dependency groups instead of published extras.
 # ============================================================================
 
 [project]
@@ -29,12 +32,12 @@ maintainers = [
 ]
 keywords = [
     "clinical-research",
+    "privacy-first",
     "de-identification",
     "phi-removal",
-    "tuberculosis",
     "rag",
     "llm",
-    "nlp"
+    "nlp",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -132,46 +135,9 @@ Issues = "https://github.com/solomonsjoseph/RePORTaLiN-RAG/issues"
 [project.scripts]
 reportalin = "main:main"
 
-[project.optional-dependencies]
-# Development dependencies
-dev = [
-    "pytest>=7.4.0,<9.0.0",
-    "pytest-cov>=4.1.0,<6.0.0",
-    "pytest-asyncio>=0.21.0,<1.0.0",
-    "black>=24.0.0,<25.0.0",
-    "ruff>=0.8.0,<1.0.0",
-    "mypy>=1.5.0,<2.0.0",
-    "pre-commit>=3.5.0,<4.0.0",
-    "ipython>=8.0.0,<9.0.0",
-]
-
-# Documentation dependencies
-docs = [
-    "sphinx>=7.0.0,<8.0.0",
-    "sphinx-rtd-theme>=1.3.0,<3.0.0",
-    "sphinx-autodoc-typehints>=1.24.0,<3.0.0",
-    "sphinx-autobuild>=2021.3.14,<2025.0.0",
-    "myst-parser>=2.0.0,<3.0.0",
-]
-
-# Performance profiling
-profiling = [
-    "memory-profiler>=0.61.0,<1.0.0",
-    "line-profiler>=4.1.0,<5.0.0",
-    "py-spy>=0.3.14,<1.0.0",
-]
-
-# GPU acceleration (install manually based on CUDA version)
-# Use: uv add faiss-gpu or CMAKE_ARGS="-DGGML_CUDA=on" uv add llama-cpp-python
-gpu = [
-    # faiss-gpu is not on PyPI, must be installed via conda or built from source
-    # llama-cpp-python with CUDA requires CMAKE_ARGS build
-]
-
 # ============================================================================
 # UV Configuration
 # ============================================================================
-# Note: uv uses [dependency-groups] instead of [tool.uv.dev-dependencies]
 
 # ============================================================================
 # Dependency Groups (uv native format)
@@ -187,7 +153,7 @@ dev = [
     "pre-commit>=3.5.0,<4.0.0",
     "ipython>=8.0.0,<9.0.0",
     "pip-audit>=2.7.0,<3.0.0",
-    "fpdf2>=2.8.7",
+    "fpdf2>=2.8.7,<3.0.0",
 ]
 
 docs = [
@@ -196,6 +162,12 @@ docs = [
     "sphinx-autodoc-typehints>=1.24.0,<3.0.0",
     "sphinx-autobuild>=2021.3.14,<2025.0.0",
     "myst-parser>=2.0.0,<3.0.0",
+]
+
+profiling = [
+    "memory-profiler>=0.61.0,<1.0.0",
+    "line-profiler>=4.1.0,<5.0.0",
+    "py-spy>=0.3.14,<1.0.0",
 ]
 
 # ============================================================================
@@ -210,7 +182,7 @@ path = "__version__.py"
 pattern = '^__version__:\s*str\s*=\s*"(?P<version>[^"]+)"'
 
 [tool.hatch.build.targets.wheel]
-packages = ["scripts", "app", "config.py", "main.py", "__version__.py"]
+only-include = ["scripts", "app", "config", "config.py", "main.py", "__version__.py"]
 
 # ============================================================================
 # Tool Configurations
@@ -266,7 +238,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]  # Allow unused imports in __init__.py
-"tests/*" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, blind except in fixtures
+"tests/**/*.py" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, broad assert/fixture patterns
 
 [tool.ruff.lint.isort]
 known-first-party = ["scripts", "config"]
@@ -317,7 +289,7 @@ filterwarnings = [
 
 # Coverage - Test Coverage Configuration
 [tool.coverage.run]
-source = ["scripts"]
+source = ["scripts", "app"]
 branch = true
 omit = [
     "*/tests/*",

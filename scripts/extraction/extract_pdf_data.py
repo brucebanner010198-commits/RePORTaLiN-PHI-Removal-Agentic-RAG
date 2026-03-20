@@ -1,42 +1,46 @@
 #!/usr/bin/env python3
-"""Annotated PDF to JSONL extraction with structure detection and metadata enrichment.
+"""Extract annotated study PDFs into flat JSONL files for the clean Trio.
 
-Extracts text from annotated clinical research form PDFs and converts them to
-well-formatted JSONL files. Each PDF produces one flat JSONL file containing
-structured records with form metadata, section boundaries, page text, and
-document properties. Zero information loss: every chunk retains full metadata
-and section context.
+This is the canonical PDF extraction module for the single-study, local-first
+RePORTaLiN pipeline. It reads annotated clinical research PDFs from
+``data/raw/{STUDY_NAME}/annotated_pdfs/`` and writes one flat JSONL file per
+PDF to ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/``.
+
+Each JSONL line represents one extracted PDF chunk enriched with form metadata,
+page context, section information, and chunking strategy details produced by
+``PDFChunker``. The goal is to preserve retrieval-useful structure and context
+without introducing duplicate output paths or parallel extraction flows.
 
 Architecture:
     Annotated PDFs → PDFChunker → PDFChunk objects → JSONL serialization
          ↓               ↓              ↓                  ↓
     data/raw/{STUDY}/    Text extract   Form code,        output/{STUDY}/
-    annotated_pdfs/  + structure    sections,         clean/jsonl/
-                     detection      metadata          pdf_extractions/
-                                                        {stem}.jsonl
+    annotated_pdfs/      + structure    sections,         trio_bundle/
+                         detection      metadata          pdf_extractions/
+                                                          {stem}.jsonl
 
-Output Format:
-    One JSONL file per PDF (flat — no subdirectories). Each line = one chunk
-    with full metadata including section context:
+Output format:
+    One JSONL file per PDF (flat — no subdirectories). Each line contains:
         {"source", "form_code", "form_title", "chunk_index", "page_number",
          "section_title", "text", "token_count", "chunk_strategy",
          "folder_path", "metadata"}
 
 Dependencies:
-    - scripts.vector_db.pdf_chunking: PDFChunker, PDFChunk (text extraction engine)
-    - scripts.utils.logging_system: Centralized verbose logging
+    - scripts.vector_db.pdf_chunking: PDFChunker, PDFChunk
+    - scripts.utils.logging_system: centralized logging
     - config: ANNOTATED_PDFS_DIR, PDF_EXTRACTIONS_DIR, STUDY_NAME
 
-Typical Usage:
-    >>> from scripts.extract_pdf_data import extract_pdfs_to_jsonl
+Typical usage:
+    >>> from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
     >>> result = extract_pdfs_to_jsonl()
     >>> print(f"Extracted {result['total_chunks']} chunks from {result['files_created']} PDFs")
 
-    $ python -m scripts.extract_pdf_data
+    $ python -m scripts.extraction.extract_pdf_data
 """
 
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -54,7 +58,13 @@ vlog = log.get_verbose_logger()
 JSONL_EXT: str = ".jsonl"
 FILE_ENCODING: str = "utf-8"
 PDF_PATTERN: str = "*.pdf"
-MODULE_LOGGER: str = "extract_pdf_data"
+MODULE_LOGGER: str = "scripts.extraction.extract_pdf_data"
+
+ATOMIC_WRITE_SUFFIX: str = ".tmp"
+"""Temporary suffix used for atomic JSONL writes before final replace."""
+
+NAMED_TEMP_PREFIX: str = "reportalin_pdf_extract_"
+"""Prefix for temporary files used during atomic JSONL writes."""
 
 RESULT_FILES_FOUND: str = "files_found"
 RESULT_FILES_CREATED: str = "files_created"
@@ -63,7 +73,30 @@ RESULT_TOTAL_CHUNKS: str = "total_chunks"
 RESULT_ERRORS: str = "errors"
 RESULT_PROCESSING_TIME: str = "processing_time"
 
+
 __all__ = ["extract_pdfs_to_jsonl", "process_single_pdf", "serialize_chunks_to_jsonl"]
+
+
+def _atomic_write_jsonl_records(output_file: Path, records: list[dict[str, Any]]) -> None:
+    """Write JSONL records atomically using a named temporary sibling file."""
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding=FILE_ENCODING,
+            dir=output_file.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            for record in records:
+                fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+        tmp_path.replace(output_file)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 # ============================================================================
@@ -74,10 +107,10 @@ __all__ = ["extract_pdfs_to_jsonl", "process_single_pdf", "serialize_chunks_to_j
 def serialize_chunks_to_jsonl(
     chunks: list[PDFChunk], output_file: Path, source_filename: str
 ) -> int:
-    """Serialize PDFChunk objects to JSONL format with full metadata.
+    """Serialize PDFChunk objects to flat JSONL with extraction metadata.
 
     Each chunk becomes one JSON line containing: source, form_code, form_title,
-    chunk_index, page_number, section_title, text, token_count, and metadata.
+        chunk_index, page_number, section_title, text, token_count, and metadata.
 
     Args:
         chunks: List of PDFChunk objects from PDFChunker.
@@ -90,36 +123,33 @@ def serialize_chunks_to_jsonl(
     Raises:
         IOError: If file write fails.
     """
-    output_file.parent.mkdir(parents=True, exist_ok=True)
+    records: list[dict[str, Any]] = []
+    for chunk in chunks:
+        record: dict[str, Any] = {
+            "source": source_filename,
+            "form_code": chunk.form_code,
+            "form_title": chunk.form_title,
+            "chunk_index": chunk.chunk_index,
+            "page_number": chunk.page_number,
+            "section_title": chunk.metadata.get("section_title", ""),
+            "text": chunk.text,
+            "token_count": chunk.token_count,
+            "chunk_strategy": chunk.chunk_strategy,
+            "folder_path": chunk.folder_path,
+            "metadata": {
+                k: v
+                for k, v in chunk.metadata.items()
+                if k != "section_title"  # Already top-level
+            },
+        }
+        records.append(record)
 
-    records_written = 0
-    with open(output_file, "w", encoding=FILE_ENCODING) as f:
-        for chunk in chunks:
-            record: dict[str, Any] = {
-                "source": source_filename,
-                "form_code": chunk.form_code,
-                "form_title": chunk.form_title,
-                "chunk_index": chunk.chunk_index,
-                "page_number": chunk.page_number,
-                "section_title": chunk.metadata.get("section_title", ""),
-                "text": chunk.text,
-                "token_count": chunk.token_count,
-                "chunk_strategy": chunk.chunk_strategy,
-                "folder_path": chunk.folder_path,
-                "metadata": {
-                    k: v
-                    for k, v in chunk.metadata.items()
-                    if k != "section_title"  # Already top-level
-                },
-            }
-            f.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-            records_written += 1
-
-    return records_written
+    _atomic_write_jsonl_records(output_file, records)
+    return len(records)
 
 
 def check_jsonl_integrity(file_path: Path) -> bool:
-    """Validate JSONL file: exists, non-empty, first line is valid JSON dict."""
+    """Validate JSONL file: exists, non-empty, and first line is a JSON object."""
     try:
         if not file_path.exists() or file_path.stat().st_size == 0:
             return False
@@ -139,7 +169,7 @@ def process_single_pdf(
     chunker: PDFChunker,
     base_path: Path | None = None,
 ) -> tuple[bool, int, str | None]:
-    """Extract one PDF to a single flat JSONL file (all chunks + metadata).
+    """Extract one PDF into a single flat JSONL file.
 
     Args:
         pdf_path: Path to the annotated PDF file.
@@ -185,19 +215,19 @@ def extract_pdfs_to_jsonl(
     output_dir: Path | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Extract all annotated PDFs to JSONL format with structure detection.
+    """Extract all annotated PDFs into flat JSONL outputs.
 
-    Main orchestration function. Discovers PDFs, initializes PDFChunker, processes
-    each file producing flat JSONL outputs (one file per PDF). Skips files with
-    valid existing output unless force=True.
+    Main orchestration function for the canonical PDF extraction path. It
+    discovers PDFs, initializes one PDFChunker instance, and writes one flat
+    JSONL file per PDF. Existing valid outputs are skipped unless force=True.
 
     Source: ``data/raw/{STUDY_NAME}/annotated_pdfs/``
-    Output: ``output/{STUDY_NAME}/clean/jsonl/pdf_extractions/{stem}.jsonl``
+    Output: ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/{stem}.jsonl``
 
     Args:
         pdf_dir: Directory containing annotated PDFs. Defaults to config.ANNOTATED_PDFS_DIR.
-        output_dir: Base output directory. Defaults to config.PDF_EXTRACTIONS_DIR
-            (``output/{STUDY}/clean/jsonl/pdf_extractions/``).
+        output_dir: Output directory. Defaults to config.PDF_EXTRACTIONS_DIR
+            (``output/{STUDY}/trio_bundle/pdf_extractions/``).
         force: If True, reprocess all files even if output exists.
 
     Returns:
@@ -220,7 +250,7 @@ def extract_pdfs_to_jsonl(
             RESULT_FILES_CREATED: 0,
             RESULT_FILES_SKIPPED: 0,
             RESULT_TOTAL_CHUNKS: 0,
-            RESULT_ERRORS: [error_msg],
+            RESULT_ERRORS: [{"file": "", "error": error_msg}],
             RESULT_PROCESSING_TIME: 0,
         }
 
@@ -253,7 +283,7 @@ def extract_pdfs_to_jsonl(
     chunker = PDFChunker(verbose=True)
 
     total_chunks, files_created, files_skipped = 0, 0, 0
-    errors: list[str] = []
+    errors: list[dict[str, str]] = []
 
     with vlog.file_processing("PDF extraction", total_records=len(pdf_files)):
         for idx, pdf_path in enumerate(pdf_files, 1):
@@ -280,7 +310,7 @@ def extract_pdfs_to_jsonl(
                 files_created += 1
                 total_chunks += count
             elif error_msg:
-                errors.append(error_msg)
+                errors.append({"file": pdf_path.name, "error": error_msg})
 
     elapsed = time.time() - overall_start
 
@@ -294,7 +324,8 @@ def extract_pdfs_to_jsonl(
         print(f"  ✗ {len(errors)} files had errors")
 
     log.info(
-        f"PDF extraction: {total_chunks} chunks, {files_created} files, {files_skipped} skipped, {elapsed:.1f}s"
+        f"[PDF EXTRACTION] study={config.STUDY_NAME} files={len(pdf_files)} created={files_created} "
+        f"skipped={files_skipped} chunks={total_chunks} errors={len(errors)} elapsed={elapsed:.1f}s"
     )
 
     return {
@@ -316,7 +347,9 @@ if __name__ == "__main__":
 
         import argparse
 
-        parser = argparse.ArgumentParser(description="Extract annotated PDFs to JSONL")
+        parser = argparse.ArgumentParser(
+            description="Extract annotated study PDFs to flat JSONL files"
+        )
         parser.add_argument(
             "--pdf-dir",
             type=Path,

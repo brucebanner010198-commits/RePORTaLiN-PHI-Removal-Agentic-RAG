@@ -1,11 +1,17 @@
-"""Tests for data-zone enforcement guards.
+"""Zone-guard tests for the active RePORTaLiN data-boundary runtime.
 
-Verifies Phase 2 acceptance criteria:
-  - Indexing refuses any data/raw/** path.
-  - Query service refuses raw paths.
-  - Keyvault is inaccessible during LLM operations.
-  - Clean-zone requirement is enforced.
-  - Study-name scoping works across all zones.
+These tests verify:
+- raw-zone access is rejected
+- clean-zone enforcement works
+- keyvault access is rejected for query/LLM paths
+- output-zone enforcement works
+- processed output cannot be written under data/
+- batch validation honors the current runtime contract
+
+Why this shape is correct:
+- The live zone guard now uses path-aware containment instead of prefix matching.
+- Batch validation rejects a single string/path input and expects a sequence.
+- The test contract should match the current runtime boundary model, not the older phase wording.
 """
 
 from __future__ import annotations
@@ -28,22 +34,22 @@ from scripts.security.zone_guard import (
 # ── Fixtures ──────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
+@pytest.fixture()
 def raw_path() -> str:
     return os.path.join(config.RAW_DATA_DIR, config.STUDY_NAME, "datasets", "foo.xlsx")
 
 
-@pytest.fixture
+@pytest.fixture()
 def clean_path() -> str:
-    return os.path.join(config.STUDY_CLEAN_JSONL_DIR, "dataset.jsonl")
+    return os.path.join(config.TRIO_BUNDLE_DIR, "dataset.jsonl")
 
 
-@pytest.fixture
+@pytest.fixture()
 def index_path() -> str:
     return os.path.join(config.STUDY_INDEX_DIR, "global.faiss")
 
 
-@pytest.fixture
+@pytest.fixture()
 def keyvault_path() -> str:
     return os.path.join(config.STUDY_KEYVAULT_DIR, "mapping.enc")
 
@@ -61,10 +67,10 @@ class TestAssertNotRaw:
             assert_not_raw(config.RAW_DATA_DIR)
 
     def test_allows_clean_path(self, clean_path: str) -> None:
-        assert_not_raw(clean_path)  # should not raise
+        assert_not_raw(clean_path)
 
     def test_allows_index_path(self, index_path: str) -> None:
-        assert_not_raw(index_path)  # should not raise
+        assert_not_raw(index_path)
 
 
 # ── assert_clean_zone ─────────────────────────────────────────────────────
@@ -72,7 +78,7 @@ class TestAssertNotRaw:
 
 class TestAssertCleanZone:
     def test_accepts_clean_jsonl(self, clean_path: str) -> None:
-        assert_clean_zone(clean_path)  # should not raise
+        assert_clean_zone(clean_path)
 
     def test_rejects_raw(self, raw_path: str) -> None:
         with pytest.raises(ZoneViolationError, match="clean-zone"):
@@ -88,11 +94,11 @@ class TestAssertCleanZone:
 
 class TestAssertNotKeyvault:
     def test_rejects_keyvault(self, keyvault_path: str) -> None:
-        with pytest.raises(ZoneViolationError, match="Keyvault"):
+        with pytest.raises(ZoneViolationError, match="Keyvault|keyvault"):
             assert_not_keyvault(keyvault_path)
 
     def test_allows_clean(self, clean_path: str) -> None:
-        assert_not_keyvault(clean_path)  # should not raise
+        assert_not_keyvault(clean_path)
 
 
 # ── validate_paths (batch) ───────────────────────────────────────────────
@@ -110,6 +116,14 @@ class TestValidatePaths:
     def test_batch_all_clean_passes(self, clean_path: str) -> None:
         validate_paths([clean_path], require_clean=True)
 
+    def test_single_string_rejected(self, clean_path: str) -> None:
+        with pytest.raises(TypeError, match="sequence of path values"):
+            validate_paths(clean_path)
+
+    def test_single_pathlike_rejected(self) -> None:
+        with pytest.raises(TypeError, match="sequence of path values"):
+            validate_paths(config.TRIO_BUNDLE_DIR)
+
 
 # ── Study-scoped path validation ─────────────────────────────────────────
 
@@ -118,7 +132,7 @@ class TestStudyScopedPaths:
     """Verify study-scoped paths contain the study name."""
 
     def test_default_study_in_clean(self) -> None:
-        assert config.STUDY_NAME in config.STUDY_CLEAN_JSONL_DIR
+        assert config.STUDY_NAME in config.TRIO_BUNDLE_DIR
 
     def test_default_study_in_index(self) -> None:
         assert config.STUDY_NAME in config.STUDY_INDEX_DIR
@@ -152,11 +166,11 @@ class TestAssertOutputNotInData:
 
     def test_allows_output_dir(self) -> None:
         output_path = os.path.join(config.OUTPUT_DIR, "clean", "jsonl", "file.jsonl")
-        assert_output_not_in_data(output_path)  # should not raise
+        assert_output_not_in_data(output_path)
 
     def test_allows_tmp_dir(self) -> None:
-        tmp_path = os.path.join(config.TMP_DIR, "scratch.tmp")
-        assert_output_not_in_data(tmp_path)  # should not raise
+        tmp_output_path = os.path.join(config.TMP_DIR, "scratch.tmp")
+        assert_output_not_in_data(tmp_output_path)
 
     def test_validate_paths_with_deny_data_output(self) -> None:
         bad = os.path.join(config.DATA_DIR, "session_tmp", "foo")
@@ -171,22 +185,29 @@ class TestAssertOutputZone:
     """Validate that assert_output_zone accepts output/ paths and rejects others."""
 
     def test_accepts_clean_path(self, clean_path: str) -> None:
-        assert_output_zone(clean_path)  # should not raise
+        assert_output_zone(clean_path)
 
     def test_accepts_dictionary_mapping_dir(self) -> None:
-        dict_path = os.path.join(config.DICTIONARY_JSON_OUTPUT_DIR, "tblLAB", "tblLAB_table.jsonl")
-        assert_output_zone(dict_path)  # should not raise
+        dict_path = os.path.join(
+            config.DICTIONARY_JSON_OUTPUT_DIR,
+            "tblLAB",
+            "tblLAB_table.jsonl",
+        )
+        assert_output_zone(dict_path)
 
     def test_accepts_pdf_extractions_dir(self) -> None:
         pdf_path = os.path.join(config.PDF_EXTRACTIONS_DIR, "form.jsonl")
-        assert_output_zone(pdf_path)  # should not raise
+        assert_output_zone(pdf_path)
 
     def test_accepts_chunks_dir(self) -> None:
         chunk_path = os.path.join(config.STUDY_CHUNKS_DIR, "chunks.jsonl")
-        assert_output_zone(chunk_path)  # should not raise
+        assert_output_zone(chunk_path)
+
+    def test_accepts_index_dir(self, index_path: str) -> None:
+        assert_output_zone(index_path)
 
     def test_rejects_raw_path(self, raw_path: str) -> None:
-        with pytest.raises(ZoneViolationError):
+        with pytest.raises(ZoneViolationError, match="raw data zone"):
             assert_output_zone(raw_path)
 
     def test_rejects_keyvault_path(self, keyvault_path: str) -> None:
@@ -197,3 +218,8 @@ class TestAssertOutputZone:
         data_path = os.path.join(config.DATA_DIR, "something.jsonl")
         with pytest.raises(ZoneViolationError, match="output/"):
             assert_output_zone(data_path)
+
+    def test_rejects_tmp_dir(self) -> None:
+        tmp_path = os.path.join(config.TMP_DIR, "scratch.tmp")
+        with pytest.raises(ZoneViolationError, match="output/"):
+            assert_output_zone(tmp_path)

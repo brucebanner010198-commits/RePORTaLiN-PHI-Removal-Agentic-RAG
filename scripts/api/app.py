@@ -1,20 +1,29 @@
-"""FastAPI application for RePORTaLiN Q&A service.
+"""FastAPI application for the RePORTaLiN API.
 
-Phase 7.1 (main.instructions.md §7.1):
-  POST /query          — Q&A with citations, variables, warnings
-  GET  /variables/search — Search registry with presence flags
-  GET  /variables/{name} — Variable detail + provenance + warnings
+This module exposes the active single-study, privacy-first, local-first API
+surface:
+  - ``POST /query`` for grounded question answering
+  - ``GET /variables/search`` for registry-backed variable lookup
+  - ``GET /variables/{name}`` for exact variable detail lookup
+  - ``GET /health`` for liveness checks
 
 Authentication:
-  All endpoints except /health require a valid ``Authorization: Bearer <token>``
-  header where *token* is ``base64(username:password)``.  Credentials are
-  validated against ``config/users.json``.
+  All endpoints except ``/health`` require ``Authorization: Bearer <token>``.
+  The token payload is expected to be ``base64(username:password)`` and is
+  verified against ``config/users.json``.
+
+Design rules:
+  - The API never reads raw study data directly.
+  - Query execution flows through the canonical retrieval-backed pipeline.
+  - Variable responses are registry-backed and warnings are computed in code.
+  - Authentication failures must return clear 401 responses.
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
+import binascii
+import hmac
 import json
 import os
 import re
@@ -53,33 +62,60 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 _USERS_FILE = _PROJECT_ROOT / "config" / "users.json"
 
 
+def _unauthorized(detail: str) -> HTTPException:
+    """Return a 401 HTTPException with a Bearer authenticate header."""
+    return HTTPException(
+        status_code=401,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 def _load_api_users() -> dict[str, dict[str, Any]]:
     """Load user records indexed by username."""
     if not _USERS_FILE.is_file():
+        logger.warning("users.json not found at %s", _USERS_FILE)
         return {}
-    data = json.loads(_USERS_FILE.read_text())
-    return {u["username"]: u for u in data.get("users", [])}
+
+    try:
+        data = json.loads(_USERS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.error("Failed to load users.json: %s", exc)
+        return {}
+
+    users: dict[str, dict[str, Any]] = {}
+    for item in data.get("users", []):
+        if not isinstance(item, dict):
+            continue
+        username = item.get("username")
+        if isinstance(username, str) and username:
+            users[username] = item
+    return users
 
 
 def _verify_token(creds: HTTPAuthorizationCredentials) -> dict[str, Any]:
-    """Decode ``base64(username:password)`` and verify against user store.
+    """Decode ``base64(username:password)`` and verify against user store."""
+    if creds.scheme.lower() != "bearer":
+        raise _unauthorized("Unsupported authorization scheme")
 
-    Returns the user record on success, raises 401 on failure.
-    """
     try:
-        decoded = base64.b64decode(creds.credentials).decode()
+        decoded = base64.b64decode(creds.credentials, validate=True).decode("utf-8")
         username, password = decoded.split(":", 1)
-    except Exception as exc:
-        raise HTTPException(status_code=401, detail="Malformed authorization token") from exc
+    except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
+        raise _unauthorized("Malformed authorization token") from exc
+
+    if not username or not password:
+        raise _unauthorized("Malformed authorization token")
 
     users = _load_api_users()
     user = users.get(username)
     if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise _unauthorized("Invalid credentials")
 
     expected_hash = user.get("password_hash", "")
-    if hashlib.sha256(password.encode()).hexdigest() != expected_hash:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    provided_hash = __import__("hashlib").sha256(password.encode("utf-8")).hexdigest()
+    if not isinstance(expected_hash, str) or not hmac.compare_digest(provided_hash, expected_hash):
+        raise _unauthorized("Invalid credentials")
 
     return user
 
@@ -111,7 +147,7 @@ def _get_registry_path() -> str:
 
         return config.STUDY_CLEAN_VARIABLES_DIR
     except (ImportError, AttributeError):
-        return os.environ.get("REPORTALIN_REGISTRY_PATH", "output/Indo-VAP/clean/variables")
+        return os.environ.get("REPORTALIN_REGISTRY_PATH", "output/Indo-VAP/variables")
 
 
 def _get_llm_generate() -> Any:
@@ -133,7 +169,7 @@ def _get_llm_generate() -> Any:
         )
 
         def _echo(sys_prompt: str, usr_prompt: str) -> str:
-            return '{"answer": "⚠️ LLM unavailable — API key not set or provider init failed. Evidence was retrieved but no generation occurred.", "citations": [], "variables_used": [], "plot_table_suggestions": []}'
+            return '{"answer": "⚠️ LLM unavailable — provider init failed or credentials are missing. Evidence retrieval may still be available, but answer generation did not run.", "citations": [], "variables_used": [], "plot_table_suggestions": []}'
 
         return _echo
 
@@ -148,7 +184,7 @@ def query_endpoint(
     req: QueryRequest,
     user: Annotated[dict[str, Any], Depends(get_current_user)],
 ) -> QueryResponse:
-    """Execute Q&A pipeline: PHI gate → retrieve → PHI gate → LLM → validate."""
+    """Execute the canonical retrieval-backed query pipeline."""
     logger.info("query from user=%s role=%s", user.get("username"), user.get("role"))
     index_dir = _get_index_dir()
     registry_path = _get_registry_path()
@@ -167,7 +203,7 @@ def variable_search(
     q: str = Query(min_length=1, max_length=200),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> VariableSearchResponse:
-    """Search variable registry by name (case-insensitive substring or regex)."""
+    """Search the variable registry by case-insensitive substring match."""
     registry = load_registry(_get_registry_path())
     pattern = re.compile(re.escape(q), re.IGNORECASE)
     hits: list[VariableRecord] = []
@@ -186,6 +222,7 @@ def variable_search(
                     warnings=warnings,
                 )
             )
+    hits.sort(key=lambda item: item.variable.casefold())
     return VariableSearchResponse(results=hits, total=len(hits))
 
 
@@ -197,7 +234,7 @@ def variable_detail(
     """Get variable detail + warnings."""
     registry = load_registry(_get_registry_path())
     for rec in registry:
-        if rec.get("variable", "").upper() == var_name.upper():
+        if rec.get("variable", "").casefold() == var_name.casefold():
             warnings = list(_compute_warnings(rec))
             return VariableRecord(
                 variable=rec["variable"],
@@ -214,4 +251,4 @@ def variable_detail(
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "version": __version__}

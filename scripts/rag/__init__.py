@@ -11,11 +11,36 @@ Module Contents:
     - load_study_index: Load and cache a study FAISS index
 """
 
-from .evidence_retriever import EvidenceBlock, EvidenceChunk, load_study_index, retrieve_evidence
+"""Canonical retrieval package for RePORTaLiN.
+
+This package exposes the active FAISS-backed retrieval boundary for the
+single-study, privacy-first, local-first runtime. Its public surface is kept
+intentionally narrow:
+
+- ``EvidenceChunk``: one retrieved clean-zone chunk with score and provenance
+- ``EvidenceBlock``: deterministic evidence bundle for prompt injection
+- ``EvidenceRetrieverError``: explicit retrieval validation error
+- ``load_study_index``: cached study-index loader
+- ``retrieve_evidence``: canonical top-k retrieval entry point
+
+Design rules:
+- This package must expose only the current retrieval path.
+- Retrieval operates on clean-zone study indexes only.
+- Package exports should match the live runtime contract, not legacy phase labels.
+"""
+
+from .evidence_retriever import (
+    EvidenceBlock,
+    EvidenceChunk,
+    EvidenceRetrieverError,
+    load_study_index,
+    retrieve_evidence,
+)
 
 __all__ = [
     "EvidenceBlock",
     "EvidenceChunk",
+    "EvidenceRetrieverError",
     "load_study_index",
     "retrieve_evidence",
 ]

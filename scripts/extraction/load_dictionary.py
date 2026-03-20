@@ -1,15 +1,20 @@
-"""Data dictionary loader with multi-table detection and JSONL export.
+"""Extract study data dictionaries into structured JSONL mappings.
 
-This module processes study data dictionaries from tabular files (Excel and CSV),
-detecting multiple tables within sheets and exporting them as JSONL files for
-downstream processing.  It implements intelligent table boundary detection,
-column deduplication, and metadata enrichment.
+This is the canonical dictionary extraction module for the single-study,
+local-first RePORTaLiN pipeline. It reads dictionary and mapping files from
+``data/raw/{STUDY_NAME}/data_dictionary/`` and writes structured JSONL outputs
+under ``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``.
+
+The module supports ``.xlsx``, ``.xls``, and ``.csv`` inputs, detects multiple
+logical tables inside Excel sheets, enriches records with provenance metadata,
+and exports deterministic JSONL files for downstream registry, schema, and
+retrieval preparation.
 
 Phase 2 contract
 ~~~~~~~~~~~~~~~~
 * **Source**: ``data/raw/{STUDY_NAME}/data_dictionary/``
 * **Supported formats**: ``.xlsx``, ``.xls``, ``.csv``
-* **Output**: ``output/{STUDY_NAME}/clean/jsonl/data_dictionary_mappings/``
+* **Output**: ``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``
 * **Determinism**: repeated runs over the same inputs produce identical outputs.
 
 Architecture:
@@ -27,6 +32,7 @@ Key Features:
     - Clear failure on missing/empty dictionary source
     - Robust error handling with detailed logging
     - Progress tracking with tqdm and verbose logging
+    - Atomic JSONL writes using temporary sibling files and replace-on-success
 
 Table Detection Algorithm:
     Tables are detected by finding contiguous non-empty regions:
@@ -37,13 +43,13 @@ Table Detection Algorithm:
 
 Typical Usage:
     # Using defaults from config
-    >>> from scripts.load_dictionary import load_study_dictionary
+    >>> from scripts.extraction.load_dictionary import load_study_dictionary
     >>> success = load_study_dictionary()
 
     # Custom dictionary directory + output
     >>> success = load_study_dictionary(
     ...     dictionary_dir='data/raw/MyStudy/data_dictionary',
-    ...     json_output_dir='output/MyStudy/clean/jsonl/data_dictionary_mappings'
+    ...     json_output_dir='output/MyStudy/trio_bundle/data_dictionary_mappings'
     ... )
 
     # Process with pandas NA handling
@@ -52,8 +58,8 @@ Typical Usage:
 Dependencies:
     - pandas: Excel/CSV parsing and DataFrame operations
     - tqdm: Progress visualization
-    - scripts.utils.logging_system: Centralized logging
-    - config: Default paths and settings
+    - scripts.utils.logging_system: centralized logging
+    - config: default paths and settings
 
 Notes:
     - The "ignore below" marker allows separating supplementary tables
@@ -61,6 +67,7 @@ Notes:
     - Each table gets metadata fields for traceability
     - File overwrites are prevented; existing files are skipped
     - All errors are logged but processing continues for other tables
+    - JSONL writes are committed atomically to reduce the risk of partial files after failures
 """
 
 __all__ = [
@@ -72,7 +79,9 @@ __all__ = [
 
 import os
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
@@ -90,8 +99,33 @@ METADATA_SHEET_KEY = "__sheet__"
 METADATA_TABLE_KEY = "__table__"
 METADATA_SOURCE_FILE_KEY = "__source_file__"
 
+ATOMIC_WRITE_SUFFIX = ".tmp"
+NAMED_TEMP_PREFIX = "reportalin_dict_"
+
 # Supported dictionary file extensions (deterministic ordering)
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xls", ".csv")
+
+
+def _atomic_write_dataframe_jsonl(df: pd.DataFrame, output_path: str) -> None:
+    """Write a DataFrame to JSONL atomically using a named temporary sibling file."""
+    output_file = Path(output_path)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_file.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            df.to_json(fh, orient="records", lines=True, force_ascii=False)
+        tmp_path.replace(output_file)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def _deduplicate_columns(columns) -> list[str]:
@@ -145,25 +179,6 @@ def _split_sheet_into_tables(df: pd.DataFrame) -> list[pd.DataFrame]:
     Returns:
         List of DataFrames, each representing a detected table. Empty list if
         no tables found or if input is empty.
-
-    Example:
-        >>> # Sheet with two side-by-side tables
-        >>> df = pd.DataFrame({
-        ...     'A': [1, 2], 'B': [3, 4], 'C': [None, None], 'D': [5, 6]
-        ... })
-        >>> tables = _split_sheet_into_tables(df)
-        >>> len(tables)
-        2
-
-    Raises:
-        Does not raise exceptions; errors are logged and empty list returned.
-
-    Notes:
-        - Empty rows/columns are used as table boundaries
-        - Tables with all-null data are filtered out
-        - Row indices are reset for each table
-        - Handles KeyError, IndexError, and general exceptions gracefully
-        - All errors logged at ERROR level with debug traceback
     """
     try:
         if df.empty:
@@ -202,7 +217,7 @@ def _split_sheet_into_tables(df: pd.DataFrame) -> list[pd.DataFrame]:
     except (KeyError, IndexError) as e:
         log.error(f"DataFrame structure error during table splitting: {e}")
         log.debug("DataFrame info:", exc_info=True)
-        return []  # Return empty list instead of crashing
+        return []
     except Exception as e:
         log.error(f"Unexpected error splitting DataFrame into tables: {type(e).__name__}: {e}")
         log.debug("Full error details:", exc_info=True)
@@ -215,45 +230,7 @@ def _process_and_save_tables(
     output_dir: str,
     source_file: str = "",
 ) -> None:
-    """Process detected tables, apply filters, add metadata, and save to JSONL files.
-
-    For each table in the input list:
-    1. Create sheet-specific output directory
-    2. Check for "ignore below" marker (separates main/extra tables)
-    3. Extract and deduplicate column headers from first row
-    4. Add metadata fields (__sheet__, __table__, __source_file__) for provenance
-    5. Save as JSONL file (one JSON object per line)
-
-    Tables marked as "extra" (after ignore marker) are saved to an "extras"
-    subdirectory for supplementary data not part of the main dictionary.
-
-    Args:
-        all_tables: List of DataFrames detected from a single sheet.
-        sheet_name: Name of the source Excel sheet (used for directory/metadata).
-        output_dir: Base directory for output files.
-        source_file: Original filename for provenance tracking (stored in __source_file__).
-
-    Returns:
-        None. Files are written to disk; errors logged but processing continues.
-
-    Side Effects:
-        - Creates directories: {output_dir}/{sheet_name}/ and possibly .../extras/
-        - Writes JSONL files: {sheet_name}_table_{N}.jsonl
-        - Logs progress, warnings, and errors via logging_system
-        - Updates verbose logger with metrics and timing
-
-    Example:
-        >>> tables = [pd.DataFrame({'A': [1, 2]}), pd.DataFrame({'B': [3, 4]})]
-        >>> _process_and_save_tables(tables, 'MySheet', 'output/', 'dict.xlsx')
-        # Creates: output/MySheet/MySheet_table_1.jsonl, MySheet_table_2.jsonl
-
-    Notes:
-        - Existing files are skipped (no overwrite)
-        - Empty tables after header extraction are skipped
-        - "ignore below" marker triggers extras mode for all subsequent tables
-        - Each table gets unique metadata for data lineage tracking
-        - All I/O errors are caught and logged; processing continues
-    """
+    """Process detected tables, apply filters, add metadata, and save to JSONL files."""
     folder_name = "".join(c for c in sheet_name if c.isalnum() or c in "._- ").strip()
     sheet_dir = os.path.join(output_dir, folder_name)
 
@@ -262,7 +239,7 @@ def _process_and_save_tables(
         log.debug(f"Created/verified sheet directory: '{sheet_dir}'")
     except (OSError, PermissionError) as e:
         log.error(f"Cannot create directory '{sheet_dir}': {e}")
-        return  # Cannot proceed without directory
+        return
     except Exception as e:
         log.error(f"Unexpected error creating directory '{sheet_dir}': {e}")
         return
@@ -275,7 +252,6 @@ def _process_and_save_tables(
 
         table_df.reset_index(drop=True, inplace=True)
 
-        # Validate table has rows before accessing
         if len(table_df) == 0:
             log.warning(f"Table {i + 1} from sheet '{sheet_name}' is empty after reset. Skipping.")
             continue
@@ -314,7 +290,7 @@ def _process_and_save_tables(
                 log.debug(f"Created/verified extras directory: '{extras_dir}'")
             except (OSError, PermissionError) as e:
                 log.error(f"Cannot create extras directory '{extras_dir}': {e}")
-                continue  # Skip this table, try next one
+                continue
             except Exception as e:
                 log.error(f"Unexpected error creating extras directory '{extras_dir}': {e}")
                 continue
@@ -333,88 +309,33 @@ def _process_and_save_tables(
             vlog.detail(f"File exists. Skipping: {output_path}")
             continue
 
-        # Verbose logging for each table
         with vlog.step(f"Table {i + 1} ({table_name})"):
             vlog.metric("Rows", len(table_df))
             vlog.metric("Columns", len(table_df.columns))
 
             try:
-                table_df[METADATA_SHEET_KEY], table_df[METADATA_TABLE_KEY] = (
-                    sheet_name,
-                    metadata_name,
-                )
+                table_df[METADATA_SHEET_KEY] = sheet_name
+                table_df[METADATA_TABLE_KEY] = metadata_name
                 if source_file:
                     table_df[METADATA_SOURCE_FILE_KEY] = source_file
-                table_df.to_json(output_path, orient="records", lines=True, force_ascii=False)
+                _atomic_write_dataframe_jsonl(table_df, output_path)
                 log.info(f"Saved {len(table_df)} rows → '{output_path}'")
                 vlog.detail(f"Saved to: {output_path}")
             except (OSError, PermissionError) as e:
                 log.error(f"Failed to write table to '{output_path}': {e}")
                 vlog.detail(f"ERROR: Write failed - {e}")
-                continue  # Skip this table, continue with next
+                continue
             except Exception as e:
                 log.error(f"Unexpected error saving table '{table_name}': {type(e).__name__}: {e}")
                 vlog.detail(f"ERROR: {type(e).__name__}: {e}")
-                continue  # Skip this table, continue with next
+                continue
 
             table_elapsed = time.time() - table_start
             vlog.timing("Table processing time", table_elapsed)
 
 
 def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = True) -> bool:
-    """Extract all tables from an Excel file and save as JSONL files.
-
-    This is the main processing function that orchestrates the complete pipeline:
-    1. Load Excel file and enumerate all sheets
-    2. For each sheet, detect embedded tables using boundary analysis
-    3. Process and export each table with metadata enrichment
-    4. Track progress with tqdm and log detailed metrics
-
-    Args:
-        excel_path: Path to input Excel file (.xlsx or .xls).
-        output_dir: Directory where JSONL files will be created.
-        preserve_na: If True, only empty strings treated as NA; if False,
-            use pandas defaults (None, NaN, 'NA', etc. all become NaN).
-            Default is True to preserve literal 'NA' values in data.
-
-    Returns:
-        True if all sheets processed successfully, False if any errors occurred.
-        Processing continues even after errors; partial results are saved.
-
-    Example:
-        >>> # Process with default NA handling
-        >>> success = process_excel_file(
-        ...     'data/raw/dictionary.xlsx',
-        ...     'output/dictionary_tables'
-        ... )
-        >>> if success:
-        ...     print("All sheets processed successfully")
-
-        >>> # Use pandas default NA values
-        >>> success = process_excel_file(
-        ...     'data/raw/dictionary.xlsx',
-        ...     'output/dictionary_tables',
-        ...     preserve_na=False
-        ... )
-
-    Raises:
-        Does not raise exceptions; all errors are caught, logged, and False returned.
-
-    Side Effects:
-        - Creates output_dir and subdirectories as needed
-        - Writes JSONL files for each detected table
-        - Displays progress bar in stdout (via tqdm)
-        - Logs to configured logger at multiple levels (INFO, ERROR, DEBUG)
-        - Measures and logs timing metrics via verbose logger
-
-    Notes:
-        - Each sheet can contain multiple tables (side-by-side or stacked)
-        - Tables are auto-detected using empty row/column boundaries
-        - First row of each table is treated as header
-        - Empty sheets/tables are skipped with INFO message
-        - File I/O errors are logged but don't stop processing
-        - Progress bar format: name | ██████ | N/M [elapsed<remaining]
-    """
+    """Extract all tables from an Excel file and save as JSONL files."""
     overall_start = time.time()
 
     log.info(f"Processing: '{excel_path}'")
@@ -433,13 +354,11 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
             )
             success = True
 
-            # Start verbose logging context
             with vlog.file_processing(
                 os.path.basename(excel_path), total_records=len(xls.sheet_names)
             ):
                 vlog.metric("Total sheets", len(xls.sheet_names))
 
-                # Progress bar for processing sheets
                 for sheet_index, sheet_name in enumerate(
                     tqdm(
                         xls.sheet_names,
@@ -507,27 +426,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
 
 
 def discover_dictionary_files(dictionary_dir: str) -> list[str]:
-    """Discover all supported dictionary files in the given directory.
-
-    Scans the directory for files with supported extensions (.xlsx, .xls, .csv),
-    returning them in sorted order for deterministic processing.
-
-    Args:
-        dictionary_dir: Absolute path to the data dictionary directory
-            (e.g., ``data/raw/{STUDY_NAME}/data_dictionary/``).
-
-    Returns:
-        Sorted list of absolute file paths for supported dictionary files.
-
-    Raises:
-        FileNotFoundError: If ``dictionary_dir`` does not exist.
-        ValueError: If no supported dictionary files are found in the directory.
-
-    Example:
-        >>> files = discover_dictionary_files('data/raw/Indo-VAP/data_dictionary/')
-        >>> files  # doctest: +SKIP
-        ['/abs/path/data/raw/Indo-VAP/data_dictionary/RePORT_DEB_to_Tables_mapping.xlsx']
-    """
+    """Discover all supported dictionary files in the given directory."""
     if not os.path.isdir(dictionary_dir):
         raise FileNotFoundError(
             f"Data dictionary directory not found: {dictionary_dir}\n"
@@ -536,7 +435,6 @@ def discover_dictionary_files(dictionary_dir: str) -> list[str]:
 
     found: list[str] = []
     for fname in sorted(os.listdir(dictionary_dir)):
-        # Skip hidden/system files
         if fname.startswith(".") or fname.startswith("~$"):
             continue
         ext = os.path.splitext(fname)[1].lower()
@@ -556,25 +454,7 @@ def discover_dictionary_files(dictionary_dir: str) -> list[str]:
 
 
 def process_csv_file(csv_path: str, output_dir: str, preserve_na: bool = True) -> bool:
-    """Parse a CSV dictionary file and save as JSONL with provenance metadata.
-
-    Reads a single CSV file, treats the first row as column headers, injects
-    provenance metadata (__sheet__, __table__, __source_file__), and writes
-    a single JSONL output file.
-
-    Args:
-        csv_path: Absolute path to the input CSV file.
-        output_dir: Directory where the JSONL output will be created.
-        preserve_na: If True, only empty strings are treated as NA; if False,
-            pandas default NA values apply.  Default is True.
-
-    Returns:
-        True if parsing succeeded, False on any error.
-
-    Side Effects:
-        - Creates ``output_dir`` if it does not exist.
-        - Writes one JSONL file: ``{output_dir}/{stem}/{stem}_table.jsonl``
-    """
+    """Parse a CSV dictionary file and save as JSONL with provenance metadata."""
     overall_start = time.time()
     stem = os.path.splitext(os.path.basename(csv_path))[0]
     log.info(f"Processing CSV: '{csv_path}'")
@@ -600,25 +480,21 @@ def process_csv_file(csv_path: str, output_dir: str, preserve_na: bool = True) -
 
     if df.empty:
         log.warning(f"CSV file '{csv_path}' is empty (no data rows).")
-        return True  # Not an error; file was read but contained no data.
+        return True
 
-    # Deduplicate column names (handles unnamed columns)
     df.columns = _deduplicate_columns(df.columns)
 
-    # Remove fully-empty rows
     df.dropna(how="all", inplace=True)
     if df.empty:
         log.warning(f"CSV file '{csv_path}' contained only empty rows after cleanup.")
         return True
 
-    # Add provenance metadata
-    sheet_label = stem  # CSV has no sheets; use filename stem
+    sheet_label = stem
     table_label = f"{stem}_table"
     df[METADATA_SHEET_KEY] = sheet_label
     df[METADATA_TABLE_KEY] = table_label
     df[METADATA_SOURCE_FILE_KEY] = os.path.basename(csv_path)
 
-    # Write output
     folder_name = "".join(c for c in stem if c.isalnum() or c in "._- ").strip()
     sheet_dir = os.path.join(output_dir, folder_name)
     try:
@@ -633,7 +509,7 @@ def process_csv_file(csv_path: str, output_dir: str, preserve_na: bool = True) -
         return True
 
     try:
-        df.to_json(output_path, orient="records", lines=True, force_ascii=False)
+        _atomic_write_dataframe_jsonl(df, output_path)
         log.info(f"Saved {len(df)} rows → '{output_path}'")
     except Exception as e:
         log.error(f"Failed to write CSV output to '{output_path}': {e}")
@@ -652,45 +528,9 @@ def load_study_dictionary(
     *,
     file_path: str | None = None,
 ) -> bool:
-    """Load and process all study data dictionary files to JSONL format.
-
-    This is the primary public API for dictionary extraction (Phase 2).  It
-    discovers every supported file in the dictionary source directory, parses
-    each one, and writes structured JSONL output into the study-scoped output
-    location.
-
-    The function fails clearly when:
-    - the dictionary directory does not exist
-    - the directory contains no supported dictionary files
-
-    Args:
-        dictionary_dir: Path to the dictionary source directory.
-            Defaults to ``config.DATA_DICTIONARY_DIR``
-            (``data/raw/{STUDY}/data_dictionary/``).
-        json_output_dir: Output directory for JSONL files.
-            Defaults to ``config.DICTIONARY_JSON_OUTPUT_DIR``
-            (``output/{STUDY}/clean/jsonl/data_dictionary_mappings/``).
-        preserve_na: Controls NA value handling.  Default is True.
-        file_path: **Deprecated convenience parameter.**  If provided (and
-            ``dictionary_dir`` is None), the parent directory of this file
-            is used as ``dictionary_dir``.  Prefer passing ``dictionary_dir``
-            explicitly.
-
-    Returns:
-        True if all files processed successfully, False if any errors occurred.
-
-    Raises:
-        FileNotFoundError: If the resolved dictionary directory does not exist.
-        ValueError: If no supported dictionary files are found.
-
-    Example:
-        >>> from scripts.load_dictionary import load_study_dictionary
-        >>> success = load_study_dictionary()
-    """
-    # Resolve dictionary source directory
+    """Load and process all study data dictionary files to JSONL format."""
     if dictionary_dir is None:
         if file_path is not None:
-            # Legacy single-file path → derive directory
             dictionary_dir = os.path.dirname(file_path)
         else:
             dictionary_dir = config.DATA_DICTIONARY_DIR
@@ -700,7 +540,6 @@ def load_study_dictionary(
     log.info(f"Dictionary source: '{dictionary_dir}'")
     log.info(f"Output target:     '{output_dir}'")
 
-    # Phase 2.2 — discover files; raises on missing/empty
     files = discover_dictionary_files(dictionary_dir)
 
     all_ok = True
@@ -726,9 +565,9 @@ def load_study_dictionary(
 
 
 if __name__ == "__main__":
-    # Initialize logger when running as standalone script
     log.setup_logger(
-        name="load_dictionary", log_level=config.LOG_LEVEL if hasattr(config, "LOG_LEVEL") else 20
+        name="scripts.extraction.load_dictionary",
+        log_level=config.LOG_LEVEL if hasattr(config, "LOG_LEVEL") else 20,
     )
 
     try:

@@ -1,22 +1,22 @@
-"""Zone enforcement guard — prevents raw-data access from downstream pipeline steps.
+"""Canonical data-zone guard for RePORTaLiN.
 
-Phase 2 acceptance criteria (main.instructions.md §2.1):
-  * Indexing refuses any raw inputs.
-  * Query service refuses raw paths.
-  * Re-identification mapping/keys must never be readable by the LLM runtime.
+This module defines the single supported path-boundary enforcement layer for the
+single-study, privacy-first, local-first runtime. It prevents downstream clean,
+retrieval, indexing, and LLM-facing code from touching forbidden filesystem
+zones such as raw PHI inputs and encrypted re-identification artifacts.
 
-Data zone layout (study-scoped under output/{STUDY}/):
-  * data/raw/                           — raw Trio files (PHI).  Deny always in downstream stages.
-  * output/{STUDY}/clean/               — de-identified JSONL, audit, variables.  Required for indexing/query.
-  * output/{STUDY}/index/               — search indexes (built from clean only).
-  * output/{STUDY}/keyvault/            — encrypted PHI mappings.  Deny during LLM/query operations.
-  * output/session_tmp/                 — ephemeral session data (shared).
-  * output/vector_db/                   — shared vector DB backend.
+Active zone model:
+- ``data/raw/``: raw Trio inputs containing PHI
+- ``output/{STUDY}/trio_bundle/``: de-identified clean runtime artifacts
+- ``output/{STUDY}/index/``: persisted search indexes built from clean data only
+- ``output/{STUDY}/keyvault/``: encrypted PHI mapping artifacts
+- ``output/``: allowed processed-artifact root for active runtime writes
 
-Usage:
-    >>> from scripts.security.zone_guard import assert_clean_zone, assert_not_raw
-    >>> assert_clean_zone("/project/output/Indo-VAP/clean/jsonl/dataset.jsonl")  # OK
-    >>> assert_not_raw("/project/data/raw/Indo-VAP/datasets/foo.xlsx")           # raises
+Design rules:
+- Path checks use canonical resolved paths.
+- Containment checks must use path-aware comparisons, not string-prefix guesses.
+- Query/LLM code must never access raw or keyvault zones.
+- Processed outputs must never be written under ``data/``.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # Markers — resolved at import to avoid repeated config reads
 # ---------------------------------------------------------------------------
-# The clean zone is now study-scoped: output/{STUDY}/clean/.
-# CLEAN_MARKER points to the study-scoped clean dir for the active study.
+# The clean zone is now study-scoped: output/{STUDY}/trio_bundle/.
+# CLEAN_MARKER points to the study-scoped trio_bundle dir for the active study.
 # KEYVAULT_MARKER points to the study-scoped keyvault dir.
 # INDEX_MARKER is unused but kept for consistency.
 try:
@@ -60,6 +60,16 @@ except ImportError:
     _KEYVAULT_MARKER = os.path.join(_PROJECT, "output", "keyvault")
 
 
+def _is_within(path: str | Path, base: str | Path) -> bool:
+    """Return True when *path* is the same as or contained within *base*."""
+    resolved_path = _resolve(path)
+    resolved_base = _resolve(base)
+    try:
+        return os.path.commonpath([resolved_path, resolved_base]) == resolved_base
+    except ValueError:
+        return False
+
+
 class ZoneViolationError(PermissionError):
     """Raised when code attempts to access a forbidden data zone."""
 
@@ -75,7 +85,7 @@ def assert_not_raw(path: str | Path) -> None:
         ZoneViolationError: path is inside the raw vault.
     """
     resolved = _resolve(path)
-    if resolved.startswith(_RAW_MARKER + os.sep) or resolved == _RAW_MARKER:
+    if _is_within(resolved, _RAW_MARKER):
         raise ZoneViolationError(
             f"Access to raw data zone is forbidden at this pipeline stage: {path}"
         )
@@ -88,7 +98,7 @@ def assert_clean_zone(path: str | Path) -> None:
         ZoneViolationError: path is outside the clean zone.
     """
     resolved = _resolve(path)
-    if not (resolved.startswith(_CLEAN_MARKER + os.sep) or resolved == _CLEAN_MARKER):
+    if not _is_within(resolved, _CLEAN_MARKER):
         raise ZoneViolationError(f"Only clean-zone paths are allowed here. Got: {path}")
 
 
@@ -101,7 +111,7 @@ def assert_not_keyvault(path: str | Path) -> None:
         ZoneViolationError: path is inside the keyvault.
     """
     resolved = _resolve(path)
-    if resolved.startswith(_KEYVAULT_MARKER + os.sep) or resolved == _KEYVAULT_MARKER:
+    if _is_within(resolved, _KEYVAULT_MARKER):
         raise ZoneViolationError(
             f"Keyvault access is forbidden during query/LLM operations: {path}"
         )
@@ -118,7 +128,7 @@ def assert_output_not_in_data(path: str | Path) -> None:
         ZoneViolationError: path is inside the data directory.
     """
     resolved = _resolve(path)
-    if resolved.startswith(_DATA_MARKER + os.sep) or resolved == _DATA_MARKER:
+    if _is_within(resolved, _DATA_MARKER):
         raise ZoneViolationError(
             f"Writing processed output into data/ is forbidden. "
             f"All output must go under output/. Got: {path}"
@@ -136,15 +146,13 @@ def assert_output_zone(path: str | Path) -> None:
         ZoneViolationError: path is outside output/ or in a forbidden sub-zone.
     """
     resolved = _resolve(path)
-    # Must be under output/
-    if not (resolved.startswith(_OUTPUT_MARKER + os.sep) or resolved == _OUTPUT_MARKER):
+    if not _is_within(resolved, _OUTPUT_MARKER):
         raise ZoneViolationError(f"Only paths under output/ are allowed here. Got: {path}")
-    # Must not be in raw or keyvault
-    if resolved.startswith(_RAW_MARKER + os.sep) or resolved == _RAW_MARKER:
+    if _is_within(resolved, _RAW_MARKER):
         raise ZoneViolationError(
             f"Access to raw data zone is forbidden at this pipeline stage: {path}"
         )
-    if resolved.startswith(_KEYVAULT_MARKER + os.sep) or resolved == _KEYVAULT_MARKER:
+    if _is_within(resolved, _KEYVAULT_MARKER):
         raise ZoneViolationError(
             f"Access to keyvault zone is forbidden at this pipeline stage: {path}"
         )
@@ -171,6 +179,8 @@ def validate_paths(
     Raises:
         ZoneViolationError: on first violation found.
     """
+    if isinstance(paths, (str, Path)):
+        raise TypeError("paths must be a sequence of path values, not a single path")
     for p in paths:
         if deny_raw:
             assert_not_raw(p)

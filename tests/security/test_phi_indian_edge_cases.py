@@ -42,7 +42,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.security.phi_gate import PHIGateResult, phi_gate_check
+from scripts.security.phi_gate import phi_gate_check
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 
 # ============================================================================
@@ -55,20 +55,31 @@ def _sanitize_record_text(
     record: dict,
     filename: str = "test.jsonl",
 ) -> str:
-    """Write a single record to a temp raw dir, sanitize, return clean text."""
+    """Write one raw record, sanitize it, and return the clean JSONL text.
+
+    The sanitizer now enforces output-zone boundaries for clean, audit, and
+    keyvault artifacts, so this helper writes those paths under
+    ``tmp_path/output/...``.
+    """
     raw = tmp_path / "raw"
     ds = raw / "datasets" / "cleaned"
     ds.mkdir(parents=True, exist_ok=True)
     (ds / filename).write_text(json.dumps(record) + "\n", encoding="utf-8")
 
-    clean_jsonl = tmp_path / "clean" / "jsonl"
-    audit = tmp_path / "clean" / "audit"
-    vault = tmp_path / "keyvault"
+    output_root = tmp_path / "output" / "TestStudy"
+    clean_jsonl = output_root / "trio_bundle"
+    audit = output_root / "audit"
+    vault = output_root / "keyvault"
 
     sanitize_raw_jsonl(
-        raw, clean_jsonl, audit, vault, presidio=False, jurisdiction="IN"
+        raw,
+        clean_jsonl,
+        audit,
+        vault,
+        presidio=False,
+        jurisdiction="IN",
     )
-    return (clean_jsonl / "datasets" / "cleaned" / filename).read_text(encoding="utf-8")
+    return (clean_jsonl / "datasets" / filename).read_text(encoding="utf-8")
 
 
 # ============================================================================
@@ -196,9 +207,7 @@ class TestVoterIDEdgeCases:
         ],
     )
     def test_gate_blocks_voter_id(self, voter_id: str) -> None:
-        result = phi_gate_check(
-            f"Voter ID: {voter_id}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Voter ID: {voter_id}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"Voter ID {voter_id!r} not blocked"
         assert "EPIC_VOTER_ID" in result.findings
 
@@ -231,9 +240,7 @@ class TestIndianDLEdgeCases:
         ],
     )
     def test_gate_blocks_indian_dl(self, dl: str, desc: str) -> None:
-        result = phi_gate_check(
-            f"DL number: {dl}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"DL number: {dl}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"Indian DL ({desc}) {dl!r} not blocked"
         assert "INDIAN_DL" in result.findings
 
@@ -258,17 +265,15 @@ class TestIndianPassportEdgeCases:
     @pytest.mark.parametrize(
         "passport",
         [
-            "J1234567",   # J-series
-            "K9876543",   # K-series
-            "L5678901",   # L-series
-            "M0000001",   # M-series
-            "A1234567",   # Older A-series
+            "J1234567",  # J-series
+            "K9876543",  # K-series
+            "L5678901",  # L-series
+            "M0000001",  # M-series
+            "A1234567",  # Older A-series
         ],
     )
     def test_gate_blocks_passport(self, passport: str) -> None:
-        result = phi_gate_check(
-            f"Passport: {passport}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Passport: {passport}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"Passport {passport!r} not blocked"
         assert "INDIAN_PASSPORT" in result.findings
 
@@ -311,9 +316,7 @@ class TestIndianPhoneEdgeCases:
         ],
     )
     def test_gate_blocks_indian_phone(self, phone: str, desc: str) -> None:
-        result = phi_gate_check(
-            f"Contact: {phone}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Contact: {phone}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"Phone ({desc}) {phone!r} not blocked"
         # Should match either INDIAN_PHONE or PHONE
         assert any(f in result.findings for f in ("INDIAN_PHONE", "PHONE")), (
@@ -363,9 +366,7 @@ class TestIndianPINCodeEdgeCases:
         ],
     )
     def test_gate_blocks_pin(self, pin: str, desc: str) -> None:
-        result = phi_gate_check(
-            f"PIN code: {pin}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"PIN code: {pin}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"PIN ({desc}) {pin!r} not blocked"
         assert "INDIAN_PIN" in result.findings
 
@@ -499,9 +500,7 @@ class TestISODateEdgeCases:
         ],
     )
     def test_gate_blocks_iso_date(self, date_str: str) -> None:
-        result = phi_gate_check(
-            f"Visit date: {date_str}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Visit date: {date_str}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"ISO date {date_str!r} not blocked"
         assert "DATE_ISO" in result.findings
 
@@ -539,9 +538,7 @@ class TestTitledNameEdgeCases:
         ],
     )
     def test_gate_blocks_titled_names(self, name: str) -> None:
-        result = phi_gate_check(
-            f"Reviewed by {name}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Reviewed by {name}", presidio=False, jurisdiction="IN")
         assert result.blocked is True, f"Titled name {name!r} not blocked"
         assert "PERSON_NAME_PREFIX" in result.findings
 
@@ -573,9 +570,7 @@ class TestPersonNameWarnEdgeCases:
     )
     def test_gate_warns_on_person_name(self, name: str) -> None:
         result = phi_gate_check(name, presidio=False, jurisdiction="IN")
-        assert "PERSON_NAME" in result.findings, (
-            f"Person name {name!r} not in findings"
-        )
+        assert "PERSON_NAME" in result.findings, f"Person name {name!r} not in findings"
 
     def test_sanitizer_redacts_person_name_in_notes(self, tmp_path: Path) -> None:
         """Sanitizer uses ALL patterns (blocking + warn), so names are redacted."""
@@ -605,9 +600,7 @@ class TestMDYDateEdgeCases:
         ],
     )
     def test_gate_warns_on_mdy_date(self, date_str: str) -> None:
-        result = phi_gate_check(
-            f"Date: {date_str}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Date: {date_str}", presidio=False, jurisdiction="IN")
         assert "DATE_MDY" in result.findings
 
     def test_sanitizer_redacts_mdy_date_in_notes(self, tmp_path: Path) -> None:
@@ -636,9 +629,7 @@ class TestNumericIDEdgeCases:
         ],
     )
     def test_gate_warns_on_numeric_id(self, numeric_id: str) -> None:
-        result = phi_gate_check(
-            f"ID: {numeric_id}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"ID: {numeric_id}", presidio=False, jurisdiction="IN")
         # Should appear in findings (either as NUMERIC_ID or AADHAAR depending on length)
         assert len(result.findings) > 0, f"Numeric ID {numeric_id!r} produced no findings"
 
@@ -654,15 +645,13 @@ class TestRationCardEdgeCases:
     @pytest.mark.parametrize(
         "rc_num",
         [
-            "1234567890",     # 10 digits
-            "12345678901",    # 11 digits
-            "123456789012",   # 12 digits
+            "1234567890",  # 10 digits
+            "12345678901",  # 11 digits
+            "123456789012",  # 12 digits
         ],
     )
     def test_gate_warns_on_ration_card(self, rc_num: str) -> None:
-        result = phi_gate_check(
-            f"Ration card: {rc_num}", presidio=False, jurisdiction="IN"
-        )
+        result = phi_gate_check(f"Ration card: {rc_num}", presidio=False, jurisdiction="IN")
         assert len(result.findings) > 0, f"Ration card {rc_num!r} produced no findings"
 
 
@@ -757,9 +746,7 @@ class TestFieldNameAwareDetection:
             "FOLDT",
         ],
     )
-    def test_sanitizer_redacts_clinical_date_fields(
-        self, tmp_path: Path, field_name: str
-    ) -> None:
+    def test_sanitizer_redacts_clinical_date_fields(self, tmp_path: Path, field_name: str) -> None:
         """All clinical date fields must be pseudonymized."""
         record = {
             field_name: "2014-07-24 00:00:00",
@@ -870,9 +857,7 @@ class TestEmbeddedPHIInNotes:
             "source_file": "test.xlsx",
         }
         content = _sanitize_record_text(tmp_path / phi_fragment[:8], record)
-        assert phi_fragment not in content, (
-            f"Embedded PHI {phi_fragment!r} leaked in notes"
-        )
+        assert phi_fragment not in content, f"Embedded PHI {phi_fragment!r} leaked in notes"
 
 
 # ============================================================================

@@ -1,20 +1,21 @@
-"""Unified extraction package for RePORTaLiN.
+"""Canonical extraction package for RePORTaLiN.
 
-This package consolidates all extraction logic into a single namespace:
+This package exposes the single supported extraction entry points for the
+active single-study, local-first pipeline:
 
-- ``load_dictionary``: Parse and validate data dictionary Excel files
-- ``extract_dataset``: Canonical dataset extraction (secure temp dir)
-- ``extract_pdf_data``: Convert annotated PDFs to JSONL format
+- ``load_study_dictionary``: parse dictionary/mapping files into structured JSONL
+- ``extract_datasets_to_session_tmp``: extract sensitive tabular study data into
+  a secure temporary workspace for sanitization
+- ``extract_pdfs_to_jsonl``: extract annotated study PDFs into flat JSONL files
 
-Public API:
-    - load_study_dictionary: Parse data dictionary Excel → JSON
-    - extract_datasets_to_session_tmp: Extract datasets to secure OS temp dir
-    - extract_excel_to_jsonl: Legacy shim (deprecated)
-    - extract_pdfs_to_jsonl: Convert annotated PDFs → JSONL records
+This package is the only supported extraction namespace. Legacy root-level
+module paths and deprecated compatibility shims are not part of the active
+architecture.
 
 Example:
     >>> from scripts.extraction import load_study_dictionary
-    >>> from scripts.extraction.extract_dataset import extract_datasets_to_session_tmp
+    >>> from scripts.extraction import extract_datasets_to_session_tmp
+    >>> from scripts.extraction import extract_pdfs_to_jsonl
 """
 
 
@@ -28,10 +29,6 @@ def __getattr__(name):
         from .extract_dataset import extract_datasets_to_session_tmp
 
         return extract_datasets_to_session_tmp
-    elif name == "extract_excel_to_jsonl":
-        from .extract_dataset import extract_excel_to_jsonl
-
-        return extract_excel_to_jsonl
     elif name == "extract_pdfs_to_jsonl":
         from .extract_pdf_data import extract_pdfs_to_jsonl
 
@@ -42,6 +39,5 @@ def __getattr__(name):
 __all__ = [
     "load_study_dictionary",
     "extract_datasets_to_session_tmp",
-    "extract_excel_to_jsonl",
     "extract_pdfs_to_jsonl",
 ]

@@ -1,7 +1,15 @@
 API Reference
 =============
 
-This page provides comprehensive API documentation for all public modules, classes, and functions in RePORTaLiN.
+This page documents the active public module surface for the current
+RePORTaLiN runtime using Sphinx ``automodule`` directives.
+
+The options used below are part of Sphinx autodoc's documented module
+introspection surface:
+
+- ``:members:`` includes documented members.
+- ``:undoc-members:`` also includes members without docstrings.
+- ``:show-inheritance:`` shows inheritance details where applicable.
 
 Core Modules
 ------------
@@ -30,27 +38,38 @@ Version
    :undoc-members:
    :show-inheritance:
 
-Pipeline Scripts
-----------------
+Extraction Modules
+------------------
 
 Dictionary Loading
 ~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.load_dictionary
+.. automodule:: scripts.extraction.load_dictionary
    :members:
    :undoc-members:
    :show-inheritance:
 
-Data Extraction
-~~~~~~~~~~~~~~~
+Dataset Extraction
+~~~~~~~~~~~~~~~~~~
 
 .. automodule:: scripts.extraction.extract_dataset
    :members:
    :undoc-members:
    :show-inheritance:
 
-De-identification
-~~~~~~~~~~~~~~~~~
+PDF Extraction
+~~~~~~~~~~~~~~
+
+.. automodule:: scripts.extraction.extract_pdf_data
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Security Modules
+----------------
+
+PHI Sanitizer
+~~~~~~~~~~~~~
 
 .. automodule:: scripts.security.phi_sanitizer
    :members:
@@ -61,6 +80,14 @@ PHI Gate
 ~~~~~~~~
 
 .. automodule:: scripts.security.phi_gate
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+PHI Rules
+~~~~~~~~~
+
+.. automodule:: scripts.security.phi_rules
    :members:
    :undoc-members:
    :show-inheritance:
@@ -77,6 +104,33 @@ Keyvault
 ~~~~~~~~
 
 .. automodule:: scripts.security.keyvault
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Variable and Schema Modules
+---------------------------
+
+Registry Builder
+~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.variables.registry_builder
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Variable Matcher
+~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.variables.variable_matcher
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Form Schema Builder
+~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.variables.form_schema_builder
    :members:
    :undoc-members:
    :show-inheritance:
@@ -103,10 +157,6 @@ Clean Chunker
    :undoc-members:
    :show-inheritance:
 
-.. note::
-   FAISS ``IndexFlatIP`` and sentence-transformers were re-added in v0.13.
-   See ``scripts/vector_db/embedder.py`` for the embedding and indexing module.
-
 PDF Chunking
 ~~~~~~~~~~~~
 
@@ -115,13 +165,59 @@ PDF Chunking
    :undoc-members:
    :show-inheritance:
 
-LLM Adapters
-------------
+Embedder / Indexing
+~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.vector_db.embedder
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+RAG Modules
+-----------
+
+Evidence Retriever
+~~~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.rag.evidence_retriever
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+LLM Modules
+-----------
 
 Base Adapter
 ~~~~~~~~~~~~
 
 .. automodule:: scripts.llm.base_adapter
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Prompt Pack
+~~~~~~~~~~~
+
+.. automodule:: scripts.llm.prompt_pack
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+API Modules
+-----------
+
+FastAPI App
+~~~~~~~~~~~
+
+.. automodule:: scripts.api.app
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Query Pipeline
+~~~~~~~~~~~~~~
+
+.. automodule:: scripts.api.query_pipeline
    :members:
    :undoc-members:
    :show-inheritance:

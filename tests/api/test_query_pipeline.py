@@ -1,15 +1,15 @@
-"""Tests for Phase 7: Query pipeline execution order.
+"""Query-pipeline tests for the active RePORTaLiN retrieval-backed flow.
 
-Verifies the exact 9-step execution order from §7.2:
-  1. PHI gate on user question → blocks PHI
-  2. Retrieve evidence (mocked — real retriever in scripts/rag/evidence_retriever.py)
-  3. PHI gate on evidence → blocks PHI
-  4. Compute ALLOWED_VARIABLES
-  5. Call LLM with Prompt Pack
-  6. Parse JSON result
-  7. Validate variables against ALLOWED_VARIABLES
-  8. Compute variable warnings
-  9. Return response
+These tests verify:
+- JSON parsing behavior for plain and fenced JSON
+- allowed-variable filtering behavior
+- end-to-end query execution order with mocked PHI gate, retrieval, and LLM
+
+Why this shape is correct:
+- FastAPI/Pydantic request and response layers are tested elsewhere; this file
+  focuses on pipeline behavior.
+- ``unittest.mock.patch`` must target the namespace where the object is looked up.
+- The test contract must match the live query pipeline, not the retired Phase 7 wording.
 """
 
 from __future__ import annotations
@@ -69,12 +69,11 @@ class TestValidateVariables:
 
 
 class TestExecuteQuery:
-    """Test the full pipeline with mocked retrieval/LLM."""
+    """Test the full pipeline with mocked retrieval and LLM behavior."""
 
     @pytest.fixture()
-    def mock_env(self, tmp_path: Path):
-        """Set up mock index, registry, and LLM."""
-        # Registry
+    def mock_env(self, tmp_path: Path) -> Path:
+        """Create a minimal variable registry directory for pipeline tests."""
         reg_dir = tmp_path / "registry"
         reg_dir.mkdir()
         registry = [
@@ -98,32 +97,54 @@ class TestExecuteQuery:
             },
         ]
         (reg_dir / "variables.jsonl").write_text(
-            "\n".join(json.dumps(r) for r in registry) + "\n",
+            "\n".join(json.dumps(record) for record in registry) + "\n",
             encoding="utf-8",
         )
         return reg_dir
 
-    def _fake_evidence(self):
+    @staticmethod
+    def _fake_evidence():
         from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk
 
         return EvidenceBlock(
             chunks=(
-                EvidenceChunk("c1", "AGE: 45, SEX: M", 0.95, "f.jsonl", "dataset", 0, 0, "P001"),
                 EvidenceChunk(
-                    "c2", "Enrollment AGE and SEX fields", 0.85, "p.jsonl", "pdf", 0, 0, ""
+                    chunk_id="c1",
+                    text="AGE: 45, SEX: M",
+                    score=0.95,
+                    source_file="f.jsonl",
+                    source_type="dataset",
+                    record_index=0,
+                    chunk_seq=0,
+                    doc_id="P001",
+                ),
+                EvidenceChunk(
+                    chunk_id="c2",
+                    text="Enrollment AGE and SEX fields",
+                    score=0.85,
+                    source_file="p.jsonl",
+                    source_type="pdf",
+                    record_index=0,
+                    chunk_seq=0,
+                    doc_id="",
                 ),
             ),
             query="test",
         )
 
-    def _fake_llm_response(self):
+    @staticmethod
+    def _fake_llm_response() -> str:
         return json.dumps(
             {
                 "answer": "The AGE variable shows...[c1]",
                 "citations": [{"chunk_id": "c1", "reason": "contains AGE data"}],
                 "variables_used": ["AGE", "SEX", "FAKE_VAR"],
                 "plot_table_suggestions": [
-                    {"type": "plot", "variables": ["AGE", "FAKE_VAR"], "description": "Age dist"},
+                    {
+                        "type": "plot",
+                        "variables": ["AGE", "FAKE_VAR"],
+                        "description": "Age distribution",
+                    }
                 ],
             }
         )
@@ -145,30 +166,31 @@ class TestExecuteQuery:
 
         result = execute_query(
             "What is the age distribution?",
-            index_dir=mock_env,  # doesn't matter — retrieve is mocked
+            index_dir=mock_env,
             registry_path=mock_env,
             llm_generate=llm_fn,
         )
 
         assert isinstance(result, QueryResponse)
         assert "AGE" in result.answer_markdown
-        # FAKE_VAR should be stripped
         assert "FAKE_VAR" not in result.variables_used
         assert "AGE" in result.variables_used
         assert "SEX" in result.variables_used
-        # SEX should have warning (missing PDF)
-        sex_warning = next((w for w in result.variable_warnings if w.variable == "SEX"), None)
+
+        sex_warning = next(
+            (item for item in result.variable_warnings if item.variable == "SEX"), None
+        )
         assert sex_warning is not None
         assert "Not found in PDF" in sex_warning.warnings
-        # AGE should NOT have warnings (best case)
-        age_warning = next((w for w in result.variable_warnings if w.variable == "AGE"), None)
+
+        age_warning = next(
+            (item for item in result.variable_warnings if item.variable == "AGE"), None
+        )
         assert age_warning is None
-        # Hallucinated FAKE_VAR reported in warnings
-        assert any("FAKE_VAR" in w for w in result.warnings)
-        # Valid citation kept
+
+        assert any("FAKE_VAR" in warning for warning in result.warnings)
         assert len(result.citations) == 1
         assert result.citations[0].chunk_id == "c1"
-        # Suggestion should only have AGE (FAKE_VAR filtered)
         assert len(result.plot_table_suggestions) == 1
         assert result.plot_table_suggestions[0].variables == ["AGE"]
 
@@ -182,10 +204,10 @@ class TestExecuteQuery:
             "What about SSN 123-45-6789?",
             index_dir=mock_env,
             registry_path=mock_env,
-            llm_generate=lambda s, u: "",
+            llm_generate=lambda system_prompt, user_prompt: "",
         )
         assert "blocked" in result.answer_markdown.lower()
-        assert any("PHI" in w for w in result.warnings)
+        assert any("PHI" in warning for warning in result.warnings)
 
     @patch("scripts.api.query_pipeline.retrieve_evidence")
     @patch("scripts.api.query_pipeline.phi_gate_check")
@@ -196,7 +218,12 @@ class TestExecuteQuery:
         mock_phi.return_value = PHIGateResult(blocked=False, findings=())
         mock_retrieve.return_value = EvidenceBlock(chunks=(), query="test")
 
-        result = execute_query("Q?", mock_env, mock_env, lambda s, u: "")
+        result = execute_query(
+            "Q?",
+            index_dir=mock_env,
+            registry_path=mock_env,
+            llm_generate=lambda system_prompt, user_prompt: "",
+        )
         assert "don't have enough" in result.answer_markdown.lower()
 
     @patch("scripts.api.query_pipeline.retrieve_evidence")
@@ -214,12 +241,12 @@ class TestExecuteQuery:
 
         result = execute_query(
             "test",
-            mock_env,
-            mock_env,
-            lambda s, u: "NOT JSON",
+            index_dir=mock_env,
+            registry_path=mock_env,
+            llm_generate=lambda system_prompt, user_prompt: "NOT JSON",
         )
         assert "NOT JSON" in result.answer_markdown
-        assert any("not valid JSON" in w for w in result.warnings)
+        assert any("not valid JSON" in warning for warning in result.warnings)
 
     @patch("scripts.api.query_pipeline.retrieve_evidence")
     @patch("scripts.api.query_pipeline.phi_gate_check")
@@ -231,13 +258,17 @@ class TestExecuteQuery:
     ) -> None:
         from scripts.security.phi_gate import PHIGateResult
 
-        # First call (question) passes, second call (evidence) blocks
         mock_phi.side_effect = [
             PHIGateResult(blocked=False, findings=()),
             PHIGateResult(blocked=True, findings=("PERSON_NAME",)),
         ]
         mock_retrieve.return_value = self._fake_evidence()
 
-        result = execute_query("test", mock_env, mock_env, lambda s, u: "")
+        result = execute_query(
+            "test",
+            index_dir=mock_env,
+            registry_path=mock_env,
+            llm_generate=lambda system_prompt, user_prompt: "",
+        )
         assert "blocked" in result.answer_markdown.lower()
-        assert any("evidence" in w.lower() for w in result.warnings)
+        assert any("evidence" in warning.lower() for warning in result.warnings)

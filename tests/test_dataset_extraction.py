@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from scripts.extract_dataset import (
+from scripts.extraction.extract_dataset import (
     SENSITIVE_MARKER_NAME,
     discover_dataset_files,
     extract_datasets_to_session_tmp,
@@ -238,16 +238,16 @@ class TestSecureTemporaryOutput:
         )
         assert result["output_dir"] == str(out_dir)
 
-    def test_no_output_in_clean_area(self, tmp_path: Path) -> None:
-        """No artifacts appear under any clean/ path."""
+    def test_no_output_in_trio_bundle_area(self, tmp_path: Path) -> None:
+        """No artifacts appear under any trio_bundle/ path."""
         out_dir = tmp_path / "temp_extraction"
         extract_datasets_to_session_tmp(
             datasets_dir=TRIO_MIN / "datasets",
             output_dir=out_dir,
             study_name="TestStudy",
         )
-        clean_dir = tmp_path / "output" / "TestStudy" / "clean"
-        assert not clean_dir.exists()
+        trio_dir = tmp_path / "output" / "TestStudy" / "trio_bundle"
+        assert not trio_dir.exists()
 
 
 # ---------------------------------------------------------------------------

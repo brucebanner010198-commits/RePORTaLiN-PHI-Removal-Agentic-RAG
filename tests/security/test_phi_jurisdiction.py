@@ -214,7 +214,13 @@ def us_raw_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def clean_dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
-    return tmp_path / "clean" / "jsonl", tmp_path / "clean" / "audit", tmp_path / "keyvault"
+    """Return clean/audit/keyvault paths under the enforced output zone."""
+    output_root = tmp_path / "output" / "TestStudy"
+    return (
+        output_root / "trio_bundle",
+        output_root / "audit",
+        output_root / "keyvault",
+    )
 
 
 class TestSanitizerJurisdiction:
@@ -228,7 +234,7 @@ class TestSanitizerJurisdiction:
             india_raw_dir, clean_jsonl, audit, vault, presidio=False, jurisdiction="IN"
         )
         assert result["jurisdiction"] == "IN"
-        content = (clean_jsonl / "datasets" / "cleaned" / "india_enrollment.jsonl").read_text()
+        content = (clean_jsonl / "datasets" / "india_enrollment.jsonl").read_text(encoding="utf-8")
         # Aadhaar value must be pseudonymized
         assert "1234 5678 9012" not in content
         # PAN value must be pseudonymized (via PAN field name rule)
@@ -242,7 +248,7 @@ class TestSanitizerJurisdiction:
             us_raw_dir, clean_jsonl, audit, vault, presidio=False, jurisdiction="US"
         )
         assert result["jurisdiction"] == "US"
-        content = (clean_jsonl / "datasets" / "cleaned" / "us_enrollment.jsonl").read_text()
+        content = (clean_jsonl / "datasets" / "us_enrollment.jsonl").read_text(encoding="utf-8")
         # SSN value must be pseudonymized
         assert "123-45-6789" not in content
         # MRN value must be pseudonymized
@@ -255,7 +261,7 @@ class TestSanitizerJurisdiction:
         sanitize_raw_jsonl(
             india_raw_dir, clean_jsonl, audit, vault, presidio=False, jurisdiction="IN"
         )
-        report = json.loads((audit / "phi_report.json").read_text())
+        report = json.loads((audit / "phi_report.json").read_text(encoding="utf-8"))
         assert report["jurisdiction"] == "IN"
 
     def test_default_jurisdiction_is_india(
@@ -274,11 +280,12 @@ class TestSanitizerJurisdiction:
             ("IN", india_raw_dir, "india_enrollment.jsonl"),
             ("US", us_raw_dir, "us_enrollment.jsonl"),
         ]:
-            clean = tmp_path / f"clean_{jur}" / "jsonl"
-            audit = tmp_path / f"clean_{jur}" / "audit"
-            vault = tmp_path / f"vault_{jur}"
+            output_root = tmp_path / "output" / f"TestStudy_{jur}"
+            clean = output_root / "trio_bundle"
+            audit = output_root / "audit"
+            vault = output_root / "keyvault"
             sanitize_raw_jsonl(raw_dir, clean, audit, vault, presidio=False, jurisdiction=jur)
-            content = (clean / "datasets" / "cleaned" / fname).read_text()
+            content = (clean / "datasets" / fname).read_text(encoding="utf-8")
             record = json.loads(content.strip().split("\n")[0])
             # SUBJID should be pseudonymized (contains [SUBJECT_ID-...])
             assert record["SUBJID"].startswith("[SUBJECT_ID-"), (

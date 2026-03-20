@@ -1,47 +1,19 @@
-"""Utility modules for clinical data processing and infrastructure.
+"""Canonical utilities package for RePORTaLiN.
 
-This subpackage provides cross-cutting concerns and infrastructure utilities
-used throughout the RePORTaLiN pipeline. It includes centralized logging.
-
-Subpackage Architecture:
-    **Logging Infrastructure** (logging_system.py):
-        Centralized logging with dual output (console + file), color-coded
-        severity levels, and configurable verbosity modes.
+This package exposes the active shared utility boundary for the single-study,
+privacy-first, local-first runtime. Its public surface is intentionally narrow
+and currently centered on the centralized logging system.
 
 Public API:
-    The utils package exposes the centralized logging system at the top level
-    for easy access from any module:
+- logger setup and retrieval helpers
+- convenience log functions for common levels
+- success-level logging support
+- current package version marker
 
-    **Logging Functions**:
-        - setup_logger: Configure logger instance
-        - get_logger: Retrieve existing logger
-        - setup_logging: Legacy setup function (deprecated)
-        - get_log_file_path: Get path to log file
-        - debug, info, warning, error, critical, success: Direct log functions
-
-Module Attributes:
-    __version__ (str): Current package version
-    __all__ (list): Exported logging functions
-
-Example:
-    >>> # Import logging utilities
-    >>> from scripts.utils import setup_logger, info, error
-    >>> import logging
-    >>>
-    >>> # Setup centralized logger
-    >>> setup_logger(name='my_pipeline', log_level=logging.INFO, simple_mode=True)
-    >>>
-    >>> # Log messages
-    >>> info("Starting data processing...")  # doctest: +SKIP
-    >>> error("File not found: data.xlsx")  # doctest: +SKIP
-
-Notes:
-    - Only logging functions are in __all__ (most commonly used)
-    - All utilities share the same logger via logging_system
-
-See Also:
-    scripts.utils.logging_system: Centralized logging implementation
-    main.py: Sets up logging using setup_logger()
+Design rules:
+- Package exports must match the live runtime utility surface.
+- ``__init__.py`` should stay minimal and avoid heavy initialization.
+- Utilities are re-exported here only when they are broadly used across the project.
 """
 
 from __version__ import __version__
@@ -50,19 +22,24 @@ from .logging_system import (
     critical,
     debug,
     error,
+    exception,
     get_log_file_path,
     get_logger,
     info,
+    reset_logging,
     setup_logger,
     setup_logging,
+    step_progress,
     success,
     warning,
 )
 
 __all__ = [
+    "__version__",
     "get_logger",
     "setup_logging",
     "setup_logger",
+    "reset_logging",
     "get_log_file_path",
     "debug",
     "info",
@@ -70,4 +47,6 @@ __all__ = [
     "error",
     "critical",
     "success",
+    "exception",
+    "step_progress",
 ]

@@ -1,37 +1,31 @@
-# RePORTaLiN v2.0 Configuration
-# YAML-based runtime configuration (single-study local mode)
+# ============================================================
+# RePORTaLiN Runtime Configuration (Production-Aligned)
+# ============================================================
 
-# ============================================================
-# Application Settings
-# ============================================================
 app:
   name: RePORTaLiN
-  version: "2.0"
-  mode: user  # user | debug
-  log_level: INFO  # DEBUG | INFO | WARNING | ERROR
+  version: "0.14.0-dev"
+  mode: user
+  log_level: INFO
+
 
 # ============================================================
-# LLM Provider Configuration
+# LLM Configuration (ENV FIRST, YAML SECONDARY)
 # ============================================================
+
 llm:
-  # Active provider — must be explicitly set by the user via Setup Wizard or
-  # LLM_PROVIDER env var.  Empty string = "not yet configured".
-  # Supported: openai | anthropic | google | ollama | llamacpp
-  provider: ""
+  # MUST be explicitly set OR provided via ENV (LLM_PROVIDER)
+  provider: null  # openai | anthropic | google | ollama | llamacpp
 
-  # LlamaCpp settings (for local GGUF models)
-  # NOTE: model_path is a LOCAL DEV convenience.  Each developer must set their
-  # own path; do NOT commit a machine-specific absolute path here.
   llamacpp:
-    model_path: ""  # e.g. models/qwen2-0_5b-instruct-q4_k_m.gguf
-    context_window: 2048
-    max_tokens: 512
+    model_path: models/Phi-3.5-mini-instruct-Q4_K_M.gguf
+    context_window: 4096
+    max_tokens: 1024
     temperature: 0.7
-    n_gpu_layers: 0  # -1 for all layers on GPU, 0 for CPU only
+    n_gpu_layers: -1   # -1 = offload all layers to Metal GPU
     n_threads: 4
     verbose: false
 
-  # Ollama settings (for local Ollama server)
   ollama:
     base_url: http://localhost:11434
     model: llama3:8b
@@ -39,89 +33,71 @@ llm:
     max_tokens: 2048
     temperature: 0.7
 
-  # OpenAI settings (requires OPENAI_API_KEY environment variable)
   openai:
     model: gpt-4o
     max_tokens: 4096
     temperature: 0.7
 
-  # Anthropic settings (requires ANTHROPIC_API_KEY environment variable)
   anthropic:
-    model: claude-sonnet-4-6
+    model: claude-3-5-sonnet-20241022
     max_tokens: 4096
     temperature: 0.7
 
-  # Google settings (requires GOOGLE_API_KEY environment variable)
   google:
     model: gemini-1.5-pro
     max_tokens: 4096
     temperature: 0.7
 
-  # vLLM settings (Future — Phase 14, HPC mode — OpenAI-compatible endpoint)
-  vllm:
-    base_url: http://localhost:8000/v1
-    model: meta-llama/Llama-3-8B-Instruct
-    max_tokens: 2048
-    temperature: 0.7
-    # api_key not needed for local vLLM; set VLLM_API_KEY env var if required
-
-  # Custom OpenAI-compatible endpoint
-  custom:
-    base_url: http://localhost:8080/v1
-    model: my-model
-    max_tokens: 2048
-    temperature: 0.7
-    # Set CUSTOM_LLM_API_KEY env var for authentication
 
 # ============================================================
-# Embedding / FAISS Configuration (Phase 10)
-# sentence-transformers + FAISS IndexFlatIP re-added in v0.13.
-# See scripts/vector_db/embedder.py for the indexing module.
+# EMBEDDING CONFIG (MUST MATCH config.py DEFAULTS)
 # ============================================================
 
+embedding:
+  model: sentence-transformers/all-MiniLM-L6-v2
+  batch_size: 64
+
+
 # ============================================================
-# RAG Pipeline Configuration
+# RAG CONFIG (STRICT, NO HIDDEN BEHAVIOR)
 # ============================================================
+
 rag:
-  # Query transformation
   query_transformer:
     enabled: true
     max_rewrites: 3
 
-  # Grading settings
   grading:
     hallucination_threshold: 0.7
     relevance_threshold: 0.5
     max_retries: 2
 
-  # Generation settings
   generation:
     include_citations: true
+    include_variable_warnings: true
     max_context_length: 4000
 
+
 # ============================================================
-# Agent Configuration
+# AGENT CONFIG (SANDBOX HARDENED)
 # ============================================================
+
 agents:
-  # Analyst agent settings
   analyst:
     max_code_retries: 3
-    code_timeout: 60  # seconds
+    code_timeout: 60
 
-  # Sandbox settings
   sandbox:
     timeout_seconds: 60
-    max_output_size: 1048576  # 1MB
+    max_output_size: 1048576
     max_memory_mb: 512
     allow_network: false
 
-    # Allowed Python imports
     allowed_imports:
       - numpy
       - pandas
       - scipy
       - matplotlib
-      - seaborn
       - sklearn
       - statistics
       - math
@@ -133,92 +109,61 @@ agents:
       - itertools
       - functools
 
+
 # ============================================================
-# Web Interface Configuration
+# WEB CONFIG
 # ============================================================
+
 web:
   port: 8501
   host: "0.0.0.0"
   headless: true
 
-  # Session settings
   session:
     timeout_minutes: 60
     max_sessions_per_user: 5
+    chat_only_primary_flow: true
+
 
 # ============================================================
-# Security Configuration
+# SECURITY (NO SECRETS HERE)
 # ============================================================
+
 security:
-  # Authentication
   auth:
     enabled: true
-    method: local  # local | ldap | oauth
+    method: local
     session_timeout_minutes: 480
 
-  # Encryption
   encryption:
     enabled: true
     log_encryption: true
     public_key_path: config/keys/log_public.pem
 
-  # RBAC settings
   rbac:
-    enabled: true
+    enabled: false
     default_role: clinician
     users_file: config/users.json
 
-  # Audit logging
   audit:
     enabled: true
-    log_file: logs/audit.log
+    log_file: .logs/RePORTaLiN/security/phi_audit.log
 
-  # PHI de-identification settings
   phi:
-    # Jurisdiction for PHI pattern selection (ISO 3166-1 alpha-2)
-    # "IN" = India (DPDPA 2023), "US" = United States (HIPAA Safe Harbor)
     jurisdiction: IN
-    # Enable Presidio NER as a supporting detection layer
     presidio_enabled: true
-    # Minimum Presidio confidence score to accept a finding
     presidio_threshold: 0.6
 
-# ============================================================
-# Data Paths Configuration
-# ============================================================
-paths:
-  # Data directories
-  data_dir: data/
-  cache_dir: cache/
-  output_dir: output/
-  logs_dir: logs/
 
-  # Model paths
+# ============================================================
+# PATHS (STATIC ONLY, NO LOGIC)
+# ============================================================
+
+paths:
+  data_dir: data/
+  output_dir: output/
+  logs_dir: .logs/
   models_dir: models/
 
-  # Session storage
+  # OS-managed temp recommended
   sessions_dir: /tmp/reportalin_sessions
-
-# ============================================================
-# HPC/SLURM Configuration (Future — Phase 14, not used in single-study mode)
-# ============================================================
-hpc:
-  # SLURM settings
-  slurm:
-    default_partition: interactive
-    default_time: "08:00:00"
-    default_cpus: 4
-    default_memory: "16G"
-
-  # Singularity settings
-  singularity:
-    image_path: ~/containers/reportalin_v2.sif
-    bind_paths:
-      - /scratch
-      - /home
-
-  # Nuclear clean settings
-  cleanup:
-    enabled: true
-    shred_passes: 3
-    trap_signals: true

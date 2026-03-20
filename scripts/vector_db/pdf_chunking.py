@@ -1,191 +1,21 @@
-"""PDF chunking and text extraction for annotated clinical research forms.
+"""Canonical PDF chunking module for RePORTaLiN.
 
-Provides intelligent PDF text extraction with automatic structure detection, metadata
-enrichment, and adaptive chunking strategies. Designed for annotated clinical research
-documents (CRFs, questionnaires, screening forms) with support for multiple extraction
-backends (pypdf, pdfplumber), AcroForm field extraction, table detection, and
-document structure recognition (sections, headers, form codes).
+This module extracts text from annotated study PDFs, detects lightweight form
+structure, enriches metadata, and emits deterministic ``PDFChunk`` objects for
+chunking and downstream retrieval/indexing.
 
-**Architecture:**
-```
-PDF File → Text Extraction → Structure Detection → Chunking → PDFChunk Objects
-              ↓                  ↓                    ↓            ↓
-           pypdf/           Form codes,        Section/Fixed  Metadata
-           pdfplumber       headers,           boundaries     enrichment
-                            sections
-```
+Active capabilities:
+- text extraction via ``pypdf`` or ``pdfplumber``
+- optional table extraction and AcroForm field extraction when ``pdfplumber`` is available
+- automatic form code/title detection from document text or filename
+- section-aware chunking when headings are detected, with fixed-size fallback
+- deterministic chunk metadata for study-scoped indexing
 
-**Key Features:**
-
-- **Dual Extraction Backend**: pypdf (fast) or pdfplumber (accurate), auto-selection
-- **Structure Detection**: Automatic form code, title, and section header extraction
-- **Adaptive Chunking**: Section-aware or fixed-size chunking based on document structure
-- **Metadata Enrichment**: PDF properties, AcroForm fields, table detection
-- **Page Boundary Preservation**: Optional per-page chunking vs. cross-page chunks
-- **Quality Validation**: Token count metrics, empty chunk detection, validation reporting
-- **Verbose Logging**: Detailed extraction and chunking statistics
-
-**Extraction Methods:**
-
-1. **pypdf** (default if pdfplumber unavailable):
-   - Fast text extraction using pypdf.PdfReader
-   - Basic page-by-page text extraction
-   - Suitable for simple, well-structured PDFs
-   - No table/form field support
-
-2. **pdfplumber** (preferred, auto-selected if available):
-   - Advanced text extraction with layout analysis
-   - Table extraction with structure preservation
-   - AcroForm field value extraction
-   - PDF metadata enrichment
-   - Better handling of complex layouts
-
-3. **auto** (default):
-   - Automatically selects pdfplumber if available, else pypdf
-   - Recommended for most use cases
-
-**Chunking Strategies:**
-
-1. **Structure-Based Chunking** (automatic when sections detected):
-   - Detects form codes (e.g., "1A Index Case Screening")
-   - Identifies section headers (Roman: I., II.; Alpha: A., B.; Numeric: 1., 2.)
-   - Chunks at section boundaries
-   - Preserves section titles in metadata
-   - Best for structured clinical forms
-
-2. **Fixed-Size Chunking** (fallback when no structure detected):
-   - Uses TextChunker with configurable token limits
-   - Respects chunk_size and chunk_overlap parameters
-   - Suitable for unstructured documents
-   - Ensures consistent chunk sizes for embedding
-
-**Document Structure Detection:**
-
-Automatically extracts:
-- **Form Code**: Numeric/alphanumeric identifier (e.g., "1A", "12B", "95")
-- **Form Title**: Human-readable form name (e.g., "Index Case Screening")
-- **Section Headers**: Roman numerals (I., II.), letters (A., B.), numbers (1., 2.)
-- **Validation**: Form code regex validation (^[0-9]{1,2}[A-Z]?$)
-
-Detection sources (priority order):
-1. First 5 lines of extracted text
-2. PDF filename (e.g., "1A Index Case Screening v1.0.pdf")
-
-**Metadata Enrichment:**
-
-Each PDFChunk includes:
-- **source_type**: Always "pdf"
-- **filename**: Original PDF filename
-- **folder_path**: Relative path from base_path
-- **form_code**: Detected form identifier
-- **form_title**: Human-readable form name
-- **page_number**: Page number (1-indexed)
-- **section_title**: Section header if detected (e.g., "I. Demographics")
-- **has_tables**: Boolean, True if tables detected
-- **table_count**: Number of tables in PDF
-- **has_form_fields**: Boolean, True if AcroForm fields present
-- **form_field_count**: Number of form fields
-- **PDF metadata**: Author, CreationDate, Title, etc. (if present)
-
-**Usage Patterns:**
-
-Basic PDF chunking (single file):
-    >>> from pathlib import Path
-    >>> from scripts.vector_db.pdf_chunking import PDFChunker
-    >>> # Initialize chunker
-    >>> chunker = PDFChunker(
-    ...     chunk_size=1024,
-    ...     chunk_overlap=150,
-    ...     extraction_method='auto'
-    ... )  # doctest: +SKIP
-    >>> # Chunk a single PDF
-    >>> pdf_path = Path('data/raw/Indo-VAP/annotated_pdfs/1A Index Case Screening v1.0.pdf')
-    >>> chunks = chunker.chunk_pdf(pdf_path)  # doctest: +SKIP
-    >>> print(f"Created {len(chunks)} chunks")  # doctest: +SKIP
-    >>> # Inspect first chunk
-    >>> chunk = chunks[0]  # doctest: +SKIP
-    >>> print(chunk.form_code)  # doctest: +SKIP
-    1A
-    >>> print(chunk.form_title)  # doctest: +SKIP
-    Index Case Screening
-
-Directory batch processing:
-    >>> from pathlib import Path
-    >>> chunker = PDFChunker(verbose=True)  # doctest: +SKIP
-    >>> pdf_dir = Path('data/raw/Indo-VAP/annotated_pdfs')
-    >>> chunks_by_file = chunker.chunk_pdf_directory(
-    ...     directory=pdf_dir,
-    ...     recursive=False
-    ... )  # doctest: +SKIP
-    >>> total = sum(len(chunks) for chunks in chunks_by_file.values())
-    >>> print(f"Processed {len(chunks_by_file)} PDFs, {total} chunks")  # doctest: +SKIP
-
-Custom extraction with metadata:
-    >>> chunker = PDFChunker(
-    ...     chunk_size=512,
-    ...     extraction_method='pdfplumber',
-    ...     preserve_page_boundaries=True
-    ... )  # doctest: +SKIP
-    >>> metadata = {'study_name': 'Indo-VAP', 'version': 'v1.0'}
-    >>> chunks = chunker.chunk_pdf(pdf_path, metadata=metadata)  # doctest: +SKIP
-
-Extract tables and form fields:
-    >>> # Tables (requires pdfplumber)
-    >>> tables = chunker.extract_tables(pdf_path)  # doctest: +SKIP
-    >>> for table in tables:
-    ...     print(f"Page {table['page_number']}: {table['rows']}x{table['columns']}")  # doctest: +SKIP
-    >>> # AcroForm fields
-    >>> form_fields = chunker.extract_form_fields(pdf_path)  # doctest: +SKIP
-    >>> for name, field in form_fields.items():
-    ...     print(f"{name}: {field['value']}")  # doctest: +SKIP
-
-**Performance Characteristics:**
-
-Typical extraction rates (CPU):
-- **pypdf**: ~5-10 pages/second (simple PDFs)
-- **pdfplumber**: ~2-5 pages/second (complex layouts)
-- **Table extraction**: +0.5-1s per page with tables
-- **Form field extraction**: +0.1-0.3s per PDF
-
-For 30 PDFs (~100 pages total):
-- pypdf: ~10-20 seconds
-- pdfplumber: ~20-50 seconds
-- With tables/forms: ~30-60 seconds
-
-**Dependencies:**
-- pypdf: Basic PDF text extraction (optional)
-- pdfplumber: Advanced extraction with tables/forms (optional)
-- TextChunker: Token counting and fixed-size splitting (clean_chunker.py)
-- logging_system: Centralized logging with verbose mode
-
-**Error Handling:**
-- RuntimeError: No PDF libraries available (missing pypdf/pdfplumber)
-- RuntimeError: Chosen extraction method not available
-- FileNotFoundError: PDF file or directory doesn't exist
-- ValueError: Invalid extraction_method or directory path
-- PdfReadError: Corrupted or invalid PDF (pypdf)
-- Exception: Generic extraction errors (logged, empty list returned)
-
-**Configuration:**
-
-Initialization parameters:
-- chunk_size: Max tokens per chunk (default: 1024)
-- chunk_overlap: Overlap between chunks (default: 150)
-- extraction_method: 'pypdf', 'pdfplumber', or 'auto' (default: 'auto')
-- preserve_page_boundaries: Chunk per-page vs. cross-page (default: True)
-- encoding_name: Tokenizer encoding (default: 'cl100k_base')
-- verbose: Enable detailed logging (default: False)
-
-See Also:
-    clean_chunker.TextChunker: Fixed-size chunking and token counting
-    clean_chunker.py: Clean JSONL chunking for downstream indexing
-
-Note:
-    At least one PDF library (pypdf or pdfplumber) must be installed. If neither
-    is available, RuntimeError is raised. pdfplumber recommended for clinical
-    forms with complex layouts, tables, and AcroForm fields. Structure detection
-    is automatic—no hardcoded form profiles required. Form codes extracted from
-    content or filename using regex pattern ^[0-9]{1,2}[A-Z]?$.
+Design rules:
+- Clean chunk output only; this module does not write raw PDF text back into source trees.
+- ``pdfplumber`` enriches extraction when available, but the runtime must still work with ``pypdf``.
+- Metadata must remain deterministic and avoid leaking unstable absolute paths.
+- Caller-provided metadata must not be mutated in place.
 """
 
 import re
@@ -220,8 +50,25 @@ from .clean_chunker import TextChunk, TextChunker
 logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()
 
+__all__ = ["PDFChunk", "PDFChunker", "PDFChunkingError"]
 
-@dataclass
+
+class PDFChunkingError(ValueError):
+    """Raised when PDF chunker configuration or structure handling is invalid."""
+
+
+def _compute_folder_path(pdf_path: Path, base_path: Path | None) -> str:
+    """Return a deterministic relative folder path and avoid leaking absolute paths."""
+    if base_path is not None:
+        try:
+            relative_parent = pdf_path.parent.resolve().relative_to(base_path.resolve())
+            return "." if str(relative_parent) == "." else str(relative_parent)
+        except ValueError:
+            pass
+    return pdf_path.parent.name or "."
+
+
+@dataclass(slots=True)
 class PDFChunk(TextChunk):
     """PDF-specific text chunk with page, form, and folder metadata.
 
@@ -505,6 +352,13 @@ class PDFChunker:
                 f"Must be 'pypdf', 'pdfplumber', or 'auto'"
             )
 
+        if chunk_size <= 0:
+            raise PDFChunkingError("chunk_size must be > 0")
+        if chunk_overlap < 0:
+            raise PDFChunkingError("chunk_overlap must be >= 0")
+        if chunk_overlap >= chunk_size:
+            raise PDFChunkingError("chunk_overlap must be smaller than chunk_size")
+
         # Check library availability
         if not PYPDF_AVAILABLE and not PDFPLUMBER_AVAILABLE:
             raise RuntimeError(
@@ -732,11 +586,9 @@ class PDFChunker:
             return self.extract_text_pypdf(pdf_path)
         elif self.extraction_method == "pdfplumber":
             return self.extract_text_pdfplumber(pdf_path)
-        else:
-            raise RuntimeError(
-                f"Unknown extraction method: {self.extraction_method}. "
-                f"Must be 'pypdf' or 'pdfplumber'"
-            )
+        raise PDFChunkingError(
+            f"Unknown extraction method: {self.extraction_method}. Must be 'pypdf' or 'pdfplumber'"
+        )
 
     def extract_tables(
         self, pdf_path: Path, table_settings: dict[str, Any] | None = None
@@ -806,7 +658,7 @@ class PDFChunker:
             logger.warning("pdfplumber not available. Cannot extract tables.")
             return []
 
-        settings = table_settings or {}
+        settings = dict(table_settings or {})
         tables_with_metadata = []
 
         try:
@@ -1024,6 +876,14 @@ class PDFChunker:
             Creator, Producer, CreationDate, ModDate, Title, Subject. Not all
             PDFs have metadata (returns base_metadata if none found).
         """
+        """Enrich chunk metadata with PDF document properties (pdfplumber only).
+
+        Extracts and adds PDF metadata (author, creation date, title, subject, etc.)
+        to base_metadata dictionary. Filters out None values. Requires pdfplumber—
+        returns base_metadata unchanged if unavailable. Non-destructive (adds to,
+        doesn't replace base_metadata).
+        """
+        base_metadata = dict(base_metadata)
         if not PDFPLUMBER_AVAILABLE:
             logger.warning("pdfplumber not available. Cannot enrich metadata.")
             return base_metadata
@@ -1258,6 +1118,9 @@ class PDFChunker:
         """
         if not text:
             return ""
+
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = text.replace("\t", " ")
 
         # Replace multiple spaces with single space
         text = self._PATTERN_WHITESPACE.sub(" ", text)
@@ -1785,17 +1648,10 @@ class PDFChunker:
             raise FileNotFoundError(f"PDF not found: {pdf_path}")
 
         # Compute folder path (relative to base_path)
-        if base_path:
-            try:
-                folder_path = str(pdf_path.parent.relative_to(base_path))
-            except ValueError:
-                # pdf_path not relative to base_path
-                folder_path = str(pdf_path.parent)
-        else:
-            folder_path = str(pdf_path.parent)
+        folder_path = _compute_folder_path(pdf_path, base_path)
 
         # Initialize base metadata
-        base_metadata = metadata or {}
+        base_metadata = dict(metadata or {})
         base_metadata.update(
             {
                 "source_type": "pdf",

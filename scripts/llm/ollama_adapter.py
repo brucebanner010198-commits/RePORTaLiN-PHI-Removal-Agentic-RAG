@@ -1,54 +1,29 @@
-"""Ollama adapter for local model inference.
+"""Canonical Ollama adapter for RePORTaLiN.
 
-This module implements the BaseLLMAdapter interface for Ollama,
-enabling local inference with various open-source models.
+This module implements the ``BaseLLMAdapter`` interface for Ollama's local HTTP
+API. It is the active local server adapter for the single-study, privacy-first,
+local-first runtime.
 
-Architecture:
-    The OllamaAdapter wraps the Ollama REST API to provide:
+Supported capabilities:
+- async text generation via ``POST /api/generate``
+- async chat generation via ``POST /api/chat``
+- async NDJSON streaming for generation
+- model discovery via ``GET /api/tags``
+- model pull via ``POST /api/pull``
 
-    1. Local model inference via HTTP
-    2. Streaming generation support
-    3. Model management (pull, list)
-    4. Compatible with all Ollama models
-
-Key Features:
-    - Local inference without API keys
-    - Wide model support (Llama, Mistral, Gemma, etc.)
-    - Async streaming generation
-    - Model management utilities
-    - Zero-config with default Ollama server
-
-Configuration:
-    - base_url: Ollama server URL (default: http://localhost:11434)
-    - model: Model name (e.g., "llama3:8b", "mistral:7b")
-    - timeout: Request timeout for long generations
-
-Environment Variables:
-    - OLLAMA_BASE_URL: Server URL
-    - OLLAMA_MODEL: Default model name
-
-Usage:
-    >>> from scripts.llm.ollama_adapter import OllamaAdapter
-    >>>
-    >>> adapter = OllamaAdapter(
-    ...     model="llama3:8b"
-    ... )
-    >>>
-    >>> # Generate text
-    >>> response = await adapter.generate("What is tuberculosis?")
-    >>> print(response.content)
-    >>>
-    >>> # Stream generation
-    >>> async for chunk in adapter.stream_generate("Explain TB-LAM"):
-    ...     print(chunk, end='', flush=True)
-
-See Also:
-    - scripts/llm/base_adapter.py: Base adapter interface
-    - config.py: LLM provider configuration
+Design rules:
+- API keys are not used.
+- Provider configuration must fail fast on invalid model/base URL settings.
+- Usage extraction must be deterministic and tolerate missing fields.
+- Streaming must parse newline-delimited JSON chunks returned by Ollama.
 """
 
+from __future__ import annotations
+
+import json
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 from scripts.utils import logging_system as log
 
@@ -56,56 +31,33 @@ from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = log.get_logger(__name__)
 
-__all__ = ["OllamaAdapter"]
+__all__ = ["OllamaAdapter", "OllamaAdapterError"]
+
+
+class OllamaAdapterError(ValueError):
+    """Raised when Ollama adapter configuration or local HTTP generation is invalid."""
 
 
 class OllamaAdapter(BaseLLMAdapter):
-    """Ollama adapter for local model inference.
-
-    This adapter provides local LLM inference using Ollama's REST API,
-    supporting various open-source models like Llama, Mistral, and Gemma.
-
-    Attributes:
-        base_url: Ollama server URL
-        model: Model name (e.g., "llama3:8b")
-
-    Example:
-        >>> adapter = OllamaAdapter(
-        ...     model="llama3:8b"
-        ... )
-        >>> response = await adapter.generate("Hello!")
-    """
+    """Ollama adapter for local model inference over the Ollama HTTP API."""
 
     DEFAULT_BASE_URL = "http://localhost:11434"
     DEFAULT_MODEL = "llama3:8b"
 
     def __init__(
         self,
-        api_key: str | None = None,  # Not used, for interface compatibility
+        api_key: str | None = None,
         model: str | None = None,
         base_url: str | None = None,
         timeout: int = 120,
         max_retries: int = 3,
         **kwargs,
-    ):
-        """Initialize Ollama adapter.
-
-        Args:
-            api_key: Ignored (Ollama doesn't require auth)
-            model: Model name (default: from env OLLAMA_MODEL or llama3:8b)
-            base_url: Ollama server URL (default: http://localhost:11434)
-            timeout: Request timeout in seconds
-            max_retries: Retry attempts on failure
-            **kwargs: Additional options
-        """
-        # Get from environment if not provided
-        self._base_url = base_url or os.environ.get("OLLAMA_BASE_URL", self.DEFAULT_BASE_URL)
+    ) -> None:
+        self._base_url = (
+            base_url or os.environ.get("OLLAMA_BASE_URL", self.DEFAULT_BASE_URL)
+        ).rstrip("/")
         self._model = model or os.environ.get("OLLAMA_MODEL", self.DEFAULT_MODEL)
-
-        # HTTP client
         self._client = None
-
-        # Store generation defaults
         self._default_options = {
             "temperature": kwargs.get("temperature", 0.7),
             "top_p": kwargs.get("top_p", 0.95),
@@ -113,7 +65,6 @@ class OllamaAdapter(BaseLLMAdapter):
             "repeat_penalty": kwargs.get("repeat_penalty", 1.1),
         }
 
-        # Initialize base class
         super().__init__(
             api_key=None,
             model=self._model,
@@ -124,32 +75,73 @@ class OllamaAdapter(BaseLLMAdapter):
 
     @property
     def provider(self) -> LLMProvider:
-        """Return provider identifier."""
         return LLMProvider.OLLAMA
 
     def _validate_config(self) -> None:
-        """Validate adapter configuration.
-
-        Raises:
-            ValueError: If model not specified
-        """
-        if not self._model:
-            raise ValueError(
-                "Ollama model not specified. Set OLLAMA_MODEL environment "
-                "variable or pass model to constructor."
+        if not isinstance(self._model, str) or not self._model.strip():
+            raise OllamaAdapterError(
+                "Ollama model not specified. Set OLLAMA_MODEL or pass model explicitly."
             )
+        if not isinstance(self._base_url, str) or not self._base_url.strip():
+            raise OllamaAdapterError("Ollama base_url must be a non-empty string")
 
     async def _get_client(self):
-        """Get or create HTTP client (lazy initialization)."""
         if self._client is None:
             try:
                 import httpx
-            except ImportError:
-                raise ImportError("httpx package is required. Run: uv sync") from None
+            except ImportError as exc:
+                raise ImportError("httpx package is required. Run: uv sync") from exc
 
             self._client = httpx.AsyncClient(base_url=self._base_url, timeout=float(self.timeout))
-
         return self._client
+
+    def _build_options(
+        self,
+        *,
+        max_tokens: int | None,
+        temperature: float | None,
+        stop_sequences: list[str] | None,
+        kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        resolved_temperature = (
+            temperature if temperature is not None else self._default_options["temperature"]
+        )
+        if max_tokens is not None and max_tokens <= 0:
+            raise OllamaAdapterError("max_tokens must be > 0")
+        if not isinstance(resolved_temperature, (int, float)) or not (
+            0.0 <= float(resolved_temperature) <= 2.0
+        ):
+            raise OllamaAdapterError("temperature must be between 0.0 and 2.0 for Ollama")
+
+        options: dict[str, Any] = {
+            "temperature": float(resolved_temperature),
+            "top_p": kwargs.get("top_p", self._default_options["top_p"]),
+            "top_k": kwargs.get("top_k", self._default_options["top_k"]),
+            "repeat_penalty": kwargs.get("repeat_penalty", self._default_options["repeat_penalty"]),
+        }
+        if max_tokens is not None:
+            options["num_predict"] = max_tokens
+        if stop_sequences:
+            options["stop"] = stop_sequences
+        return options
+
+    def _build_usage(self, data: dict[str, Any]) -> dict[str, int]:
+        prompt_tokens = int(data.get("prompt_eval_count", 0) or 0)
+        completion_tokens = int(data.get("eval_count", 0) or 0)
+        return {
+            "prompt_tokens": max(0, prompt_tokens),
+            "completion_tokens": max(0, completion_tokens),
+            "total_tokens": max(0, prompt_tokens + completion_tokens),
+        }
+
+    def _build_metadata(self, data: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "total_duration": data.get("total_duration"),
+            "load_duration": data.get("load_duration"),
+            "prompt_eval_duration": data.get("prompt_eval_duration"),
+            "eval_duration": data.get("eval_duration"),
+            "created_at": data.get("created_at"),
+        }
 
     async def generate(
         self,
@@ -160,75 +152,38 @@ class OllamaAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate text from prompt.
-
-        Args:
-            prompt: Input prompt text
-            max_tokens: Maximum tokens to generate (default: 1024)
-            temperature: Sampling temperature (default: 0.7)
-            system_prompt: System prompt to prepend
-            stop_sequences: Stop generation sequences
-            **kwargs: Additional generation parameters
-
-        Returns:
-            LLMResponse with generated content
-        """
         client = await self._get_client()
+        options = self._build_options(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop_sequences=stop_sequences,
+            kwargs=kwargs,
+        )
 
-        # Build options
-        options = {
-            "temperature": temperature
-            if temperature is not None
-            else self._default_options["temperature"],
-            "top_p": kwargs.get("top_p", self._default_options["top_p"]),
-            "top_k": kwargs.get("top_k", self._default_options["top_k"]),
-            "repeat_penalty": kwargs.get("repeat_penalty", self._default_options["repeat_penalty"]),
+        request_data: dict[str, Any] = {
+            "model": self._model,
+            "prompt": prompt,
+            "stream": False,
+            "options": options,
         }
-
-        if max_tokens:
-            options["num_predict"] = max_tokens
-
-        if stop_sequences:
-            options["stop"] = stop_sequences
-
-        # Build request
-        request_data = {"model": self._model, "prompt": prompt, "stream": False, "options": options}
-
         if system_prompt:
             request_data["system"] = system_prompt
 
         try:
             response = await client.post("/api/generate", json=request_data)
             response.raise_for_status()
-
             data = response.json()
 
-            # Extract response
-            content = data.get("response", "")
-
-            # Calculate token usage
-            prompt_tokens = data.get("prompt_eval_count", 0)
-            completion_tokens = data.get("eval_count", 0)
-
             return LLMResponse(
-                content=content,
-                model=data.get("model", self._model),
+                content=str(data.get("response", "")),
+                model=str(data.get("model", self._model)),
                 provider="ollama",
-                usage={
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": prompt_tokens + completion_tokens,
-                },
-                finish_reason=data.get("done_reason", "stop"),
-                metadata={
-                    "total_duration": data.get("total_duration"),
-                    "load_duration": data.get("load_duration"),
-                    "eval_duration": data.get("eval_duration"),
-                },
+                usage=self._build_usage(data),
+                finish_reason=str(data.get("done_reason", "stop") or "stop"),
+                metadata=self._build_metadata(data),
             )
-
         except Exception as e:
-            logger.error(f"Ollama generation failed: {e}")
+            logger.error("Ollama generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def generate_chat(
@@ -239,39 +194,15 @@ class OllamaAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate response from chat messages.
-
-        Args:
-            messages: List of LLMMessage objects
-            max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Returns:
-            LLMResponse with generated content
-        """
         client = await self._get_client()
-
-        # Convert to Ollama format
+        options = self._build_options(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop_sequences=stop_sequences,
+            kwargs=kwargs,
+        )
         ollama_messages = [{"role": msg.role, "content": msg.content} for msg in messages]
-
-        # Build options
-        options = {
-            "temperature": temperature
-            if temperature is not None
-            else self._default_options["temperature"],
-            "top_p": kwargs.get("top_p", self._default_options["top_p"]),
-            "top_k": kwargs.get("top_k", self._default_options["top_k"]),
-        }
-
-        if max_tokens:
-            options["num_predict"] = max_tokens
-
-        if stop_sequences:
-            options["stop"] = stop_sequences
-
-        request_data = {
+        request_data: dict[str, Any] = {
             "model": self._model,
             "messages": ollama_messages,
             "stream": False,
@@ -281,29 +212,19 @@ class OllamaAdapter(BaseLLMAdapter):
         try:
             response = await client.post("/api/chat", json=request_data)
             response.raise_for_status()
-
             data = response.json()
-
-            # Extract response
-            content = data.get("message", {}).get("content", "")
-
-            prompt_tokens = data.get("prompt_eval_count", 0)
-            completion_tokens = data.get("eval_count", 0)
+            message = data.get("message", {}) if isinstance(data, dict) else {}
 
             return LLMResponse(
-                content=content,
-                model=data.get("model", self._model),
+                content=str(message.get("content", "")),
+                model=str(data.get("model", self._model)),
                 provider="ollama",
-                usage={
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": prompt_tokens + completion_tokens,
-                },
-                finish_reason=data.get("done_reason", "stop"),
+                usage=self._build_usage(data),
+                finish_reason=str(data.get("done_reason", "stop") or "stop"),
+                metadata=self._build_metadata(data),
             )
-
         except Exception as e:
-            logger.error(f"Ollama chat generation failed: {e}")
+            logger.error("Ollama chat generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def stream_generate(
@@ -315,144 +236,90 @@ class OllamaAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> AsyncIterator[str]:
-        """Stream generate tokens.
-
-        Args:
-            prompt: Input prompt
-            max_tokens: Maximum tokens
-            temperature: Sampling temperature
-            system_prompt: System prompt
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Yields:
-            Generated tokens as strings
-        """
         client = await self._get_client()
+        options = self._build_options(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop_sequences=stop_sequences,
+            kwargs=kwargs,
+        )
 
-        options = {
-            "temperature": temperature
-            if temperature is not None
-            else self._default_options["temperature"],
+        request_data: dict[str, Any] = {
+            "model": self._model,
+            "prompt": prompt,
+            "stream": True,
+            "options": options,
         }
-
-        if max_tokens:
-            options["num_predict"] = max_tokens
-
-        if stop_sequences:
-            options["stop"] = stop_sequences
-
-        request_data = {"model": self._model, "prompt": prompt, "stream": True, "options": options}
-
         if system_prompt:
             request_data["system"] = system_prompt
 
         try:
-            import json
-
             async with client.stream("POST", "/api/generate", json=request_data) as response:
                 response.raise_for_status()
-
                 async for line in response.aiter_lines():
-                    if line:
-                        try:
-                            data = json.loads(line)
-                            if "response" in data:
-                                yield data["response"]
-                            if data.get("done"):
-                                break
-                        except json.JSONDecodeError:
-                            continue
-
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    chunk = data.get("response", "")
+                    if isinstance(chunk, str) and chunk:
+                        yield chunk
+                    if data.get("done"):
+                        break
         except Exception as e:
-            logger.error(f"Ollama stream generation failed: {e}")
+            logger.error("Ollama stream generation failed | model=%s | error=%s", self._model, e)
             raise
 
     async def count_tokens(self, text: str) -> int:
-        """Count tokens (approximate).
-
-        Ollama doesn't provide a standalone tokenizer API,
-        so we estimate based on typical tokenization.
-
-        Args:
-            text: Text to tokenize
-
-        Returns:
-            Estimated token count
-        """
-        # Rough estimate: ~4 characters per token
-        return len(text) // 4
+        return max(1, len(text) // 4)
 
     async def validate_connection(self) -> bool:
-        """Validate connection to Ollama server.
-
-        Returns:
-            True if server is accessible and model available
-        """
         try:
             client = await self._get_client()
-
-            # Check server is up
             response = await client.get("/api/tags")
             response.raise_for_status()
-
-            # Check model is available
             data = response.json()
-            models = [m.get("name", "") for m in data.get("models", [])]
-
-            # Check if our model (or a variant) is available
+            models = [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
             model_base = self._model.split(":")[0]
             available = any(model_base in m for m in models)
-
             if not available:
-                logger.warning(f"Model {self._model} not found. Available: {models}")
+                logger.warning(
+                    "Ollama model not found | requested=%s | available=%s", self._model, models
+                )
                 return False
-
             return True
-
         except Exception as e:
-            logger.error(f"Ollama connection validation failed: {e}")
+            logger.error(
+                "Ollama connection validation failed | model=%s | error=%s", self._model, e
+            )
             return False
 
     async def list_models(self) -> list[str]:
-        """List available models on Ollama server.
-
-        Returns:
-            List of available model names
-        """
         try:
             client = await self._get_client()
             response = await client.get("/api/tags")
             response.raise_for_status()
-
             data = response.json()
-            return [m.get("name", "") for m in data.get("models", [])]
-
+            return [m.get("name", "") for m in data.get("models", []) if isinstance(m, dict)]
         except Exception as e:
-            logger.error(f"Failed to list Ollama models: {e}")
+            logger.error("Failed to list Ollama models | error=%s", e)
             return []
 
     async def pull_model(self, model_name: str) -> bool:
-        """Pull a model from Ollama registry.
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise OllamaAdapterError("model_name must be a non-empty string")
 
-        Args:
-            model_name: Model to pull (e.g., "llama3:8b")
-
-        Returns:
-            True if pull successful
-        """
         try:
             client = await self._get_client()
-
             response = await client.post(
                 "/api/pull",
                 json={"name": model_name},
-                timeout=None,  # Pulling can take a long time
+                timeout=None,
             )
             response.raise_for_status()
-
             return True
-
         except Exception as e:
-            logger.error(f"Failed to pull model {model_name}: {e}")
+            logger.error("Failed to pull Ollama model | model=%s | error=%s", model_name, e)
             return False

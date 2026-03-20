@@ -142,7 +142,7 @@ make pipeline
 make build-index
 ```
 
-**Input:** `output/{study}/clean/jsonl/datasets/cleaned/*.jsonl`
+**Input:** `output/{study}/trio_bundle/datasets/*.jsonl`
 **Output:** Chunks ready for indexing by an external search backend
 
 #### Architecture Overview
@@ -517,3 +517,271 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - **Pipeline**: Complete end-to-end workflow with error recovery
 
 This project is part of the RePORTaLiN (Report India Clinical Study) consortium.
+
+# RePORTaLiN
+
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Status](https://img.shields.io/badge/status-beta-blue.svg)](https://github.com/solomonsjoseph/RePORTaLiN)
+
+A single-study, privacy-first, local-first RAG system for clinical research data.
+
+RePORTaLiN is built for one already-existing study under `data/raw/{STUDY_NAME}/`. It extracts study artifacts, sanitizes PHI, builds a deterministic variable registry, chunks clean evidence, builds a FAISS index, and serves grounded question answering through FastAPI and Streamlit.
+
+## What it does
+
+- Loads one study from `data/raw/{STUDY_NAME}/`
+- Extracts tabular datasets, study PDFs, and dictionary mappings
+- Sanitizes sensitive dataset output before any retrieval/indexing step
+- Writes processed artifacts under `output/{STUDY_NAME}/...`
+- Builds a variable registry and form schemas
+- Chunks clean evidence and builds a study-scoped FAISS index
+- Serves retrieval-backed answers through API and UI
+
+## Current runtime scope
+
+- **Mode:** single-study only
+- **Deployment style:** local-first
+- **LLM providers:** OpenAI, Anthropic, Google, Ollama, LlamaCpp
+- **PHI jurisdiction support in the active runtime:** India (`IN`) and United States (`US`)
+- **Security model:** privacy-first with encrypted keyvault mappings and audit output
+
+## Quick start
+
+### Prerequisites
+
+- Python 3.11+
+- `uv`
+
+### Install and run
+
+```bash
+# Install uv if needed
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Clone the repository
+git clone https://github.com/solomonsjoseph/RePORTaLiN.git
+cd RePORTaLiN
+
+# Sync dependencies
+uv sync
+
+# Configure your provider in config/config.yaml or environment variables
+# Example:
+# export OPENAI_API_KEY="..."
+
+# Run the full local stack
+make quickstart
+```
+
+Expected local endpoints:
+
+- FastAPI: `http://localhost:8000`
+- FastAPI docs: `http://localhost:8000/docs`
+- Streamlit: `http://localhost:8501`
+
+## Core commands
+
+```bash
+make quickstart    # Sync deps -> pipeline -> index -> API + UI
+make local         # Launch FastAPI + Streamlit
+
+make pipeline      # Extract -> sanitize -> registry -> chunk
+make build-index   # Build FAISS index from clean chunks
+
+make serve         # FastAPI only
+make app           # Streamlit only
+
+make test          # Pytest suite
+make lint          # Ruff check + format
+make ci            # lint -> typecheck -> test
+make verify        # Local readiness checks
+make docs          # Build Sphinx docs
+
+make clean         # Remove caches, sessions, stale logs
+make nuke          # Remove venv, outputs, indexes
+make version       # Show version + environment info
+```
+
+## Data flow
+
+```text
+raw study files
+  data/raw/{STUDY_NAME}/
+      ├── datasets/
+      ├── annotated_pdfs/
+      └── data_dictionary/
+
+        ↓ extract
+
+sensitive extraction workspace
+  output/{STUDY_NAME}/datasets/
+
+        ↓ sanitize
+
+clean study artifacts
+  output/{STUDY_NAME}/clean/
+      ├── jsonl/
+      │   ├── datasets/cleaned/
+      │   ├── data_dictionary_mappings/
+      │   ├── pdf_extractions/
+      │   └── trio_bundle/
+      ├── audit/
+      └── variables/
+
+        ↓ chunk + index
+
+retrieval artifacts
+  output/{STUDY_NAME}/chunks/
+  output/{STUDY_NAME}/index/
+```
+
+## Project structure
+
+```text
+RePORTaLiN/
+├── main.py
+├── config.py
+├── config/
+│   └── config.yaml
+├── __version__.py
+├── scripts/
+│   ├── __init__.py
+│   ├── artifact_versions.py
+│   ├── extraction/
+│   │   ├── extract_dataset.py
+│   │   ├── extract_pdf_data.py
+│   │   └── load_dictionary.py
+│   ├── security/
+│   ├── variables/
+│   ├── vector_db/
+│   ├── rag/
+│   ├── llm/
+│   ├── api/
+│   └── utils/
+├── app/
+│   ├── main.py
+│   ├── components/
+│   └── pages/
+├── data/
+│   └── raw/
+├── output/
+├── tests/
+└── docs/
+    └── sphinx/
+```
+
+## Configuration
+
+Primary configuration lives in:
+
+- `config.py` for canonical runtime paths and defaults
+- `config/config.yaml` for project-level runtime settings
+- environment variables for secrets and deployment-specific overrides
+
+Important environment variables include:
+
+```bash
+LLM_PROVIDER=
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+GOOGLE_API_KEY=
+OLLAMA_BASE_URL=
+GGUF_MODEL_PATH=
+STUDY_NAME=
+PHI_JURISDICTION=
+LOG_LEVEL=
+```
+
+See `.env.example` for the supported override surface.
+
+## Security boundaries
+
+- Raw study files remain under `data/raw/`
+- Processed artifacts belong under `output/`
+- Clean retrieval/indexing input comes only from the clean zone
+- Encrypted mappings are stored under `output/{STUDY_NAME}/keyvault/`
+- Query-time PHI gate blocks unsafe prompts and unsafe retrieved evidence
+
+## Testing
+
+```bash
+make test
+```
+
+Tests cover:
+
+- extraction
+- sanitization
+- keyvault and zone guards
+- variable registry and matching
+- evidence retrieval and query pipeline
+- FastAPI endpoints
+- Streamlit session/UI structure
+
+## Documentation
+
+Build docs locally:
+
+```bash
+cd docs/sphinx
+make html
+```
+
+Open:
+
+- macOS: `open _build/html/index.html`
+- Linux: `xdg-open _build/html/index.html`
+- Windows: `start _build/html/index.html`
+
+## Troubleshooting
+
+### Missing dependencies
+
+```bash
+uv sync
+```
+
+### No study detected
+
+Ensure this exists:
+
+```text
+data/raw/{STUDY_NAME}/
+    datasets/
+    annotated_pdfs/
+    data_dictionary/
+```
+
+### Index missing
+
+Run:
+
+```bash
+make pipeline
+make build-index
+```
+
+### Provider errors
+
+Confirm that:
+
+- `llm.provider` in `config/config.yaml` matches your intended provider
+- the required API key or local model path is set
+
+## Versioning
+
+The canonical repository version lives in `__version__.py`.
+
+```bash
+make version
+```
+
+## License
+
+MIT. See `LICENSE`.
+
+## Support
+
+- Issues: `https://github.com/solomonsjoseph/RePORTaLiN/issues`
+- Docs: `docs/sphinx/`

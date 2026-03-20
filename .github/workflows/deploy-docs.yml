@@ -19,11 +19,23 @@ on:
     branches:
       - main
       - master
+    paths:
+      - 'docs/**'
+      - 'scripts/**'
+      - '__version__.py'
+      - 'main.py'
+      - 'config.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
 concurrency:
-  group: "pages"
+  group: deploy-docs-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -31,15 +43,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-
-      - name: Set up Python 3.13
-        run: uv python install 3.13
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+          enable-cache: true
 
       - name: Install system dependencies
         run: |
@@ -47,19 +59,18 @@ jobs:
           sudo apt-get install -y make
 
       - name: Install Python dependencies
-        run: uv sync
+        run: uv sync --all-groups
 
       - name: Build documentation with Sphinx
         run: |
-          cd docs/sphinx && make clean html
-        continue-on-error: false
+          cd docs/sphinx
+          make clean
+          make html
 
-      - name: Upload documentation artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
         with:
-          name: documentation
           path: docs/sphinx/_build/html
-          retention-days: 7
 
   deploy:
     needs: build
@@ -71,20 +82,13 @@ jobs:
       pages: write
       id-token: write
 
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
-      - name: Download artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: documentation
-          path: ./docs_build
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
-
-      - name: Upload to GitHub Pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: './docs_build'
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Deploy to GitHub Pages
         id: deployment

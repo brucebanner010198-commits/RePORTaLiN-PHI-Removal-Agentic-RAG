@@ -1,51 +1,28 @@
-"""Google AI adapter for Gemini model inference.
+"""Canonical Google adapter for RePORTaLiN.
 
-This module implements the BaseLLMAdapter interface for Google's Generative AI API,
-enabling cloud-based inference with Gemini Pro and Gemini Ultra models.
+This module implements the ``BaseLLMAdapter`` interface for Google's current
+Gen AI Python SDK. It is the active cloud-provider adapter for Gemini models in
+the single-study, privacy-first, local-first runtime.
 
-Architecture:
-    The GoogleAdapter wraps the Google Generative AI Python client to provide:
+Supported capabilities:
+- async text generation via ``client.aio.models.generate_content``
+- async chat generation via ``client.aio.chats.create(...).send_message``
+- async streaming via ``client.aio.models.generate_content_stream``
+- token counting via ``client.aio.models.count_tokens``
+- fail-fast configuration validation and lazy SDK initialization
 
-    1. Content generation via Google AI API
-    2. Streaming generation support
-    3. Token counting with Google's tokenizer
-    4. Multi-modal support (text, images)
-
-Key Features:
-    - Full Google AI API support
-    - Async streaming generation
-    - Native token counting
-    - Long context window (up to 1M tokens with Gemini 1.5)
-    - Safety settings configuration
-
-Configuration:
-    - api_key: Google AI API key (required)
-    - model: Model name (e.g., "gemini-pro", "gemini-1.5-pro")
-    - safety_settings: Safety threshold settings
-
-Environment Variables:
-    - GOOGLE_API_KEY: API key
-    - GOOGLE_MODEL: Default model name
-
-Usage:
-    >>> from scripts.llm.google_adapter import GoogleAdapter
-    >>>
-    >>> adapter = GoogleAdapter(
-    ...     api_key="AIza...",
-    ...     model="gemini-1.5-pro"
-    ... )
-    >>>
-    >>> # Generate text
-    >>> response = await adapter.generate("What is tuberculosis?")
-    >>> print(response.content)
-
-See Also:
-    - scripts/llm/base_adapter.py: Base adapter interface
-    - config.py: LLM provider configuration
+Design rules:
+- API keys must never be logged.
+- System prompts must use structured generation config where supported.
+- Response text extraction and usage extraction must be deterministic.
+- SDK/API failures must be logged clearly without leaking secrets.
 """
+
+from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 from scripts.utils import logging_system as log
 
@@ -53,28 +30,16 @@ from .base_adapter import BaseLLMAdapter, LLMMessage, LLMProvider, LLMResponse
 
 logger = log.get_logger(__name__)
 
-__all__ = ["GoogleAdapter"]
+__all__ = ["GoogleAdapter", "GoogleAdapterError"]
+
+
+class GoogleAdapterError(ValueError):
+    """Raised when Google adapter configuration or message structure is invalid."""
 
 
 class GoogleAdapter(BaseLLMAdapter):
-    """Google AI adapter for Gemini model inference.
+    """Google Gemini adapter for cloud inference."""
 
-    This adapter provides cloud LLM inference using Google's Generative AI API,
-    supporting Gemini Pro and Gemini 1.5 Pro models.
-
-    Attributes:
-        api_key: Google AI API key
-        model: Model name (e.g., "gemini-1.5-pro")
-
-    Example:
-        >>> adapter = GoogleAdapter(
-        ...     api_key="AIza...",
-        ...     model="gemini-1.5-pro"
-        ... )
-        >>> response = await adapter.generate("Hello!")
-    """
-
-    # Default model
     DEFAULT_MODEL = "gemini-1.5-pro"
 
     def __init__(
@@ -84,30 +49,15 @@ class GoogleAdapter(BaseLLMAdapter):
         base_url: str | None = None,
         timeout: int = 60,
         max_retries: int = 3,
-        safety_settings: dict | None = None,
+        safety_settings: list[dict[str, Any]] | None = None,
         **kwargs,
-    ):
-        """Initialize Google AI adapter.
-
-        Args:
-            api_key: Google AI API key (default: from env GOOGLE_API_KEY)
-            model: Model name (default: gemini-1.5-pro)
-            base_url: Not used (Google doesn't support custom endpoints)
-            timeout: Request timeout in seconds
-            max_retries: Retry attempts on failure
-            safety_settings: Safety threshold configuration
-            **kwargs: Additional options
-        """
-        # Get from environment if not provided
+    ) -> None:
         self._api_key = api_key or os.environ.get("GOOGLE_API_KEY")
         self._model_name = model or os.environ.get("GOOGLE_MODEL", self.DEFAULT_MODEL)
         self._safety_settings = safety_settings
+        self._client = None
+        self._types = None
 
-        # Lazy-loaded client
-        self._model = None
-        self._configured = False
-
-        # Initialize base class
         super().__init__(
             api_key=self._api_key,
             model=self._model_name,
@@ -118,42 +68,116 @@ class GoogleAdapter(BaseLLMAdapter):
 
     @property
     def provider(self) -> LLMProvider:
-        """Return provider identifier."""
         return LLMProvider.GOOGLE
 
     def _validate_config(self) -> None:
-        """Validate adapter configuration.
-
-        Raises:
-            ValueError: If API key not provided
-        """
         if not self._api_key:
-            raise ValueError(
-                "Google AI API key not provided. Set GOOGLE_API_KEY "
-                "environment variable or pass api_key to constructor."
+            raise GoogleAdapterError(
+                "Google AI API key not provided. Set GOOGLE_API_KEY or pass api_key explicitly."
             )
 
-    def _get_model(self):
-        """Get or create Generative Model (lazy initialization)."""
-        if self._model is None:
+    def _extract_text(self, response: Any) -> str:
+        text = getattr(response, "text", None)
+        if isinstance(text, str) and text:
+            return text
+
+        parts: list[str] = []
+        for candidate in getattr(response, "candidates", []) or []:
+            content = getattr(candidate, "content", None)
+            for part in getattr(content, "parts", []) or []:
+                part_text = getattr(part, "text", None)
+                if isinstance(part_text, str) and part_text:
+                    parts.append(part_text)
+        return "".join(parts)
+
+    def _build_usage(self, response: Any) -> dict[str, int]:
+        usage = getattr(response, "usage_metadata", None)
+        if usage is None:
+            return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        return {
+            "prompt_tokens": int(getattr(usage, "prompt_token_count", 0) or 0),
+            "completion_tokens": int(getattr(usage, "candidates_token_count", 0) or 0),
+            "total_tokens": int(getattr(usage, "total_token_count", 0) or 0),
+        }
+
+    def _build_generation_config(
+        self,
+        *,
+        max_tokens: int,
+        temperature: float,
+        system_prompt: str | None = None,
+        stop_sequences: list[str] | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+    ) -> Any:
+        types = self._get_types_module()
+        config_kwargs: dict[str, Any] = {
+            "max_output_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if system_prompt:
+            config_kwargs["system_instruction"] = system_prompt
+        if stop_sequences:
+            config_kwargs["stop_sequences"] = stop_sequences
+        if top_p is not None:
+            config_kwargs["top_p"] = top_p
+        if top_k is not None:
+            config_kwargs["top_k"] = top_k
+        if self._safety_settings:
+            config_kwargs["safety_settings"] = self._safety_settings
+        return types.GenerateContentConfig(**config_kwargs)
+
+    def _validate_messages(self, messages: list[LLMMessage]) -> tuple[str | None, list[Any]]:
+        types = self._get_types_module()
+        system_parts: list[str] = []
+        contents: list[Any] = []
+
+        for msg in messages:
+            if msg.role == "system":
+                system_parts.append(msg.content)
+                continue
+            if msg.role == "user":
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[types.Part.from_text(text=msg.content)],
+                    )
+                )
+                continue
+            if msg.role == "assistant":
+                contents.append(
+                    types.Content(
+                        role="model",
+                        parts=[types.Part.from_text(text=msg.content)],
+                    )
+                )
+                continue
+            raise GoogleAdapterError(
+                f"Unsupported Google chat role: {msg.role}. Only 'system', 'user', and 'assistant' are supported."
+            )
+
+        system_prompt = "\n\n".join(part for part in system_parts if part)
+        return (system_prompt or None), contents
+
+    def _get_types_module(self):
+        if self._types is None:
             try:
-                import google.generativeai as genai
-            except ImportError:
-                raise ImportError("google-generativeai package is required. Run: uv sync") from None
+                from google.genai import types
+            except ImportError as exc:
+                raise ImportError("google-genai package is required. Run: uv sync") from exc
+            self._types = types
+        return self._types
 
-            # Configure API key
-            if not self._configured:
-                genai.configure(api_key=self._api_key)
-                self._configured = True
+    def _get_client(self):
+        if self._client is None:
+            try:
+                from google import genai
+            except ImportError as exc:
+                raise ImportError("google-genai package is required. Run: uv sync") from exc
 
-            # Create model
-            model_kwargs = {}
-            if self._safety_settings:
-                model_kwargs["safety_settings"] = self._safety_settings
-
-            self._model = genai.GenerativeModel(model_name=self._model_name, **model_kwargs)
-
-        return self._model
+            client_kwargs: dict[str, Any] = {"api_key": self._api_key}
+            self._client = genai.Client(**client_kwargs)
+        return self._client
 
     async def generate(
         self,
@@ -164,81 +188,53 @@ class GoogleAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate text from prompt.
+        client = self._get_client()
 
-        Args:
-            prompt: Input prompt text
-            max_tokens: Maximum tokens to generate (default: 1024)
-            temperature: Sampling temperature (default: 0.7)
-            system_prompt: System prompt to prepend
-            stop_sequences: Stop generation sequences
-            **kwargs: Additional generation parameters
+        if max_tokens is not None and max_tokens <= 0:
+            raise GoogleAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 2.0):
+            raise GoogleAdapterError("temperature must be between 0.0 and 2.0 for Google")
 
-        Returns:
-            LLMResponse with generated content
-        """
-        model = self._get_model()
-
-        # Build full prompt with system
-        full_prompt = prompt
-        if system_prompt:
-            full_prompt = f"{system_prompt}\n\n{prompt}"
-
-        # Set defaults
         max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
-
-        # Configure generation
-        generation_config = {
-            "max_output_tokens": max_tokens,
-            "temperature": temperature,
-        }
-
-        if stop_sequences:
-            generation_config["stop_sequences"] = stop_sequences
-
-        if kwargs.get("top_p"):
-            generation_config["top_p"] = kwargs["top_p"]
-        if kwargs.get("top_k"):
-            generation_config["top_k"] = kwargs["top_k"]
+        temperature = 0.7 if temperature is None else temperature
+        config_obj = self._build_generation_config(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            system_prompt=system_prompt,
+            stop_sequences=stop_sequences,
+            top_p=kwargs.get("top_p"),
+            top_k=kwargs.get("top_k"),
+        )
 
         try:
-            response = await model.generate_content_async(
-                full_prompt, generation_config=generation_config
+            response = await client.aio.models.generate_content(
+                model=self._model_name,
+                contents=prompt,
+                config=config_obj,
             )
-
-            # Extract response
-            content = response.text if response.text else ""
-
-            # Get usage metadata if available
-            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-
-            if hasattr(response, "usage_metadata"):
-                usage = {
-                    "prompt_tokens": getattr(response.usage_metadata, "prompt_token_count", 0),
-                    "completion_tokens": getattr(
-                        response.usage_metadata, "candidates_token_count", 0
-                    ),
-                    "total_tokens": getattr(response.usage_metadata, "total_token_count", 0),
-                }
-
-            # Determine finish reason
+            content = self._extract_text(response)
             finish_reason = "stop"
-            if response.candidates:
-                candidate = response.candidates[0]
-                if hasattr(candidate, "finish_reason"):
-                    finish_reason = str(candidate.finish_reason.name).lower()
+            candidates = getattr(response, "candidates", None) or []
+            if candidates:
+                candidate = candidates[0]
+                reason = getattr(candidate, "finish_reason", None)
+                if reason is not None:
+                    finish_reason = getattr(reason, "name", str(reason)).lower()
 
             return LLMResponse(
                 content=content,
                 model=self._model_name,
                 provider="google",
-                usage=usage,
+                usage=self._build_usage(response),
                 finish_reason=finish_reason,
+                metadata={"response_id": getattr(response, "response_id", "")},
             )
-
         except Exception as e:
-            logger.error(f"Google AI generation failed: {e}")
+            logger.error(
+                "Google generation failed | model=%s | error=%s",
+                self._model_name,
+                e,
+            )
             raise
 
     async def generate_chat(
@@ -249,81 +245,65 @@ class GoogleAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> LLMResponse:
-        """Generate response from chat messages.
+        client = self._get_client()
+        system_prompt, contents = self._validate_messages(messages)
 
-        Args:
-            messages: List of LLMMessage objects
-            max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Returns:
-            LLMResponse with generated content
-        """
-        model = self._get_model()
-
-        # Extract system prompt and convert messages
-        system_prompt = None
-        chat_history = []
-
-        for msg in messages:
-            if msg.role == "system":
-                system_prompt = msg.content
-            elif msg.role == "user":
-                chat_history.append({"role": "user", "parts": [msg.content]})
-            elif msg.role == "assistant":
-                chat_history.append({"role": "model", "parts": [msg.content]})
+        if not contents:
+            raise GoogleAdapterError(
+                "Google chat generation requires at least one user or assistant message"
+            )
+        if max_tokens is not None and max_tokens <= 0:
+            raise GoogleAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 2.0):
+            raise GoogleAdapterError("temperature must be between 0.0 and 2.0 for Google")
 
         max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
-
-        generation_config = {
-            "max_output_tokens": max_tokens,
-            "temperature": temperature,
-        }
-
-        if stop_sequences:
-            generation_config["stop_sequences"] = stop_sequences
+        temperature = 0.7 if temperature is None else temperature
+        config_obj = self._build_generation_config(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            system_prompt=system_prompt,
+            stop_sequences=stop_sequences,
+            top_p=kwargs.get("top_p"),
+            top_k=kwargs.get("top_k"),
+        )
 
         try:
-            # Create chat with history
-            chat = model.start_chat(history=chat_history[:-1] if len(chat_history) > 1 else [])
+            if contents[-1].role != "user":
+                raise GoogleAdapterError(
+                    "Google chat generation requires the last non-system message to be from the user"
+                )
 
-            # Get last user message
-            last_message = chat_history[-1]["parts"][0] if chat_history else ""
-
-            # Add system prompt if present
-            if system_prompt:
-                last_message = f"{system_prompt}\n\n{last_message}"
-
-            response = await chat.send_message_async(
-                last_message, generation_config=generation_config
+            history = contents[:-1]
+            last_message = contents[-1].parts[0].text
+            chat = client.aio.chats.create(
+                model=self._model_name,
+                history=history,
+                config=config_obj,
             )
+            response = await chat.send_message(last_message)
 
-            content = response.text if response.text else ""
-
-            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-
-            if hasattr(response, "usage_metadata"):
-                usage = {
-                    "prompt_tokens": getattr(response.usage_metadata, "prompt_token_count", 0),
-                    "completion_tokens": getattr(
-                        response.usage_metadata, "candidates_token_count", 0
-                    ),
-                    "total_tokens": getattr(response.usage_metadata, "total_token_count", 0),
-                }
+            candidates = getattr(response, "candidates", None) or []
+            finish_reason = "stop"
+            if candidates:
+                reason = getattr(candidates[0], "finish_reason", None)
+                if reason is not None:
+                    finish_reason = getattr(reason, "name", str(reason)).lower()
 
             return LLMResponse(
-                content=content,
+                content=self._extract_text(response),
                 model=self._model_name,
                 provider="google",
-                usage=usage,
-                finish_reason="stop",
+                usage=self._build_usage(response),
+                finish_reason=finish_reason,
+                metadata={"response_id": getattr(response, "response_id", "")},
             )
-
         except Exception as e:
-            logger.error(f"Google AI chat generation failed: {e}")
+            logger.error(
+                "Google chat generation failed | model=%s | error=%s",
+                self._model_name,
+                e,
+            )
             raise
 
     async def stream_generate(
@@ -335,83 +315,65 @@ class GoogleAdapter(BaseLLMAdapter):
         stop_sequences: list[str] | None = None,
         **kwargs,
     ) -> AsyncIterator[str]:
-        """Stream generate tokens.
+        client = self._get_client()
 
-        Args:
-            prompt: Input prompt
-            max_tokens: Maximum tokens
-            temperature: Sampling temperature
-            system_prompt: System prompt
-            stop_sequences: Stop sequences
-            **kwargs: Additional parameters
-
-        Yields:
-            Generated tokens as strings
-        """
-        model = self._get_model()
-
-        full_prompt = prompt
-        if system_prompt:
-            full_prompt = f"{system_prompt}\n\n{prompt}"
+        if max_tokens is not None and max_tokens <= 0:
+            raise GoogleAdapterError("max_tokens must be > 0")
+        if temperature is not None and not (0.0 <= temperature <= 2.0):
+            raise GoogleAdapterError("temperature must be between 0.0 and 2.0 for Google")
 
         max_tokens = max_tokens or 1024
-        temperature = temperature if temperature is not None else 0.7
-
-        generation_config = {
-            "max_output_tokens": max_tokens,
-            "temperature": temperature,
-        }
-
-        if stop_sequences:
-            generation_config["stop_sequences"] = stop_sequences
+        temperature = 0.7 if temperature is None else temperature
+        config_obj = self._build_generation_config(
+            max_tokens=max_tokens,
+            temperature=temperature,
+            system_prompt=system_prompt,
+            stop_sequences=stop_sequences,
+            top_p=kwargs.get("top_p"),
+            top_k=kwargs.get("top_k"),
+        )
 
         try:
-            response = await model.generate_content_async(
-                full_prompt, generation_config=generation_config, stream=True
+            stream = await client.aio.models.generate_content_stream(
+                model=self._model_name,
+                contents=prompt,
+                config=config_obj,
             )
-
-            async for chunk in response:
-                if chunk.text:
-                    yield chunk.text
-
+            async for chunk in stream:
+                text = getattr(chunk, "text", None)
+                if isinstance(text, str) and text:
+                    yield text
         except Exception as e:
-            logger.error(f"Google AI stream generation failed: {e}")
+            logger.error(
+                "Google stream generation failed | model=%s | error=%s",
+                self._model_name,
+                e,
+            )
             raise
 
     async def count_tokens(self, text: str) -> int:
-        """Count tokens using Google's tokenizer.
-
-        Args:
-            text: Text to tokenize
-
-        Returns:
-            Token count
-        """
+        client = self._get_client()
         try:
-            model = self._get_model()
-            result = await model.count_tokens_async(text)
-            return result.total_tokens
+            result = await client.aio.models.count_tokens(
+                model=self._model_name,
+                contents=text,
+            )
+            return int(getattr(result, "total_tokens", 0) or 0)
         except Exception as e:
-            logger.warning(f"Token counting failed: {e}")
-            # Fallback estimate
-            return len(text) // 4
+            logger.warning("Google token counting failed for model=%s: %s", self._model_name, e)
+            return max(1, len(text) // 4)
 
     async def validate_connection(self) -> bool:
-        """Validate API connection.
-
-        Returns:
-            True if connection successful
-        """
         try:
-            model = self._get_model()
-
-            # Quick test with minimal tokens
-            response = await model.generate_content_async(
-                "Hi", generation_config={"max_output_tokens": 5}
+            client = self._get_client()
+            response = await client.aio.models.generate_content(
+                model=self._model_name,
+                contents="Hi",
+                config=self._build_generation_config(max_tokens=5, temperature=0.0),
             )
-
-            return bool(response.text)
-
+            return bool(self._extract_text(response))
         except Exception as e:
-            logger.error(f"Google AI connection validation failed: {e}")
+            logger.error(
+                "Google connection validation failed | model=%s | error=%s", self._model_name, e
+            )
             return False

@@ -1,11 +1,16 @@
-"""Step 6 — Strengthen evaluation: Plot/table suggestion validation.
+"""Suggestion-validation and warning-generation tests for the active query pipeline.
 
-Tests for (main.instructions.md §6, §7, §8.2):
-  * Plot/table suggestions must be validated against the registry.
-  * Suggestions with all-hallucinated variables are dropped entirely.
-  * Suggestions with mixed real/fake variables keep only real ones.
-  * Warning generation for suggestions with insufficient variables.
-  * Deterministic variable warning computation in full pipeline context.
+These tests verify:
+- plot/table suggestions are filtered against the registry
+- all-hallucinated suggestions are dropped entirely
+- mixed suggestions keep only real variables
+- variable warnings reflect the live registry-driven contract
+- insufficient-evidence behavior remains deterministic
+
+Why this shape is correct:
+- ``unittest.mock.patch`` must target the namespace where the object is looked up.
+- Pipeline behavior should be tested separately from FastAPI endpoint wiring.
+- The test contract must match the live query pipeline, not the retired Step 6 wording.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from scripts.security.phi_gate import PHIGateResult
 
 
 def _reg(var: str, d: bool = True, ds: bool = True, p: bool = True) -> dict:
+    """Create one minimal registry record."""
     return {
         "variable": var,
         "label": var.lower(),
@@ -35,20 +41,33 @@ def _reg(var: str, d: bool = True, ds: bool = True, p: bool = True) -> dict:
 
 
 def _make_registry(tmp_path: Path, regs: list[dict]) -> Path:
+    """Create a temporary registry directory with variables.jsonl."""
     reg_dir = tmp_path / "registry"
     reg_dir.mkdir(exist_ok=True)
     (reg_dir / "variables.jsonl").write_text(
-        "\n".join(json.dumps(r) for r in regs) + "\n",
+        "\n".join(json.dumps(record) for record in regs) + "\n",
         encoding="utf-8",
     )
     return reg_dir
 
 
 def _fake_evidence(text: str = "AGE and SEX data.", chunk_id: str = "c1"):
+    """Create a deterministic one-chunk evidence block for pipeline tests."""
     from scripts.rag.evidence_retriever import EvidenceBlock, EvidenceChunk
 
     return EvidenceBlock(
-        chunks=(EvidenceChunk(chunk_id, text, 0.9, "f.jsonl", "dataset", 0, 0, ""),),
+        chunks=(
+            EvidenceChunk(
+                chunk_id=chunk_id,
+                text=text,
+                score=0.9,
+                source_file="f.jsonl",
+                source_type="dataset",
+                record_index=0,
+                chunk_seq=0,
+                doc_id="",
+            ),
+        ),
         query="test",
     )
 
@@ -62,7 +81,6 @@ class TestSuggestionValidation:
     """Suggestions must be validated against the variable registry."""
 
     def test_valid_suggestion_kept(self, tmp_path: Path) -> None:
-        """Suggestion with all-real variables is kept."""
         mock_env = _make_registry(tmp_path, [_reg("AGE"), _reg("SEX")])
         llm_response = json.dumps(
             {
@@ -70,24 +88,29 @@ class TestSuggestionValidation:
                 "citations": [{"chunk_id": "c1", "reason": "data"}],
                 "variables_used": ["AGE"],
                 "plot_table_suggestions": [
-                    {"type": "plot", "variables": ["AGE", "SEX"], "description": "Age by sex"},
+                    {"type": "plot", "variables": ["AGE", "SEX"], "description": "Age by sex"}
                 ],
             }
         )
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
         assert len(result.plot_table_suggestions) == 1
         assert set(result.plot_table_suggestions[0].variables) == {"AGE", "SEX"}
 
     def test_hallucinated_suggestion_variables_stripped(self, tmp_path: Path) -> None:
-        """Suggestion with mix of real/fake vars → fake stripped, real kept."""
         mock_env = _make_registry(tmp_path, [_reg("AGE"), _reg("SEX")])
         llm_response = json.dumps(
             {
@@ -99,24 +122,29 @@ class TestSuggestionValidation:
                         "type": "plot",
                         "variables": ["AGE", "FAKE_VAR", "ANOTHER_FAKE"],
                         "description": "Mixed suggestion",
-                    },
+                    }
                 ],
             }
         )
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
         assert len(result.plot_table_suggestions) == 1
         assert result.plot_table_suggestions[0].variables == ["AGE"]
 
     def test_all_hallucinated_suggestion_dropped(self, tmp_path: Path) -> None:
-        """Suggestion with ONLY fake vars → entire suggestion dropped."""
         mock_env = _make_registry(tmp_path, [_reg("AGE"), _reg("SEX")])
         llm_response = json.dumps(
             {
@@ -128,23 +156,28 @@ class TestSuggestionValidation:
                         "type": "plot",
                         "variables": ["FAKE_VAR1", "FAKE_VAR2"],
                         "description": "All fake",
-                    },
+                    }
                 ],
             }
         )
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        assert len(result.plot_table_suggestions) == 0
+        assert result.plot_table_suggestions == []
 
     def test_multiple_suggestions_mixed_validity(self, tmp_path: Path) -> None:
-        """Multiple suggestions: valid kept, all-fake dropped."""
         mock_env = _make_registry(tmp_path, [_reg("AGE"), _reg("SEX")])
         llm_response = json.dumps(
             {
@@ -161,21 +194,25 @@ class TestSuggestionValidation:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        # Valid and partial kept, all-fake dropped
         assert len(result.plot_table_suggestions) == 2
-        descs = [s.description for s in result.plot_table_suggestions]
-        assert "Valid" in descs
-        assert "Partial" in descs
-        assert "Invalid" not in descs
+        descriptions = [suggestion.description for suggestion in result.plot_table_suggestions]
+        assert "Valid" in descriptions
+        assert "Partial" in descriptions
+        assert "Invalid" not in descriptions
 
     def test_empty_suggestions_list(self, tmp_path: Path) -> None:
-        """LLM returns no suggestions → empty list."""
         mock_env = _make_registry(tmp_path, [_reg("AGE")])
         llm_response = json.dumps(
             {
@@ -188,11 +225,17 @@ class TestSuggestionValidation:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
         assert result.plot_table_suggestions == []
 
@@ -203,10 +246,9 @@ class TestSuggestionValidation:
 
 
 class TestPipelineWarningGeneration:
-    """Warnings computed in the full pipeline must match §6.3 rules."""
+    """Warnings computed in the full pipeline must match the live registry contract."""
 
     def test_best_case_no_warning(self, tmp_path: Path) -> None:
-        """Variable in all three sources → no warning in pipeline output."""
         mock_env = _make_registry(tmp_path, [_reg("AGE", d=True, ds=True, p=True)])
         llm_response = json.dumps(
             {
@@ -219,18 +261,24 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        # AGE is best-case → no variable warning
-        age_warnings = [w for w in result.variable_warnings if w.variable == "AGE"]
+        age_warnings = [
+            warning for warning in result.variable_warnings if warning.variable == "AGE"
+        ]
         assert age_warnings == []
 
     def test_missing_pdf_warning(self, tmp_path: Path) -> None:
-        """Variable missing from PDF → 'Not found in PDF' warning."""
         mock_env = _make_registry(tmp_path, [_reg("SEX", d=True, ds=True, p=False)])
         llm_response = json.dumps(
             {
@@ -243,21 +291,28 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch(
                 "scripts.api.query_pipeline.retrieve_evidence",
                 return_value=_fake_evidence("SEX data."),
             ),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        sex_warnings = [w for w in result.variable_warnings if w.variable == "SEX"]
+        sex_warnings = [
+            warning for warning in result.variable_warnings if warning.variable == "SEX"
+        ]
         assert len(sex_warnings) == 1
         assert "Not found in PDF" in sex_warnings[0].warnings
 
     def test_missing_dictionary_warning(self, tmp_path: Path) -> None:
-        """Variable missing from dictionary → 'Not found in dictionary' warning."""
         mock_env = _make_registry(tmp_path, [_reg("CUSTOM", d=False, ds=True, p=True)])
         llm_response = json.dumps(
             {
@@ -270,21 +325,28 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch(
                 "scripts.api.query_pipeline.retrieve_evidence",
                 return_value=_fake_evidence("CUSTOM data."),
             ),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        custom_w = [w for w in result.variable_warnings if w.variable == "CUSTOM"]
-        assert len(custom_w) == 1
-        assert "Not found in dictionary" in custom_w[0].warnings
+        custom_warnings = [
+            warning for warning in result.variable_warnings if warning.variable == "CUSTOM"
+        ]
+        assert len(custom_warnings) == 1
+        assert "Not found in dictionary" in custom_warnings[0].warnings
 
     def test_missing_dataset_warning(self, tmp_path: Path) -> None:
-        """Variable missing from dataset → 'Not part of dataset' warning."""
         mock_env = _make_registry(tmp_path, [_reg("LBTEST", d=True, ds=False, p=True)])
         llm_response = json.dumps(
             {
@@ -297,21 +359,26 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch(
                 "scripts.api.query_pipeline.retrieve_evidence",
                 return_value=_fake_evidence("LBTEST data."),
             ),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        w = [w for w in result.variable_warnings if w.variable == "LBTEST"]
-        assert len(w) == 1
-        assert "Not part of dataset" in w[0].warnings
+        warnings = [warning for warning in result.variable_warnings if warning.variable == "LBTEST"]
+        assert len(warnings) == 1
+        assert "Not part of dataset" in warnings[0].warnings
 
     def test_dict_only_multiple_warnings(self, tmp_path: Path) -> None:
-        """Dictionary-only variable → both 'Not part of dataset' and 'Not found in PDF'."""
         mock_env = _make_registry(tmp_path, [_reg("BPDIA", d=True, ds=False, p=False)])
         llm_response = json.dumps(
             {
@@ -324,22 +391,27 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch(
                 "scripts.api.query_pipeline.retrieve_evidence",
                 return_value=_fake_evidence("BPDIA data."),
             ),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
-        w = [w for w in result.variable_warnings if w.variable == "BPDIA"]
-        assert len(w) == 1
-        assert "Not part of dataset" in w[0].warnings
-        assert "Not found in PDF" in w[0].warnings
+        warnings = [warning for warning in result.variable_warnings if warning.variable == "BPDIA"]
+        assert len(warnings) == 1
+        assert "Not part of dataset" in warnings[0].warnings
+        assert "Not found in PDF" in warnings[0].warnings
 
     def test_hallucinated_variable_warning(self, tmp_path: Path) -> None:
-        """Hallucinated variables are reported in general warnings."""
         mock_env = _make_registry(tmp_path, [_reg("AGE")])
         llm_response = json.dumps(
             {
@@ -352,17 +424,22 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=_fake_evidence()),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: llm_response)
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: llm_response,
+            )
 
         assert "HALLUCINATED" not in result.variables_used
-        assert any("HALLUCINATED" in w for w in result.warnings)
+        assert any("HALLUCINATED" in warning for warning in result.warnings)
 
     def test_insufficient_evidence_response(self, tmp_path: Path) -> None:
-        """When no evidence is retrieved, pipeline returns appropriate message."""
         from scripts.rag.evidence_retriever import EvidenceBlock
 
         mock_env = _make_registry(tmp_path, [_reg("AGE")])
@@ -370,10 +447,16 @@ class TestPipelineWarningGeneration:
 
         with (
             patch(
-                "scripts.api.query_pipeline.phi_gate_check", return_value=PHIGateResult(False, ())
+                "scripts.api.query_pipeline.phi_gate_check",
+                return_value=PHIGateResult(blocked=False, findings=()),
             ),
             patch("scripts.api.query_pipeline.retrieve_evidence", return_value=empty_evidence),
         ):
-            result = execute_query("test", mock_env, mock_env, lambda s, u: "")
+            result = execute_query(
+                "test",
+                index_dir=mock_env,
+                registry_path=mock_env,
+                llm_generate=lambda system_prompt, user_prompt: "",
+            )
 
         assert "don't have enough" in result.answer_markdown.lower()

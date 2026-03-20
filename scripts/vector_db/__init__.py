@@ -1,75 +1,54 @@
-"""Document chunking and embedding utilities for RePORTaLiN.
+"""Canonical vector-db package for RePORTaLiN.
 
-This subpackage provides document chunking, embedding, and FAISS index
-building for the RePORTaLiN pipeline.
+This package contains the active chunking and indexing layer for the
+single-study, privacy-first, local-first runtime. It exposes:
 
-Package Architecture:
-    **Document Chunking**:
-        - clean_chunker.py: Trio chunking (dataset + PDF + dictionary) for indexing;
-          also provides TextChunk / TextChunker base classes used by pdf_chunking
-        - pdf_chunking.py: PDF document chunking with structure awareness
+- ``Chunk`` / ``chunk_trio`` / ``persist_chunks`` from ``clean_chunker``
+- ``TextChunk`` / ``TextChunker`` base classes used by PDF chunking
+- ``PDFChunk`` / ``PDFChunker`` / ``PDFChunkingError`` from ``pdf_chunking``
+- ``ChunkMeta`` / ``StudyIndex`` / embedding-index helpers from ``embedder``
+- explicit validation errors for chunking and embedding/indexing
 
-    **Embedding & Indexing (Phase 10)**:
-        - embedder.py: Embed chunks with sentence-transformers, build FAISS index
-
-Public API:
-    - Chunk, chunk_trio, persist_chunks: Chunk the full Trio for indexing
-    - PDFChunker, PDFChunk: PDF chunking with structure awareness
-    - build_and_persist_index, load_faiss_index, StudyIndex: FAISS index operations
-
-Example:
-    >>> from scripts.vector_db import chunk_trio, persist_chunks
-    >>> chunks = chunk_trio(dataset_dir, pdf_dir, dict_dir)  # doctest: +SKIP
-    >>> persist_chunks(chunks, output_dir)                    # doctest: +SKIP
-
-    >>> from scripts.vector_db.embedder import build_and_persist_index
-    >>> idx = build_and_persist_index(chunks_path, index_dir)  # doctest: +SKIP
-
-See Also:
-    config.py: Chunking and embedding configuration
+Design rules:
+  - Clean-Trio chunking is the only supported study chunking path.
+  - PDF chunking is deterministic and metadata-safe.
+  - Embedding/indexing only operates on clean-zone chunks.
+  - This package must not expose legacy or alternate vector-db entry points.
 """
 
-
-# Lazy imports for performance
-def __getattr__(name):
-    """Lazy load modules on first access."""
-    if name == "PDFChunker":
-        from .pdf_chunking import PDFChunker
-
-        return PDFChunker
-    elif name == "PDFChunk":
-        from .pdf_chunking import PDFChunk
-
-        return PDFChunk
-    elif name == "Chunk":
-        from .clean_chunker import Chunk
-
-        return Chunk
-    elif name == "chunk_trio":
-        from .clean_chunker import chunk_trio
-
-        return chunk_trio
-    elif name == "persist_chunks":
-        from .clean_chunker import persist_chunks
-
-        return persist_chunks
-    elif name in ("build_and_persist_index", "load_faiss_index", "StudyIndex"):
-        from . import embedder
-
-        return getattr(embedder, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
+from .clean_chunker import Chunk, ChunkingError, TextChunk, TextChunker, chunk_trio, persist_chunks
+from .embedder import (
+    DEFAULT_EMBEDDING_MODEL,
+    ChunkMeta,
+    EmbeddingIndexError,
+    StudyIndex,
+    build_and_persist_index,
+    build_faiss_index,
+    embed_chunks,
+    load_chunks_jsonl,
+    load_faiss_index,
+    persist_index,
+)
+from .pdf_chunking import PDFChunk, PDFChunker, PDFChunkingError
 
 __all__ = [
-    # PDF chunking (Phase 3)
-    "PDFChunker",
-    "PDFChunk",
-    # Trio chunking for indexing (Phase 5)
     "Chunk",
+    "ChunkingError",
     "chunk_trio",
     "persist_chunks",
-    # Embedding & FAISS index (Phase 10)
-    "build_and_persist_index",
-    "load_faiss_index",
+    "TextChunk",
+    "TextChunker",
+    "PDFChunk",
+    "PDFChunker",
+    "PDFChunkingError",
+    "ChunkMeta",
+    "DEFAULT_EMBEDDING_MODEL",
+    "EmbeddingIndexError",
     "StudyIndex",
+    "build_and_persist_index",
+    "build_faiss_index",
+    "embed_chunks",
+    "load_chunks_jsonl",
+    "load_faiss_index",
+    "persist_index",
 ]

@@ -1,9 +1,19 @@
-.. RePORTaLiN documentation master file
+.. RePORTaLiN documentation root document
 
 RePORTaLiN Documentation
 ========================
 
-**RePORTaLiN** (Regional Prospective Observational Research for Tuberculosis Analysis in India) is a comprehensive data extraction and harmonization pipeline for tuberculosis research studies. This toolkit enables automated extraction, validation, and de-identification of clinical trial data from PDF forms and Excel datasets.
+**RePORTaLiN** is a single-study, privacy-first, local-first RAG system for
+clinical research data. The current runtime extracts study artifacts, sanitizes
+PHI, builds a deterministic variable registry, chunks clean evidence, builds a
+FAISS index, and serves grounded question answering through FastAPI and
+Streamlit.
+
+This root page acts as the documentation welcome page and the root of the
+project toctree.
+
+Contents
+--------
 
 .. toctree::
    :maxdepth: 2
@@ -17,8 +27,8 @@ RePORTaLiN Documentation
 
    developer_guide/index
 
-Indices and tables
-==================
+Reference
+---------
 
 * :ref:`genindex`
 * :ref:`modindex`
