@@ -34,52 +34,75 @@ def _get_api_base_url() -> str:
     return str(st.session_state.get("api_base_url", "http://localhost:8000")).rstrip("/")
 
 
-def _post_query(study_id: str, question: str) -> dict[str, Any]:
-    """Call ``POST /query`` and return a normalized response payload."""
-    try:
-        response = httpx.post(
-            f"{_get_api_base_url()}/query",
-            json={"study_id": study_id, "question": question},
-            headers=get_api_auth_header(),
-            timeout=120.0,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        return (
-            payload if isinstance(payload, dict) else {"answer_markdown": "⚠️ Invalid API response."}
-        )
-    except httpx.HTTPStatusError as exc:
-        return {
-            "answer_markdown": f"⚠️ API error: {exc.response.status_code}",
-            "warnings": [str(exc)],
-            "citations": [],
-            "variable_warnings": [],
-            "plot_table_suggestions": [],
-        }
-    except httpx.ConnectError:
-        return {
-            "answer_markdown": "⚠️ Cannot connect to API. Is the server running?",
-            "warnings": ["Connection refused"],
-            "citations": [],
-            "variable_warnings": [],
-            "plot_table_suggestions": [],
-        }
-    except httpx.TimeoutException:
-        return {
-            "answer_markdown": "⚠️ API request timed out.",
-            "warnings": ["Timeout"],
-            "citations": [],
-            "variable_warnings": [],
-            "plot_table_suggestions": [],
-        }
-    except ValueError as exc:
-        return {
-            "answer_markdown": "⚠️ API returned invalid JSON.",
-            "warnings": [str(exc)],
-            "citations": [],
-            "variable_warnings": [],
-            "plot_table_suggestions": [],
-        }
+def _post_query(study_id: str, question: str, *, _retries: int = 2) -> dict[str, Any]:
+    """Call ``POST /query`` and return a normalized response payload.
+
+    Retries once on a 500 to handle cold-start initialization delays.
+    """
+    import time
+
+    last_exc: Exception | None = None
+    for attempt in range(_retries + 1):
+        try:
+            response = httpx.post(
+                f"{_get_api_base_url()}/query",
+                json={"study_id": study_id, "question": question},
+                headers=get_api_auth_header(),
+                timeout=120.0,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            return (
+                payload
+                if isinstance(payload, dict)
+                else {"answer_markdown": "⚠️ Invalid API response."}
+            )
+        except httpx.HTTPStatusError as exc:
+            last_exc = exc
+            # Retry on 500 (cold-start), otherwise break immediately
+            if exc.response.status_code == 500 and attempt < _retries:
+                time.sleep(2)
+                continue
+            return {
+                "answer_markdown": f"⚠️ API error: {exc.response.status_code}",
+                "warnings": [str(exc)],
+                "citations": [],
+                "variable_warnings": [],
+                "plot_table_suggestions": [],
+            }
+        except httpx.ConnectError:
+            return {
+                "answer_markdown": "⚠️ Cannot connect to API. Is the server running?",
+                "warnings": ["Connection refused"],
+                "citations": [],
+                "variable_warnings": [],
+                "plot_table_suggestions": [],
+            }
+        except httpx.TimeoutException:
+            return {
+                "answer_markdown": "⚠️ API request timed out.",
+                "warnings": ["Timeout"],
+                "citations": [],
+                "variable_warnings": [],
+                "plot_table_suggestions": [],
+            }
+        except ValueError as exc:
+            return {
+                "answer_markdown": "⚠️ API returned invalid JSON.",
+                "warnings": [str(exc)],
+                "citations": [],
+                "variable_warnings": [],
+                "plot_table_suggestions": [],
+            }
+
+    # All retries exhausted (only reachable for 500 errors)
+    return {
+        "answer_markdown": f"⚠️ API error after {_retries + 1} attempts: {last_exc}",
+        "warnings": [str(last_exc)] if last_exc else [],
+        "citations": [],
+        "variable_warnings": [],
+        "plot_table_suggestions": [],
+    }
 
 
 def _search_variables(query: str) -> list[dict[str, Any]]:
