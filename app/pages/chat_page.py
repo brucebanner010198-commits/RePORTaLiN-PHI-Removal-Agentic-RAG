@@ -4,6 +4,9 @@ This page provides API-backed grounded Q&A against the active study through the
 FastAPI backend. It renders chat history, answer text, citations, variable
 warnings, and plot/table suggestions without reading study files directly.
 
+An integrated **Variable Search** panel in the sidebar lets researchers look up
+registry variables without leaving the chat, keeping the workflow streamlined.
+
 Design rules:
 - The page talks to FastAPI only and never reads study/runtime files directly.
 - API base URL is read from Streamlit session state on each rerun.
@@ -20,6 +23,10 @@ import streamlit as st
 
 import config
 from app.components.auth import get_api_auth_header
+
+# ---------------------------------------------------------------------------
+# API helpers
+# ---------------------------------------------------------------------------
 
 
 def _get_api_base_url() -> str:
@@ -75,6 +82,35 @@ def _post_query(study_id: str, question: str) -> dict[str, Any]:
         }
 
 
+def _search_variables(query: str) -> list[dict[str, Any]]:
+    """Call ``GET /variables/search`` and return result records."""
+    try:
+        response = httpx.get(
+            f"{_get_api_base_url()}/variables/search",
+            params={"q": query},
+            headers=get_api_auth_header(),
+            timeout=30.0,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            return []
+        results = payload.get("results", [])
+        return results if isinstance(results, list) else []
+    except (httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException, ValueError):
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Rendering helpers
+# ---------------------------------------------------------------------------
+
+
+def _presence_badge(present: bool) -> str:
+    """Return a compact presence marker."""
+    return "✅" if present else "❌"
+
+
 def _render_citations(citations: list[dict[str, Any]]) -> None:
     """Render answer citations."""
     if not citations:
@@ -121,21 +157,71 @@ def _render_assistant_meta(meta: dict[str, Any]) -> None:
         st.warning(str(warning))
 
 
+def _render_variable_search_sidebar() -> None:
+    """Render the integrated variable-search panel inside the sidebar."""
+    with st.sidebar:
+        st.markdown("---")
+        with st.expander("🔍 Variable Search", expanded=False):
+            query = st.text_input(
+                "Search variables",
+                placeholder="e.g. AGE, SEX, SUBJID…",
+                key="sidebar_var_search",
+                label_visibility="collapsed",
+            )
+            if query:
+                results = _search_variables(query)
+                if not results:
+                    st.caption("No variables found.")
+                else:
+                    st.caption(f"Found {len(results)} variable(s)")
+                    for rec in results:
+                        if not isinstance(rec, dict):
+                            continue
+                        variable = str(rec.get("variable", "UNKNOWN"))
+                        label = str(rec.get("label", ""))
+                        in_dict = _presence_badge(bool(rec.get("in_dictionary", False)))
+                        in_data = _presence_badge(bool(rec.get("in_dataset", False)))
+                        in_pdf = _presence_badge(bool(rec.get("in_pdf", False)))
+                        st.markdown(
+                            f"**{variable}** — {label}  \n"
+                            f"Dict {in_dict} · Data {in_data} · PDF {in_pdf}"
+                        )
+                        warnings = rec.get("warnings", [])
+                        for w in warnings:
+                            st.warning(str(w), icon="⚠️")
+
+
+# ---------------------------------------------------------------------------
+# Main page
+# ---------------------------------------------------------------------------
+
+
 def render_chat_page() -> None:
-    """Render the API-backed chat page."""
+    """Render the API-backed chat page with integrated variable search."""
     st.title("💬 Chat with RePORTaLiN")
+
+    # Show current LLM info
+    provider = st.session_state.get("llm_provider")
+    model = st.session_state.get("llm_model") or st.session_state.get("gguf_model_path", "")
+    if provider:
+        from pathlib import Path as _P
+
+        model_display = _P(model).name if model else "default"
+        st.caption(f"🤖 **{provider}** · {model_display}")
 
     study_id = st.session_state.get("study_id", config.STUDY_NAME)
 
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
 
+    # Render existing chat history
     for message in st.session_state.chat_history:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
             if message["role"] == "assistant" and "meta" in message:
                 _render_assistant_meta(message["meta"])
 
+    # Chat input
     question = st.chat_input("Ask a question about your clinical data...")
     if question:
         st.session_state.chat_history.append({"role": "user", "content": question})
@@ -157,6 +243,9 @@ def render_chat_page() -> None:
                 "meta": response_payload,
             }
         )
+
+    # Sidebar: variable search + clear chat
+    _render_variable_search_sidebar()
 
     with st.sidebar:
         if st.button("🗑️ Clear Chat"):

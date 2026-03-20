@@ -10,6 +10,8 @@ Design rules:
 - Widget defaults are read from session state on each rerun.
 - Changing provider settings resets the cached ``llm_adapter`` so the next
   query recreates it with fresh parameters.
+- When launched as the mandatory first step after login, the page shows a
+  streamlined view with a prominent *Save & Continue* button.
 """
 
 from __future__ import annotations
@@ -30,6 +32,16 @@ except ImportError:
         "ollama": "Ollama (Local Server)",
         "llamacpp": "LlamaCpp (Local GGUF)",
     }
+
+_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
+"""Path to the local GGUF model directory."""
+
+
+def _discover_gguf_models() -> list[str]:
+    """Return sorted list of ``.gguf`` file paths found under ``models/``."""
+    if not _MODELS_DIR.is_dir():
+        return []
+    return sorted(str(p) for p in _MODELS_DIR.glob("*.gguf") if p.is_file())
 
 
 def _index_of(options: list[Any], value: Any) -> int:
@@ -101,14 +113,29 @@ def _render_ollama_settings() -> None:
 
 def _render_llamacpp_settings() -> None:
     """Render settings for the local LlamaCpp provider."""
-    model_path = st.text_input(
-        "GGUF Model Path",
-        value=st.session_state.get("gguf_model_path", ""),
-        placeholder="/path/to/model.gguf",
-        key="settings_gguf_model_path",
-    )
-    if _set_if_changed("gguf_model_path", model_path):
-        st.session_state.llm_model = Path(model_path).stem if model_path else ""
+    gguf_models = _discover_gguf_models()
+
+    if gguf_models:
+        st.info(f"🗂️ Found {len(gguf_models)} local GGUF model(s) in `models/`")
+        current_path = st.session_state.get("gguf_model_path", "")
+        selected = st.selectbox(
+            "Select a GGUF Model",
+            options=gguf_models,
+            index=_index_of(gguf_models, current_path) if current_path in gguf_models else 0,
+            format_func=lambda p: Path(p).name,
+            key="settings_gguf_model_select",
+        )
+        if _set_if_changed("gguf_model_path", selected):
+            st.session_state.llm_model = Path(selected).stem if selected else ""
+    else:
+        model_path = st.text_input(
+            "GGUF Model Path",
+            value=st.session_state.get("gguf_model_path", ""),
+            placeholder="/path/to/model.gguf",
+            key="settings_gguf_model_path",
+        )
+        if _set_if_changed("gguf_model_path", model_path):
+            st.session_state.llm_model = Path(model_path).stem if model_path else ""
 
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -145,19 +172,23 @@ def _render_llamacpp_settings() -> None:
         _set_if_changed("llm_gpu_layers", int(gpu_layers))
 
 
-def render_settings_page() -> None:
-    """Render the settings page."""
-    st.title("⚙️ Settings")
+def _is_llm_ready() -> bool:
+    """Return True if enough LLM config exists to attempt a query."""
+    provider = st.session_state.get("llm_provider")
+    if not provider:
+        return False
+    if provider in {"openai", "anthropic", "google"}:
+        return bool(st.session_state.get(f"{provider}_api_key"))
+    if provider == "ollama":
+        return bool(st.session_state.get("llm_model"))
+    if provider == "llamacpp":
+        path = st.session_state.get("gguf_model_path", "")
+        return bool(path) and Path(path).is_file()
+    return False
 
-    st.markdown(
-        """
-        View or change your current session settings.
-        These apply only to the active session and are not persisted across restarts.
-        """
-    )
 
-    st.markdown("### 🤖 LLM Configuration")
-
+def _render_llm_config_form() -> None:
+    """Render the LLM configuration controls (shared between first-run and settings)."""
     provider = st.selectbox(
         "LLM Provider",
         options=SUPPORTED_LLM_PROVIDERS,
@@ -174,6 +205,58 @@ def render_settings_page() -> None:
     elif provider == "llamacpp":
         _render_llamacpp_settings()
 
+
+def render_settings_page(first_run: bool = False) -> None:
+    """Render the settings page.
+
+    Parameters
+    ----------
+    first_run:
+        When ``True`` the page is shown as the mandatory first step after login.
+        The layout is streamlined (no data-paths / session-info sections) and a
+        prominent *Save & Continue to Chat* button is rendered.
+    """
+    if first_run:
+        st.title("🤖 Configure Your LLM")
+        st.markdown(
+            "Before you start chatting, select and configure your language model. "
+            "You can change this later from the ⚙️ **Settings** sidebar."
+        )
+
+        gguf_models = _discover_gguf_models()
+        if gguf_models:
+            st.success(
+                f"✅ {len(gguf_models)} local GGUF model(s) detected — "
+                "select **LlamaCpp (Local GGUF)** for fully offline usage."
+            )
+    else:
+        st.title("⚙️ Settings")
+        st.markdown(
+            "View or change your current session settings. "
+            "These apply only to the active session and are not persisted across restarts."
+        )
+
+    st.markdown("### 🤖 LLM Configuration")
+    _render_llm_config_form()
+
+    # ----- Save & Continue (first-run) or status (settings page) -----
+    if first_run:
+        st.markdown("---")
+        ready = _is_llm_ready()
+        if not ready:
+            st.warning("⚠️ Complete the configuration above to continue.")
+
+        if st.button(
+            "🚀 Save & Continue to Chat",
+            use_container_width=True,
+            disabled=not ready,
+            type="primary",
+        ):
+            st.session_state.llm_configured = True
+            st.rerun()
+        return
+
+    # ----- Full settings view (non-first-run) -----
     st.markdown("### 📂 Data Paths")
     paths = {
         "Global Index": st.session_state.get("global_index_path"),

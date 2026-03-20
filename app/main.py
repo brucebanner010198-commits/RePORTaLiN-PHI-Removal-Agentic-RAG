@@ -1,13 +1,18 @@
 """Canonical Streamlit entrypoint for the RePORTaLiN local runtime.
 
 This module initializes the multipage Streamlit shell, applies global page
-configuration, initializes session state, and routes the user to the active UI
-pages.
+configuration, initializes session state, and routes the user through the
+streamlined workflow:
+
+    Login → LLM Configuration → Chat
 
 Design rules:
 - ``st.set_page_config(...)`` is called before any other Streamlit command.
 - Global UI state lives in Streamlit session state and is initialized through
   the centralized session-state component.
+- After login, the settings page is shown first so the researcher configures
+  the LLM (provider, API key or local GGUF model) before chatting.
+- Variable search is integrated into the chat sidebar — no separate page.
 - Main-page routing stays thin and delegates page rendering to ``app.pages.*``.
 - Authentication actions use the centralized auth component instead of ad hoc
   session clearing.
@@ -56,85 +61,64 @@ def load_css() -> None:
 
 
 def render_sidebar() -> str:
-    """Render sidebar navigation and return the selected page label."""
+    """Render sidebar navigation and return the selected page label.
+
+    Navigation adapts to the current session state:
+    - Not authenticated → login only.
+    - Authenticated but LLM not yet configured → settings only.
+    - Authenticated and LLM configured → chat + settings + logout.
+    """
     with st.sidebar:
         st.markdown("## 🔬 RePORTaLiN")
         st.markdown("---")
-        st.markdown("### Navigation")
 
         if not st.session_state.get("authenticated", False):
-            pages = ["🔐 Login"]
-        else:
-            pages = [
-                "💬 Chat",
-                "📋 Variables",
-                "⚙️ Settings",
-                "🔐 Logout",
-            ]
+            # Not logged in — show nothing in nav, login is forced below
+            st.markdown("---")
+            st.caption(f"RePORTaLiN {_APP_VERSION}")
+            st.caption("© 2025 RePORTaLiN Team")
+            return "🔐 Login"
 
-        selected_page = st.radio("Go to", pages, label_visibility="collapsed")
+        # Logged-in sidebar info
+        st.markdown("### 👤 Session")
+        st.caption(f"User: {st.session_state.get('username')}")
+        st.caption(f"Role: {st.session_state.get('user_role')}")
+
+        llm_provider = st.session_state.get("llm_provider")
+        if llm_provider:
+            st.caption(f"🤖 LLM: {llm_provider}")
+
+        if not st.session_state.get("llm_configured", False):
+            # LLM not configured yet — force settings first
+            st.markdown("---")
+            st.info("Configure your LLM to begin chatting.")
+            st.markdown("---")
+            st.caption(f"RePORTaLiN {_APP_VERSION}")
+            st.caption("© 2025 RePORTaLiN Team")
+            return "⚙️ Setup LLM"
+
+        # Fully operational — show navigation
         st.markdown("---")
+        st.markdown("### Navigation")
+        pages = [
+            "💬 Chat",
+            "⚙️ Settings",
+            "🔐 Logout",
+        ]
+        selected_page = st.radio("Go to", pages, label_visibility="collapsed")
 
-        if st.session_state.get("authenticated", False):
-            st.markdown("### Session Info")
-            st.caption(f"👤 User: {st.session_state.get('username')}")
-            st.caption(f"🎭 Role: {st.session_state.get('user_role')}")
-
-            llm_provider = st.session_state.get("llm_provider")
-            if llm_provider:
-                st.caption(f"🤖 LLM: {llm_provider}")
-
-            message_count = len(st.session_state.get("messages", []))
-            artifact_count = len(st.session_state.get("artifacts", []))
+        message_count = len(st.session_state.get("chat_history", []))
+        if message_count:
             st.caption(f"💬 Messages: {message_count}")
+
+        artifact_count = len(st.session_state.get("artifacts", []))
+        if artifact_count:
             st.caption(f"📦 Artifacts: {artifact_count}")
 
         st.markdown("---")
         st.caption(f"RePORTaLiN {_APP_VERSION}")
         st.caption("© 2025 RePORTaLiN Team")
         return selected_page
-
-
-def render_welcome() -> None:
-    """Render the fallback welcome page."""
-    st.title("🔬 Welcome to RePORTaLiN")
-    st.markdown(
-        """
-        ### Single-Study, Privacy-First RAG for Clinical Research
-
-        RePORTaLiN is a retrieval-augmented generation system designed for
-        secure analysis of one clinical research study. The runtime provides
-        grounded retrieval, citations, deterministic variable warnings, and a
-        pluggable LLM layer over a single processed study.
-
-        #### Key Features
-
-        - 🔍 **Grounded Retrieval**: Study-specific evidence with citations
-        - 🤖 **Pluggable LLM**: OpenAI, Anthropic, Google, Ollama, or LlamaCpp
-        - 🔐 **Secure by Design**: PHI sanitization, zone guards, encrypted keyvault
-        - 📊 **Variable Registry**: Deterministic variable catalog with presence warnings
-        - 🧪 **Single-Study Mode**: One processed study is always active
-
-        #### Getting Started
-
-        1. **Login** with your credentials
-        2. **Configure** your LLM provider
-        3. **Ask questions** about the active study
-        4. **Review citations** and export findings
-        """
-    )
-
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("Supported LLMs", "5", help="OpenAI, Anthropic, Google, Ollama, LlamaCpp")
-    with col2:
-        st.metric("Retrieval Mode", "Chunked", help="Chunked clean evidence for FAISS retrieval")
-    with col3:
-        st.metric(
-            "Security Level",
-            "High",
-            help="PHI sanitization, zone guards, and encrypted keyvault mappings",
-        )
 
 
 def main() -> None:
@@ -144,36 +128,40 @@ def main() -> None:
 
     selected_page = render_sidebar()
 
+    # ---- Not authenticated → Login ----
     if selected_page == "🔐 Login":
         from app.pages.login import render_login_page
 
         render_login_page()
         return
 
+    # ---- Logout ----
     if selected_page == "🔐 Logout":
         logout_user()
+        st.session_state.llm_configured = False
         st.rerun()
         return
 
+    # ---- First-run LLM setup (mandatory after login) ----
+    if selected_page == "⚙️ Setup LLM":
+        from app.pages.settings import render_settings_page
+
+        render_settings_page(first_run=True)
+        return
+
+    # ---- Chat (main workspace) ----
     if selected_page == "💬 Chat":
         from app.pages.chat_page import render_chat_page
 
         render_chat_page()
         return
 
-    if selected_page == "📋 Variables":
-        from app.pages.variables_page import render_variables_page
-
-        render_variables_page()
-        return
-
+    # ---- Settings (subsequent visits) ----
     if selected_page == "⚙️ Settings":
         from app.pages.settings import render_settings_page
 
-        render_settings_page()
+        render_settings_page(first_run=False)
         return
-
-    render_welcome()
 
 
 if __name__ == "__main__":

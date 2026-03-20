@@ -151,6 +151,7 @@ def init_session_state() -> None:
         "api_base_url": "http://localhost:8000",
         "study_id": None,
         "setup_complete": False,
+        "llm_configured": False,
         "llm_provider": None,
         "llm_model": None,
         "llm_adapter": None,

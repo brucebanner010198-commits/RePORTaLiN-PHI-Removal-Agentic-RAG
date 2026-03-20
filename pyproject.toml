@@ -241,7 +241,7 @@ ignore = [
 "tests/**/*.py" = ["ARG", "E402", "B017"]  # tests: unused args, late imports, broad assert/fixture patterns
 
 [tool.ruff.lint.isort]
-known-first-party = ["scripts", "config"]
+known-first-party = ["app", "scripts", "config"]
 
 # MyPy - Static Type Checking
 [tool.mypy]
