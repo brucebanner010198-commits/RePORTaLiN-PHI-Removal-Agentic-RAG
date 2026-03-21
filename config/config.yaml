@@ -19,9 +19,9 @@ llm:
 
   llamacpp:
     model_path: models/Phi-3.5-mini-instruct-Q4_K_M.gguf
-    context_window: 4096
-    max_tokens: 1024
-    temperature: 0.7
+    context_window: 16384
+    max_tokens: 2048
+    temperature: 0.4
     n_gpu_layers: -1   # -1 = offload all layers to Metal GPU
     n_threads: 4
     verbose: false
@@ -31,22 +31,22 @@ llm:
     model: llama3:8b
     context_window: 8192
     max_tokens: 2048
-    temperature: 0.7
+    temperature: 0.4
 
   openai:
     model: gpt-4o
     max_tokens: 4096
-    temperature: 0.7
+    temperature: 0.4
 
   anthropic:
     model: claude-3-5-sonnet-20241022
     max_tokens: 4096
-    temperature: 0.7
+    temperature: 0.4
 
   google:
     model: gemini-1.5-pro
     max_tokens: 4096
-    temperature: 0.7
+    temperature: 0.4
 
 
 # ============================================================
@@ -63,6 +63,13 @@ embedding:
 # ============================================================
 
 rag:
+  # Prompt mode: "natural" produces ChatGPT/Claude-quality markdown answers.
+  # Use "json_strict" only for programmatic API consumers.
+  prompt_mode: natural
+
+  # Number of evidence chunks to retrieve (Anthropic research shows 20 is optimal)
+  top_k: 15
+
   query_transformer:
     enabled: true
     max_rewrites: 3
@@ -75,7 +82,7 @@ rag:
   generation:
     include_citations: true
     include_variable_warnings: true
-    max_context_length: 4000
+    max_context_length: 8000
 
 
 # ============================================================

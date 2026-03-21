@@ -207,7 +207,7 @@ class TestAssertOutputZone:
         assert_output_zone(index_path)
 
     def test_rejects_raw_path(self, raw_path: str) -> None:
-        with pytest.raises(ZoneViolationError, match="raw data zone"):
+        with pytest.raises(ZoneViolationError, match="output/"):
             assert_output_zone(raw_path)
 
     def test_rejects_keyvault_path(self, keyvault_path: str) -> None:

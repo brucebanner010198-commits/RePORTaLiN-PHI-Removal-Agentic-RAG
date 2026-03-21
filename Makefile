@@ -34,6 +34,7 @@ STREAMLIT := $(UV) run streamlit
 FASTAPI_PORT ?= 8000
 STREAMLIT_PORT ?= 8501
 VERBOSE ?=
+FORCE ?=
 
 ifdef VERBOSE
 VFLAG := --verbose
@@ -41,6 +42,12 @@ UVICORN_LOG_LEVEL := debug
 else
 VFLAG :=
 UVICORN_LOG_LEVEL := info
+endif
+
+ifdef FORCE
+FFLAG := --force
+else
+FFLAG :=
 endif
 
 # Colors
@@ -92,6 +99,7 @@ help:
 	@echo "$(Y)Verbose / Debug:$(N)"
 	@echo "  make debug         — Alias: quickstart with DEBUG logging"
 	@echo "  VERBOSE=1 make <target>  — Run any target with extra verbosity"
+	@echo "  FORCE=1 make pipeline    — Force re-run all steps (ignore cache)"
 	@echo ""
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -107,12 +115,12 @@ sync:
 
 pipeline:
 	@echo "$(C)Running pipeline: Extract → Sanitize → Registry → Chunk$(N)"
-	@$(PYTHON) main.py --pipeline $(VFLAG)
+	@$(PYTHON) main.py --pipeline $(VFLAG) $(FFLAG)
 	@echo "$(G)✓ Pipeline complete$(N)"
 
 build-index:
 	@echo "$(C)Building FAISS index from clean chunks...$(N)"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG)
+	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG) $(FFLAG)
 	@echo "$(G)✓ FAISS index built$(N)"
 
 # ═══════════════════════════════════════════════════════════════════════

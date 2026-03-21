@@ -35,6 +35,9 @@ def _reg(var: str, d: bool, ds: bool, p: bool, label: str = "") -> dict:
         "in_dictionary": d,
         "in_dataset": ds,
         "in_pdf": p,
+        "description": label or None,
+        "allowed_values": None,
+        "notes": None,
     }
 
 

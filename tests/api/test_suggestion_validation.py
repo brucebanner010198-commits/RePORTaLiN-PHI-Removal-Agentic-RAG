@@ -105,6 +105,7 @@ class TestSuggestionValidation:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert len(result.plot_table_suggestions) == 1
@@ -139,6 +140,7 @@ class TestSuggestionValidation:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert len(result.plot_table_suggestions) == 1
@@ -173,6 +175,7 @@ class TestSuggestionValidation:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert result.plot_table_suggestions == []
@@ -204,6 +207,7 @@ class TestSuggestionValidation:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert len(result.plot_table_suggestions) == 2
@@ -235,6 +239,7 @@ class TestSuggestionValidation:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert result.plot_table_suggestions == []
@@ -271,6 +276,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         age_warnings = [
@@ -304,6 +310,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         sex_warnings = [
@@ -338,6 +345,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         custom_warnings = [
@@ -372,6 +380,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         warnings = [warning for warning in result.variable_warnings if warning.variable == "LBTEST"]
@@ -404,6 +413,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         warnings = [warning for warning in result.variable_warnings if warning.variable == "BPDIA"]
@@ -434,6 +444,7 @@ class TestPipelineWarningGeneration:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert "HALLUCINATED" not in result.variables_used

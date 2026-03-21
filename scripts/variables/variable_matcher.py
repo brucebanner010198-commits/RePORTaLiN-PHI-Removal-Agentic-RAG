@@ -75,6 +75,9 @@ class MatchedVariable:
     in_dataset: bool
     in_pdf: bool
     warnings: tuple[str, ...]
+    description: str | None = None
+    allowed_values: tuple[str, ...] | None = None
+    notes: str | None = None
 
     @property
     def best_case(self) -> bool:
@@ -196,6 +199,9 @@ def match_variables(
                 in_dataset=bool(rec.get("in_dataset")),
                 in_pdf=bool(rec.get("in_pdf")),
                 warnings=_compute_warnings(rec),
+                description=rec.get("description"),
+                allowed_values=tuple(rec["allowed_values"]) if rec.get("allowed_values") else None,
+                notes=rec.get("notes"),
             )
         )
 

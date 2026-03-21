@@ -10,7 +10,7 @@ Execution order:
   3. PHI gate on retrieved evidence
   4. Compute allowed variables from registry + retrieved evidence
   5. Build prompt-pack inputs and call the selected LLM
-  6. Parse structured JSON output from the LLM
+  6. Parse the LLM response (natural markdown + JSON metadata)
   7. Reject hallucinated variables and invalid suggestion variables
   8. Compute variable warnings deterministically from matched registry entries
   9. Return the final response object
@@ -24,6 +24,8 @@ Design rules:
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +54,13 @@ logger = log.get_logger(__name__)
 MAX_LLM_RESPONSE_CHARS = 200_000
 """Hard upper bound for raw LLM JSON payload size before parsing."""
 
+# Rough chars-per-token estimate for budget calculations.
+# Conservative (3.5 chars/token) to avoid overflowing the context window.
+_CHARS_PER_TOKEN = 3.5
+# Default max prompt budget in characters.  Computed from config/config.yaml
+# context_window (default 16384 tokens) minus response headroom (max_tokens 2048).
+_DEFAULT_MAX_PROMPT_CHARS = int((16384 - 2048) * _CHARS_PER_TOKEN)
+
 
 class _LLMCitationPayload(BaseModel):
     """Validated citation item emitted by the LLM."""
@@ -73,7 +82,7 @@ class _LLMSuggestionPayload(BaseModel):
 
 
 class _LLMResponsePayload(BaseModel):
-    """Validated top-level LLM response payload."""
+    """Validated top-level LLM response payload (legacy JSON-strict mode)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -81,6 +90,16 @@ class _LLMResponsePayload(BaseModel):
     variables_used: list[str] = Field(default_factory=list)
     plot_table_suggestions: list[_LLMSuggestionPayload] = Field(default_factory=list)
     citations: list[_LLMCitationPayload] = Field(default_factory=list)
+
+
+class _NaturalMetadata(BaseModel):
+    """Validated metadata block from natural-mode responses."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    citations: list[_LLMCitationPayload] = Field(default_factory=list)
+    variables_used: list[str] = Field(default_factory=list)
+    plot_table_suggestions: list[_LLMSuggestionPayload] = Field(default_factory=list)
 
 
 def _strip_markdown_fences(raw: str) -> str:
@@ -93,6 +112,94 @@ def _strip_markdown_fences(raw: str) -> str:
         if text.startswith("json"):
             text = text[4:]
     return text.strip()
+
+
+def _truncate_evidence_to_budget(
+    evidence_block: str,
+    system_p: str,
+    user_overhead: str,
+    *,
+    max_prompt_chars: int = _DEFAULT_MAX_PROMPT_CHARS,
+) -> str:
+    """Truncate *evidence_block* so the total prompt fits within the token budget."""
+    overhead = len(system_p) + len(user_overhead)
+    budget = max_prompt_chars - overhead
+    if budget < 500:
+        budget = 500
+    if len(evidence_block) <= budget:
+        return evidence_block
+    logger.warning(
+        "Evidence (%d chars) exceeds prompt budget (%d chars) — truncating",
+        len(evidence_block),
+        budget,
+    )
+    truncated = evidence_block[:budget]
+    last_double_newline = truncated.rfind("\n\n")
+    if last_double_newline > budget // 2:
+        truncated = truncated[:last_double_newline]
+    return truncated + "\n\n[... additional evidence truncated to fit context window ...]"
+
+
+# ---------------------------------------------------------------------------
+# Response parsing — supports both natural and JSON-strict modes
+# ---------------------------------------------------------------------------
+
+# Regex to find the last ```json ... ``` block in a response
+_JSON_FENCE_RE = re.compile(
+    r"```json\s*\n(.*?)```",
+    re.DOTALL,
+)
+
+
+def _parse_natural_response(
+    raw: str,
+) -> tuple[str, _NaturalMetadata]:
+    """Parse a natural-mode response into markdown answer + metadata.
+
+    The LLM writes a markdown answer followed by a fenced JSON block.
+    If no JSON block is found, we still return the full text as the answer
+    with empty metadata — this ensures robustness.
+    """
+    raw = raw.strip()
+
+    # Find the last ```json ... ``` block
+    matches = list(_JSON_FENCE_RE.finditer(raw))
+    if matches:
+        last_match = matches[-1]
+        json_text = last_match.group(1).strip()
+        # Everything before the JSON fence is the answer
+        answer_md = raw[: last_match.start()].strip()
+        if not answer_md:
+            # Edge case: JSON was at the start
+            answer_md = raw[last_match.end() :].strip()
+
+        try:
+            meta = _NaturalMetadata.model_validate_json(json_text)
+            return answer_md, meta
+        except (ValidationError, ValueError, json.JSONDecodeError):
+            logger.warning("JSON metadata block found but could not be parsed")
+
+    # No valid JSON fence — try to extract inline citations from [chunk_id] refs
+    inline_citations = _extract_inline_citations(raw)
+    meta = _NaturalMetadata(citations=inline_citations)
+    return raw, meta
+
+
+def _extract_inline_citations(text: str) -> list[_LLMCitationPayload]:
+    """Extract [chunk_id] style inline citations from markdown text."""
+    # Match patterns like [chunk_id_here] but not markdown links [text](url)
+    pattern = re.compile(r"\[([a-zA-Z0-9_\-:.]+)\](?!\()")
+    seen: set[str] = set()
+    citations: list[_LLMCitationPayload] = []
+    for match in pattern.finditer(text):
+        chunk_id = match.group(1)
+        # Skip common markdown-like false positives
+        if chunk_id.lower() in {"image", "link", "note", "warning", "tip", "info"}:
+            continue
+        if chunk_id not in seen:
+            seen.add(chunk_id)
+            citations.append(_LLMCitationPayload(chunk_id=chunk_id, reason="Referenced in answer"))
+    return citations
 
 
 def _parse_llm_json(raw: str) -> _LLMResponsePayload:
@@ -117,8 +224,9 @@ def execute_query(
     registry_path: str | Path,
     llm_generate: Any,  # callable(system: str, user: str) -> str
     *,
-    top_k: int = 5,
+    top_k: int = 15,
     presidio: bool = False,
+    prompt_mode: str = "natural",
 ) -> QueryResponse:
     """Execute the canonical retrieval-backed query pipeline.
 
@@ -127,8 +235,10 @@ def execute_query(
         index_dir: Path to index directory (clean zone).
         registry_path: Path to variables.jsonl or its directory.
         llm_generate: Callable that takes (system_prompt, user_prompt) and returns str.
-        top_k: Number of evidence chunks to retrieve.
+        top_k: Number of evidence chunks to retrieve (default 15).
         presidio: Enable Presidio in PHI gate (default False for speed).
+        prompt_mode: ``"natural"`` (rich markdown, default) or ``"json_strict"``
+                     (legacy JSON-only).
 
     Returns:
         :class:`QueryResponse` with answer, citations, variables, warnings.
@@ -146,7 +256,9 @@ def execute_query(
     evidence: EvidenceBlock = retrieve_evidence(question, index_dir, top_k=top_k)
     if not evidence.chunks:
         return QueryResponse(
-            answer_markdown="I don't have enough evidence to answer this question.",
+            answer_markdown="I don't have enough evidence to answer this question. "
+            "This could mean the study index hasn't been built yet, or the "
+            "question is outside the scope of the indexed study data.",
             warnings=["No evidence chunks retrieved from index."],
         )
 
@@ -165,8 +277,13 @@ def execute_query(
     allowed: set[str] = {m.name for m in matched}
 
     # ── Step 5: Call LLM ──
-    sys_p = system_prompt()
-    usr_p = user_prompt(question, evidence.to_prompt_block(), sorted(allowed))
+    sys_p = system_prompt(mode=prompt_mode)
+    evidence_text = evidence.to_prompt_block()
+    # Build a user prompt skeleton to measure overhead, then truncate evidence
+    usr_skeleton = user_prompt(question, "", sorted(allowed), mode=prompt_mode)
+    evidence_text = _truncate_evidence_to_budget(evidence_text, sys_p, usr_skeleton)
+    usr_p = user_prompt(question, evidence_text, sorted(allowed), mode=prompt_mode)
+
     raw_response: str = llm_generate(sys_p, usr_p)
     if not isinstance(raw_response, str):
         logger.error("LLM generator returned non-string response: %s", type(raw_response).__name__)
@@ -175,25 +292,36 @@ def execute_query(
             warnings=["LLM response was not a string."],
         )
 
-    # ── Step 6: Parse JSON result ──
-    try:
-        parsed = _parse_llm_json(raw_response)
-    except (ValidationError, ValueError, TypeError):
-        logger.error("LLM returned unparseable response (len=%d)", len(raw_response))
-        return QueryResponse(
-            answer_markdown=raw_response,
-            warnings=["LLM response was not valid JSON; raw text returned."],
-        )
+    # ── Step 6: Parse response ──
+    if prompt_mode == "natural":
+        answer_text, metadata = _parse_natural_response(raw_response)
+        raw_vars = metadata.variables_used
+        raw_citations = metadata.citations
+        raw_suggestions = metadata.plot_table_suggestions
+    else:
+        # Legacy JSON-strict parsing
+        try:
+            parsed = _parse_llm_json(raw_response)
+        except (ValidationError, ValueError, TypeError):
+            logger.error("LLM returned unparseable JSON response (len=%d)", len(raw_response))
+            # Graceful fallback: treat raw response as the answer
+            answer_text = raw_response
+            raw_vars = []
+            raw_citations = list(_extract_inline_citations(raw_response))
+            raw_suggestions = []
+        else:
+            answer_text = parsed.answer
+            raw_vars = parsed.variables_used
+            raw_citations = parsed.citations
+            raw_suggestions = parsed.plot_table_suggestions
 
     # ── Step 7: Validate variables against ALLOWED_VARIABLES ──
-    raw_vars = parsed.variables_used
     validated_vars = _validate_variables(raw_vars, allowed)
     rejected_vars = set(raw_vars) - allowed
 
     if rejected_vars:
         logger.warning("LLM hallucinated variables: %s", rejected_vars)
 
-    raw_suggestions = parsed.plot_table_suggestions
     suggestions: list[PlotTableSuggestion] = []
     rejected_suggestion_vars: set[str] = set()
     for s in raw_suggestions:
@@ -217,8 +345,7 @@ def execute_query(
         if m and m.warnings:
             var_warnings.append(VariableWarning(variable=v, warnings=list(m.warnings)))
 
-    # Build citations
-    raw_citations = parsed.citations
+    # Build validated citations
     valid_chunk_ids = {c.chunk_id for c in evidence.chunks}
     citations: list[Citation] = []
     for c in raw_citations:
@@ -235,7 +362,7 @@ def execute_query(
         )
 
     return QueryResponse(
-        answer_markdown=parsed.answer,
+        answer_markdown=answer_text,
         citations=citations,
         variables_used=validated_vars,
         variable_warnings=var_warnings,

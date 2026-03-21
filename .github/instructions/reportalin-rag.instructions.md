@@ -50,3 +50,6 @@ Those chunks are passed as context to whichever LLM the user configured (OpenAI,
 The LLM generates a grounded answer with citations back to the study data.
 A PHI gate ensures no sensitive information leaks into responses.
 In short: Raw clinical study files → structured data → strip out patient info → chunk into searchable pieces → build a vector index → let researchers ask questions and get AI-powered, privacy-safe, citation-backed answers.
+
+
+stop test focus on real run

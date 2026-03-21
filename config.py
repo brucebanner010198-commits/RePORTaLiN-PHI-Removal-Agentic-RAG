@@ -119,7 +119,6 @@ STUDY_CLEAN_AUDIT_DIR = STUDY_AUDIT_DIR  # legacy alias
 
 STUDY_VARIABLES_DIR = os.path.join(STUDY_OUTPUT_DIR, "variables")
 STUDY_CLEAN_VARIABLES_DIR = STUDY_VARIABLES_DIR  # legacy alias
-STUDY_FORM_SCHEMAS_DIR = os.path.join(STUDY_VARIABLES_DIR, "form_schemas")
 
 STUDY_INDEX_DIR = os.path.join(STUDY_OUTPUT_DIR, "index")
 STUDY_CHUNKS_DIR = os.path.join(STUDY_OUTPUT_DIR, "chunks")

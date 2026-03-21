@@ -16,7 +16,16 @@ Design rules:
   - This package must not expose legacy or alternate vector-db entry points.
 """
 
-from .clean_chunker import Chunk, ChunkingError, TextChunk, TextChunker, chunk_trio, persist_chunks
+from .clean_chunker import (
+    Chunk,
+    ChunkingError,
+    TextChunk,
+    TextChunker,
+    chunk_trio,
+    generate_form_summary_chunks,
+    load_field_map_from_dictionary,
+    persist_chunks,
+)
 from .embedder import (
     DEFAULT_EMBEDDING_MODEL,
     ChunkMeta,
@@ -35,6 +44,8 @@ __all__ = [
     "Chunk",
     "ChunkingError",
     "chunk_trio",
+    "generate_form_summary_chunks",
+    "load_field_map_from_dictionary",
     "persist_chunks",
     "TextChunk",
     "TextChunker",

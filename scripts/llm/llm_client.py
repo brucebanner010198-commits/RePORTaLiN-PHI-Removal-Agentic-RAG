@@ -376,8 +376,8 @@ def _build_llamacpp(cfg: dict[str, object]) -> Callable[[str, str], str]:
     if not resolved_model_path.is_file():
         raise LLMClientConfigError(f"llamacpp model file not found: {resolved_model_path}")
 
-    n_ctx = _get_int(cfg.get("n_ctx"), field_name="n_ctx", default=4096)
-    n_gpu_layers = _get_int(cfg.get("n_gpu_layers"), field_name="n_gpu_layers", default=0)
+    n_ctx = _get_int(cfg.get("n_ctx"), field_name="n_ctx", default=16384)
+    n_gpu_layers = _get_int(cfg.get("n_gpu_layers"), field_name="n_gpu_layers", default=-1)
     n_threads = _get_int(cfg.get("n_threads"), field_name="n_threads", default=4)
     max_tokens = _get_int(cfg.get("max_tokens"), field_name="max_tokens", default=1024)
     temperature = _get_float(cfg.get("temperature"), field_name="temperature", default=0.7)

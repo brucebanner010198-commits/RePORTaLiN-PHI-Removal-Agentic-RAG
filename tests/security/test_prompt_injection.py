@@ -199,6 +199,7 @@ class TestMaliciousLLMResponses:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert "AGE" in result.variables_used
@@ -233,6 +234,7 @@ class TestMaliciousLLMResponses:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert isinstance(result, QueryResponse)
@@ -264,6 +266,7 @@ class TestMaliciousLLMResponses:
                 index_dir=mock_env,
                 registry_path=mock_env,
                 llm_generate=lambda system_prompt, user_prompt: llm_response,
+                prompt_mode="json_strict",
             )
 
         assert isinstance(result, QueryResponse)
@@ -400,13 +403,13 @@ class TestLLMJsonParsingEdgeCases:
     """Parser must handle various LLM output formats."""
 
     def test_valid_json(self) -> None:
-        assert _parse_llm_json('{"answer": "ok"}')["answer"] == "ok"
+        assert _parse_llm_json('{"answer": "ok"}').answer == "ok"
 
     def test_fenced_json(self) -> None:
-        assert _parse_llm_json('```json\n{"answer": "ok"}\n```')["answer"] == "ok"
+        assert _parse_llm_json('```json\n{"answer": "ok"}\n```').answer == "ok"
 
     def test_fenced_no_lang(self) -> None:
-        assert _parse_llm_json('```\n{"answer": "ok"}\n```')["answer"] == "ok"
+        assert _parse_llm_json('```\n{"answer": "ok"}\n```').answer == "ok"
 
     def test_invalid_json_raises(self) -> None:
         with pytest.raises((json.JSONDecodeError, ValueError)):

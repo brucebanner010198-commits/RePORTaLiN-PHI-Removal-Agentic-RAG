@@ -70,15 +70,28 @@ class EvidenceBlock:
     def texts(self) -> list[str]:
         return [chunk.text for chunk in self.chunks]
 
-    def to_prompt_block(self) -> str:
-        """Format evidence with explicit chunk IDs for downstream citation use."""
+    def to_prompt_block(self, *, verbose: bool = False) -> str:
+        """Format evidence with explicit chunk IDs for downstream citation use.
+
+        Args:
+            verbose: If True, include score and full metadata (legacy).
+                     If False (default), use a cleaner format that is easier
+                     for LLMs to read and cite.
+        """
         parts: list[str] = []
         for chunk in self.chunks:
-            parts.append(
-                f"[chunk_id={chunk.chunk_id}] (source={chunk.source_file}, type={chunk.source_type}, score={chunk.score:.4f})\n"
-                f"{chunk.text}"
-            )
-        return "\n\n".join(parts)
+            if verbose:
+                header = (
+                    f"[chunk_id={chunk.chunk_id}] "
+                    f"(source={chunk.source_file}, type={chunk.source_type}, "
+                    f"score={chunk.score:.4f})"
+                )
+            else:
+                # Clean format: source type provides useful context without noise
+                source_label = chunk.source_type.replace("_", " ").title()
+                header = f"[{chunk.chunk_id}] — {source_label} ({chunk.source_file})"
+            parts.append(f"{header}\n{chunk.text}")
+        return "\n\n---\n\n".join(parts)
 
 
 @functools.lru_cache(maxsize=4)
@@ -125,7 +138,7 @@ def retrieve_evidence(
     query: str,
     index_dir: str | Path,
     *,
-    top_k: int = 5,
+    top_k: int = 15,
     model_name: str | None = None,
     score_threshold: float = 0.0,
 ) -> EvidenceBlock:

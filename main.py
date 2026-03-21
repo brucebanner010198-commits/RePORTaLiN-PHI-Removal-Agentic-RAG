@@ -83,7 +83,7 @@ from scripts.extraction.load_dictionary import load_study_dictionary
 from scripts.intake.trio_bundle import build_initial_trio_bundle
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 from scripts.utils import logging_system as log
-from scripts.variables.form_schema_builder import build_form_schemas
+from scripts.utils.step_cache import hash_directory, is_step_fresh, save_step_manifest
 from scripts.variables.registry_builder import build_variable_registry
 from scripts.vector_db.clean_chunker import chunk_trio, persist_chunks
 from scripts.vector_db.embedder import build_and_persist_index
@@ -298,6 +298,12 @@ For detailed documentation, see the Sphinx docs or README.md
         help="Enable verbose (DEBUG) logging with detailed context. "
         "Default: Simple mode (INFO level, minimal console output)",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force re-run all steps even if outputs exist and inputs are unchanged. "
+        "Bypasses the incremental cache.",
+    )
 
     # PHI sanitization + Variable registry + Indexing
     parser.add_argument(
@@ -313,12 +319,7 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-registry",
         action="store_true",
-        help="Build variable registry from clean JSONL Trio sources",
-    )
-    parser.add_argument(
-        "--build-schemas",
-        action="store_true",
-        help="Build per-form variable schemas (dictionary + PDF fusion)",
+        help="Build variable registry from clean JSONL Trio sources (includes rich metadata enrichment)",
     )
     parser.add_argument(
         "--build-index",
@@ -366,7 +367,6 @@ For detailed documentation, see the Sphinx docs or README.md
         args.build_bundle = True
         args.sanitize = True
         args.build_registry = True
-        args.build_schemas = True
         args.build_index = True
 
     # Set log level and mode: Default = simple mode (INFO, minimal console)
@@ -407,40 +407,94 @@ For detailed documentation, see the Sphinx docs or README.md
     print("RePORTaLiN - Report India Clinical Study Data Pipeline")
     print("=" * 70 + "\n")
 
+    force = args.force
+
+    # ── Step 0: Dictionary Loading ──
     if not args.skip_dictionary:
-        run_step(
-            "Step 0: Loading Data Dictionary",
-            lambda: load_study_dictionary(
-                dictionary_dir=config.DATA_DICTIONARY_DIR,
-                json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR,
-            ),
+        dict_input_dir = Path(config.DATA_DICTIONARY_DIR)
+        dict_output_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
+        input_hashes = hash_directory(
+            dict_input_dir, extensions=frozenset({".xlsx", ".xls", ".csv"})
         )
+
+        if not force and is_step_fresh(
+            "dictionary",
+            dict_output_dir,
+            input_hashes,
+            required_outputs=[],  # any .jsonl in the dir is sufficient
+        ):
+            log.info("⏭  Step 0: Dictionary — skipped (inputs unchanged)")
+            print("  ⏭  Step 0: Dictionary — skipped (inputs unchanged)")
+        else:
+            run_step(
+                "Step 0: Loading Data Dictionary",
+                lambda: load_study_dictionary(
+                    dictionary_dir=config.DATA_DICTIONARY_DIR,
+                    json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR,
+                ),
+            )
+            save_step_manifest("dictionary", dict_output_dir, input_hashes)
     else:
         log.info("--- Skipping Step 0: Data Dictionary Loading ---")
 
     # Secure temp dataset extraction is the canonical Step 1 path.
-    # Outputs go to an OS-managed temporary workspace, remain sensitive, and
-    # must be consumed by the sanitization step before any permanent clean
-    # artifact is written.
-    # Note: --extract-datasets takes precedence over --skip-extraction so that
-    # --pipeline (which sets both) runs the secure temp extraction path.
     phase5_result = None
     if args.extract_datasets:
-        phase5_result = run_step(
-            "Step 1: Extracting Raw Datasets to Secure Temp",
-            extract_datasets_to_session_tmp,
+        # Check if the raw datasets → sanitized outputs chain is still fresh.
+        # If sanitized outputs exist and raw inputs haven't changed, skip
+        # both extraction AND sanitization.
+        raw_datasets_dir = Path(config.DATASETS_DIR)
+        datasets_input_hashes = hash_directory(
+            raw_datasets_dir, extensions=frozenset({".xlsx", ".xls", ".csv"})
         )
-        if phase5_result and phase5_result.get("output_dir"):
-            log.info(f"Temp workspace: {phase5_result['output_dir']}")
-            log.info("Temp dir will persist until sanitization consumes it or pipeline exits.")
+        sanitized_dir = Path(config.TRIO_DATASETS_DIR)
+
+        # Only skip extraction if sanitization outputs are also fresh
+        # (extraction alone is not useful — it feeds into sanitization)
+        extraction_is_fresh = (
+            not force
+            and args.sanitize
+            and is_step_fresh(
+                "dataset_extraction_chain",
+                sanitized_dir,
+                datasets_input_hashes,
+            )
+        )
+
+        if extraction_is_fresh:
+            log.info("⏭  Step 1+3: Dataset Extract+Sanitize — skipped (inputs unchanged)")
+            print("  ⏭  Step 1+3: Dataset Extract+Sanitize — skipped (inputs unchanged)")
+            # Mark sanitize as done so the later sanitize block also skips
+            args.sanitize = False
+        else:
+            phase5_result = run_step(
+                "Step 1: Extracting Raw Datasets to Secure Temp",
+                extract_datasets_to_session_tmp,
+            )
+            if phase5_result and phase5_result.get("output_dir"):
+                log.info(f"Temp workspace: {phase5_result['output_dir']}")
+                log.info("Temp dir will persist until sanitization consumes it or pipeline exits.")
     elif args.skip_extraction:
         log.info("--- Skipping Step 1: Secure Temp Dataset Extraction ---")
 
-    # PDF extraction step (opt-in)
+    # ── Step 1b: PDF Extraction ──
     if args.extract_pdfs:
-        run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
+        pdf_input_dir = Path(config.ANNOTATED_PDFS_DIR)
+        pdf_output_dir = Path(config.PDF_EXTRACTIONS_DIR)
+        input_hashes = hash_directory(pdf_input_dir, extensions=frozenset({".pdf"}))
 
-    # Build initial Trio bundle skeleton (dictionary + PDF only, no dataset)
+        if not force and is_step_fresh(
+            "pdf_extraction",
+            pdf_output_dir,
+            input_hashes,
+        ):
+            log.info("⏭  Step 1b: PDF Extraction — skipped (inputs unchanged)")
+            print("  ⏭  Step 1b: PDF Extraction — skipped (inputs unchanged)")
+        else:
+            run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
+            save_step_manifest("pdf_extraction", pdf_output_dir, input_hashes)
+
+    # ── Step 2: Trio Bundle ──
     if args.build_bundle:
 
         def run_bundle():
@@ -462,21 +516,35 @@ For detailed documentation, see the Sphinx docs or README.md
             log.info(f"Trio bundle manifest written to {manifest_path}")
             return manifest_path
 
-        run_step("Step 2: Building Initial Trio Bundle Skeleton", run_bundle)
+        bundle_input_hashes = {
+            **{
+                f"dict/{k}": v
+                for k, v in hash_directory(Path(config.DICTIONARY_JSON_OUTPUT_DIR)).items()
+            },
+            **{f"pdf/{k}": v for k, v in hash_directory(Path(config.PDF_EXTRACTIONS_DIR)).items()},
+        }
+        bundle_output_dir = Path(config.TRIO_BUNDLE_DIR)
 
-    # Offline PHI sanitization (raw → clean dataset JSONL)
+        if not force and is_step_fresh(
+            "trio_bundle",
+            bundle_output_dir,
+            bundle_input_hashes,
+            required_outputs=["manifest.jsonl"],
+        ):
+            log.info("⏭  Step 2: Trio Bundle — skipped (inputs unchanged)")
+            print("  ⏭  Step 2: Trio Bundle — skipped (inputs unchanged)")
+        else:
+            run_step("Step 2: Building Initial Trio Bundle Skeleton", run_bundle)
+            save_step_manifest("trio_bundle", bundle_output_dir, bundle_input_hashes)
+
+    # ── Step 3: PHI Sanitization ──
     if args.sanitize:
 
         def run_sanitization():
-            # When secure temp extraction ran, it extracted datasets into an
-            # OS temp dir.  The sanitizer reads from that temp dir — NOT from
-            # the permanent output tree — so that raw PHI never touches
-            # output/{STUDY}/.
             if phase5_result and phase5_result.get("output_dir"):
                 raw = Path(phase5_result["output_dir"])
                 log.info("Sanitizer reading from secure temp workspace: %s", raw)
             else:
-                # Fallback: legacy path for --sanitize without --extract-datasets
                 raw = Path(config.DATASET_EXTRACTIONS_DIR)
                 log.warning(
                     "No secure temp workspace available — falling back to %s (legacy/manual sanitize path)",
@@ -488,9 +556,35 @@ For detailed documentation, see the Sphinx docs or README.md
             log.info(f"Sanitizing: {raw} → {clean_jsonl}")
             return sanitize_raw_jsonl(raw, clean_jsonl, audit, vault)
 
-        run_step("Step 3: Offline PHI Sanitization", run_sanitization)
+        # For sanitization, hash the raw dataset inputs
+        raw_dir_for_hash = (
+            Path(phase5_result["output_dir"])
+            if phase5_result and phase5_result.get("output_dir")
+            else Path(config.DATASET_EXTRACTIONS_DIR)
+        )
+        sanitize_input_hashes = hash_directory(raw_dir_for_hash)
+        sanitize_output_dir = Path(config.TRIO_DATASETS_DIR)
 
-    # Variable registry from clean JSONL Trio
+        if not force and is_step_fresh(
+            "phi_sanitization",
+            sanitize_output_dir,
+            sanitize_input_hashes,
+        ):
+            log.info("⏭  Step 3: PHI Sanitization — skipped (inputs unchanged)")
+            print("  ⏭  Step 3: PHI Sanitization — skipped (inputs unchanged)")
+        else:
+            run_step("Step 3: Offline PHI Sanitization", run_sanitization)
+            save_step_manifest("phi_sanitization", sanitize_output_dir, sanitize_input_hashes)
+            # Also save the extraction-chain manifest so the combined Step 1+3
+            # skip works on the next run.
+            if args.extract_datasets or (phase5_result and phase5_result.get("output_dir")):
+                raw_datasets_dir = Path(config.DATASETS_DIR)
+                chain_hashes = hash_directory(
+                    raw_datasets_dir, extensions=frozenset({".xlsx", ".xls", ".csv"})
+                )
+                save_step_manifest("dataset_extraction_chain", sanitize_output_dir, chain_hashes)
+
+    # ── Step 4: Variable Registry ──
     if args.build_registry:
 
         def run_registry():
@@ -503,23 +597,31 @@ For detailed documentation, see the Sphinx docs or README.md
             log.info(f"Registry: {len(reg)} variables written")
             return reg
 
-        run_step("Step 4: Building Variable Registry", run_registry)
+        registry_input_hashes = {
+            **{
+                f"dict/{k}": v
+                for k, v in hash_directory(Path(config.DICTIONARY_JSON_OUTPUT_DIR)).items()
+            },
+            **{
+                f"dataset/{k}": v for k, v in hash_directory(Path(config.TRIO_DATASETS_DIR)).items()
+            },
+            **{f"pdf/{k}": v for k, v in hash_directory(Path(config.PDF_EXTRACTIONS_DIR)).items()},
+        }
+        registry_output_dir = Path(config.STUDY_VARIABLES_DIR)
 
-    # Per-form variable schemas (dictionary + PDF fusion)
-    if args.build_schemas:
+        if not force and is_step_fresh(
+            "variable_registry",
+            registry_output_dir,
+            registry_input_hashes,
+            required_outputs=["variables.jsonl"],
+        ):
+            log.info("⏭  Step 4: Variable Registry — skipped (inputs unchanged)")
+            print("  ⏭  Step 4: Variable Registry — skipped (inputs unchanged)")
+        else:
+            run_step("Step 4: Building Variable Registry", run_registry)
+            save_step_manifest("variable_registry", registry_output_dir, registry_input_hashes)
 
-        def run_schemas():
-            dict_dir = Path(config.DICTIONARY_JSON_OUTPUT_DIR)
-            pdf_dir = Path(config.PDF_EXTRACTIONS_DIR)
-            out = Path(config.STUDY_FORM_SCHEMAS_DIR)
-            log.info(f"Building per-form schemas → {out}")
-            created = build_form_schemas(dict_dir, pdf_dir, out)
-            log.info(f"Schemas: {len(created)} form schemas written")
-            return created
-
-        run_step("Step 4b: Building Per-Form Variable Schemas", run_schemas)
-
-    # Chunk the full Trio and persist to output/{STUDY}/chunks/
+    # ── Step 5 + 6: Chunking + FAISS Index ──
     if args.build_index:
 
         def run_indexing():
@@ -539,7 +641,29 @@ For detailed documentation, see the Sphinx docs or README.md
             log.info(f"Chunks persisted to {out_file}")
             return chunks
 
-        run_step("Step 5: Chunking Clean Trio (Dataset + PDF + Dictionary)", run_indexing)
+        chunk_input_hashes = {
+            **{
+                f"dataset/{k}": v for k, v in hash_directory(Path(config.TRIO_DATASETS_DIR)).items()
+            },
+            **{f"pdf/{k}": v for k, v in hash_directory(Path(config.PDF_EXTRACTIONS_DIR)).items()},
+            **{
+                f"dict/{k}": v
+                for k, v in hash_directory(Path(config.DICTIONARY_JSON_OUTPUT_DIR)).items()
+            },
+        }
+        chunks_output_dir = Path(config.STUDY_CHUNKS_DIR)
+
+        if not force and is_step_fresh(
+            "chunking",
+            chunks_output_dir,
+            chunk_input_hashes,
+            required_outputs=["chunks.jsonl"],
+        ):
+            log.info("⏭  Step 5: Chunking — skipped (inputs unchanged)")
+            print("  ⏭  Step 5: Chunking — skipped (inputs unchanged)")
+        else:
+            run_step("Step 5: Chunking Clean Trio (Dataset + PDF + Dictionary)", run_indexing)
+            save_step_manifest("chunking", chunks_output_dir, chunk_input_hashes)
 
         # Step 6: Build FAISS index from chunks
         def run_faiss_index():
@@ -563,7 +687,20 @@ For detailed documentation, see the Sphinx docs or README.md
             )
             return study_index
 
-        run_step("Step 6: Building FAISS Index (Embeddings)", run_faiss_index)
+        index_input_hashes = hash_directory(chunks_output_dir, extensions=frozenset({".jsonl"}))
+        index_output_dir = Path(config.STUDY_INDEX_DIR)
+
+        if not force and is_step_fresh(
+            "faiss_index",
+            index_output_dir,
+            index_input_hashes,
+            required_outputs=["faiss.index"],
+        ):
+            log.info("⏭  Step 6: FAISS Index — skipped (inputs unchanged)")
+            print("  ⏭  Step 6: FAISS Index — skipped (inputs unchanged)")
+        else:
+            run_step("Step 6: Building FAISS Index (Embeddings)", run_faiss_index)
+            save_step_manifest("faiss_index", index_output_dir, index_input_hashes)
 
     log.info("RePORTaLiN pipeline finished.")
 

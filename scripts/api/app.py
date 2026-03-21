@@ -174,6 +174,21 @@ def _get_llm_generate() -> Any:
         return _echo
 
 
+def _get_rag_config() -> dict[str, Any]:
+    """Load RAG section from config.yaml."""
+    config_path = _PROJECT_ROOT / "config" / "config.yaml"
+    if config_path.is_file():
+        try:
+            import yaml
+
+            with open(config_path) as f:
+                full = yaml.safe_load(f) or {}
+            return dict(full.get("rag", {}))
+        except Exception:
+            pass
+    return {}
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -189,12 +204,15 @@ def query_endpoint(
     index_dir = _get_index_dir()
     registry_path = _get_registry_path()
     llm_fn = _get_llm_generate()
+    rag_cfg = _get_rag_config()
 
     return execute_query(
         question=req.question,
         index_dir=index_dir,
         registry_path=registry_path,
         llm_generate=llm_fn,
+        top_k=int(rag_cfg.get("top_k", 15)),
+        prompt_mode=str(rag_cfg.get("prompt_mode", "natural")),
     )
 
 

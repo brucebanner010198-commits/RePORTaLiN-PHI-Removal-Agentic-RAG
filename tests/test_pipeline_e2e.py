@@ -216,6 +216,7 @@ class TestPipelineQuery:
                 index_dir=dummy_index_dir,
                 registry_path=pipeline_artifacts["registry_path"],
                 llm_generate=llm_fn,
+                prompt_mode="json_strict",
             )
 
         # LLM was called
@@ -267,6 +268,7 @@ class TestPipelineQuery:
                 llm_generate=MagicMock(
                     return_value='{"answer":"no data","citations":[],"variables_used":[],"plot_table_suggestions":[]}'
                 ),
+                prompt_mode="json_strict",
             )
         # Should not crash; should return something
         assert result.answer_markdown

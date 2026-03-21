@@ -112,7 +112,12 @@ def _render_ollama_settings() -> None:
 
 
 def _render_llamacpp_settings() -> None:
-    """Render settings for the local LlamaCpp provider."""
+    """Render settings for the local LlamaCpp provider.
+
+    Only shows model selection — context window, max tokens, and GPU layers
+    are auto-resolved from ``config/config.yaml`` so the user doesn't need to
+    worry about them.
+    """
     gguf_models = _discover_gguf_models()
 
     if gguf_models:
@@ -137,39 +142,9 @@ def _render_llamacpp_settings() -> None:
         if _set_if_changed("gguf_model_path", model_path):
             st.session_state.llm_model = Path(model_path).stem if model_path else ""
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        context_window = st.number_input(
-            "Context Window",
-            min_value=512,
-            max_value=32768,
-            value=int(st.session_state.get("llm_context_window", 4096)),
-            step=512,
-            key="settings_llm_context_window",
-        )
-        _set_if_changed("llm_context_window", int(context_window))
-
-    with col2:
-        max_tokens = st.number_input(
-            "Max Tokens",
-            min_value=64,
-            max_value=8192,
-            value=int(st.session_state.get("llm_max_tokens", 1024)),
-            step=128,
-            key="settings_llm_max_tokens",
-        )
-        _set_if_changed("llm_max_tokens", int(max_tokens))
-
-    with col3:
-        gpu_layers = st.number_input(
-            "GPU Layers",
-            min_value=-1,
-            max_value=100,
-            value=int(st.session_state.get("llm_gpu_layers", 0)),
-            step=1,
-            key="settings_llm_gpu_layers",
-        )
-        _set_if_changed("llm_gpu_layers", int(gpu_layers))
+    st.caption(
+        "⚙️ Context window, max tokens, and GPU layers are auto-configured from `config/config.yaml`."
+    )
 
 
 def _is_llm_ready() -> bool:
@@ -188,9 +163,14 @@ def _is_llm_ready() -> bool:
 
 
 def _render_llm_config_form() -> None:
-    """Render the LLM configuration controls (shared between first-run and settings)."""
+    """Render the LLM configuration controls (shared between first-run and settings).
+
+    Users pick a provider and enter the minimum required credentials.
+    All technical parameters (context window, max tokens, GPU layers) are
+    auto-resolved from ``config/config.yaml`` and never shown to the user.
+    """
     provider = st.selectbox(
-        "LLM Provider",
+        "Choose your AI model provider",
         options=SUPPORTED_LLM_PROVIDERS,
         index=_index_of(SUPPORTED_LLM_PROVIDERS, st.session_state.get("llm_provider")),
         format_func=lambda option: LLM_PROVIDER_LABELS.get(option, option),
@@ -217,26 +197,27 @@ def render_settings_page(first_run: bool = False) -> None:
         prominent *Save & Continue to Chat* button is rendered.
     """
     if first_run:
-        st.title("🤖 Configure Your LLM")
+        st.title("🤖 Choose Your AI")
         st.markdown(
-            "Before you start chatting, select and configure your language model. "
-            "You can change this later from the ⚙️ **Settings** sidebar."
+            "Select your language model provider below. "
+            "If you have a local GGUF model, choose **LlamaCpp** for fully offline usage. "
+            "Otherwise, pick a cloud provider and enter your API key."
         )
 
         gguf_models = _discover_gguf_models()
         if gguf_models:
             st.success(
-                f"✅ {len(gguf_models)} local GGUF model(s) detected — "
-                "select **LlamaCpp (Local GGUF)** for fully offline usage."
+                f"✅ {len(gguf_models)} local model(s) detected — "
+                "select **LlamaCpp (Local GGUF)** to get started immediately."
             )
     else:
         st.title("⚙️ Settings")
         st.markdown(
-            "View or change your current session settings. "
-            "These apply only to the active session and are not persisted across restarts."
+            "Change your language model or review session info. "
+            "Settings apply only to the active session."
         )
 
-    st.markdown("### 🤖 LLM Configuration")
+    st.markdown("### 🤖 Model Selection")
     _render_llm_config_form()
 
     # ----- Save & Continue (first-run) or status (settings page) -----
@@ -257,29 +238,11 @@ def render_settings_page(first_run: bool = False) -> None:
         return
 
     # ----- Full settings view (non-first-run) -----
-    st.markdown("### 📂 Data Paths")
-    paths = {
-        "Global Index": st.session_state.get("global_index_path"),
-        "Session Index": st.session_state.get("session_index_path"),
-        "User Data": st.session_state.get("user_data_path"),
-        "Output": st.session_state.get("output_path"),
-    }
-    for label, value in paths.items():
-        st.text_input(
-            label,
-            value=value or "Not configured",
-            disabled=True,
-            key=f"settings_readonly_{label.lower().replace(' ', '_')}",
-        )
-
-    st.caption("To change data paths, re-run the **Setup Wizard** from the sidebar.")
-
-    st.markdown("### 📋 Session Info")
+    st.markdown("###  Session Info")
     info = {
         "Username": st.session_state.get("username"),
         "Role": st.session_state.get("user_role"),
-        "Messages": len(st.session_state.get("messages", [])),
-        "Artifacts": len(st.session_state.get("artifacts", [])),
+        "Messages": len(st.session_state.get("chat_history", [])),
     }
     for label, value in info.items():
         st.text(f"{label}: {value}")

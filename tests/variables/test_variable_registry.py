@@ -9,6 +9,7 @@ Acceptance criteria (main.instructions.md §4):
   * Output file is valid JSONL at output/{study}/clean/variables/variables.jsonl.
   * Variables present in all three sources have all flags True.
   * Unknown/extra tokens do not pollute the registry beyond heuristic captures.
+  * Rich metadata fields (description, allowed_values, notes) are present.
 """
 
 from __future__ import annotations
@@ -91,7 +92,7 @@ _PDF_TEXT = (
     "Section: Demographics\n"
     "SUBJID: Subject Identifier (text, required)\n"
     "AGE: Age at enrollment in years (numeric, required)\n"
-    "SEX: Sex of subject M/F (coded, required)\n"
+    "SEX: Sex of subject Male / Female (coded, required)\n"
     "Section: Study Information\n"
     "ENROLLDT: Date of enrollment (date, required)\n"
     "SITE: Study site identifier (text, required)"
@@ -217,10 +218,47 @@ class TestRegistryBuilder:
 
     def test_schema_completeness(self, registry: list[dict]) -> None:
         """Every registry record has all required fields."""
-        required = {"variable", "label", "type", "table", "in_dictionary", "in_dataset", "in_pdf"}
+        required = {
+            "variable",
+            "label",
+            "type",
+            "table",
+            "in_dictionary",
+            "in_dataset",
+            "in_pdf",
+            "description",
+            "allowed_values",
+            "notes",
+        }
         for r in registry:
             missing = required - set(r.keys())
             assert not missing, f"Record {r.get('variable', '?')} missing keys: {missing}"
+
+    def test_rich_metadata_from_dictionary(self, registry: list[dict]) -> None:
+        """Dictionary variables have description populated from label."""
+        by_name = {r["variable"]: r for r in registry}
+        assert by_name["AGE"]["description"] == "Age at Enrollment"
+        assert by_name["SUBJID"]["description"] == "Subject Identifier"
+
+    def test_rich_metadata_notes_contain_type(self, registry: list[dict]) -> None:
+        """Notes should include type information from the dictionary."""
+        by_name = {r["variable"]: r for r in registry}
+        assert "Type: num" in (by_name["AGE"]["notes"] or "")
+        assert "Type: char" in (by_name["SEX"]["notes"] or "")
+        assert "Type: date" in (by_name["ENROLLDT"]["notes"] or "")
+
+    def test_sex_allowed_values_from_pdf(self, registry: list[dict]) -> None:
+        """SEX field should pick up Male/Female from PDF text."""
+        by_name = {r["variable"]: r for r in registry}
+        assert by_name["SEX"]["allowed_values"] == ["Male", "Female"]
+
+    def test_no_form_schema_files_generated(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """No separate .schema.json files should be created — they are intermediate only."""
+        _, _, _, output_dir = trio_dirs
+        schema_files = list(output_dir.rglob("*.schema.json"))
+        assert schema_files == [], f"Form schema files should not be persisted: {schema_files}"
 
 
 # ============================================================================
@@ -259,9 +297,11 @@ class TestRegistryEdgeCases:
         assert result[0]["in_dictionary"] is True
         assert result[0]["in_dataset"] is False
         assert result[0]["in_pdf"] is False
+        assert result[0]["description"] == "Diastolic BP"
+        assert "Type: num" in (result[0]["notes"] or "")
 
     def test_malformed_jsonl_lines_skipped(self, tmp_path: Path) -> None:
-        """Malformed JSONL lines are silently skipped."""
+        """Malformed JSONL lines raise VariableRegistryBuilderError."""
         d = tmp_path / "dict"
         d.mkdir()
         (d / "vars.jsonl").write_text(
@@ -275,9 +315,10 @@ class TestRegistryEdgeCases:
         pdf = tmp_path / "pdf"
         pdf.mkdir()
         out = tmp_path / "out"
-        result = build_variable_registry(d, ds, pdf, out)
-        assert len(result) == 1
-        assert result[0]["variable"] == "HR"
+        from scripts.variables.registry_builder import VariableRegistryBuilderError
+
+        with pytest.raises(VariableRegistryBuilderError):
+            build_variable_registry(d, ds, pdf, out)
 
     def test_golden_fixtures(self) -> None:
         """Run registry builder against actual golden fixture files."""
@@ -304,3 +345,13 @@ class TestRegistryEdgeCases:
             by_name = {r["variable"]: r for r in result}
             for v in ("SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"):
                 assert by_name[v]["in_dictionary"], f"{v} not flagged in_dictionary from golden"
+
+            # Rich metadata should be populated for dictionary vars with labels
+            for v in ("SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"):
+                rec = by_name[v]
+                # description comes from Label — all 5 have Label in golden
+                assert rec["description"], f"{v} missing description from golden"
+                # notes comes from Type — all 5 have Type in golden
+                assert rec["notes"], f"{v} missing notes from golden"
+                # All rich metadata keys must exist
+                assert "allowed_values" in rec, f"{v} missing allowed_values key"

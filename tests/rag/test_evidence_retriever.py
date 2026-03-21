@@ -116,6 +116,18 @@ def _clear_index_cache():
     load_study_index.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _patch_zone_guard(tmp_path: Path):
+    """Patch zone-guard markers so tmp_path/output/ is accepted."""
+    import scripts.security.zone_guard as zg
+
+    output_marker = str((tmp_path / "output").resolve())
+    orig_output = zg._OUTPUT_MARKER
+    zg._OUTPUT_MARKER = output_marker
+    yield
+    zg._OUTPUT_MARKER = orig_output
+
+
 # ---------------------------------------------------------------------------
 # Tests: EvidenceChunk
 # ---------------------------------------------------------------------------
@@ -171,13 +183,20 @@ class TestEvidenceBlock:
             ),
             query="test",
         )
+        # Default (clean) format uses [chunk_id] — source_label (file)
         prompt = block.to_prompt_block()
-        assert "[chunk_id=c1]" in prompt
-        assert "[chunk_id=c2]" in prompt
+        assert "[c1]" in prompt
+        assert "[c2]" in prompt
         assert "Alpha text" in prompt
         assert "Beta text" in prompt
-        assert "source=f1.jsonl" in prompt
-        assert "type=pdf" in prompt
+        assert "Dataset" in prompt  # source_type title-cased
+        assert "Pdf" in prompt
+
+        # Verbose format uses [chunk_id=...] with score
+        verbose_prompt = block.to_prompt_block(verbose=True)
+        assert "[chunk_id=c1]" in verbose_prompt
+        assert "source=f1.jsonl" in verbose_prompt
+        assert "type=pdf" in verbose_prompt
 
     def test_empty_block(self) -> None:
         block = EvidenceBlock(chunks=(), query="test")
@@ -393,9 +412,11 @@ class TestZoneGuards:
         idx_dir.mkdir(parents=True)
         output_marker = str((tmp_path / "output").resolve())
 
-        with patch.object(zg, "_OUTPUT_MARKER", output_marker):
-            with pytest.raises(zg.ZoneViolationError):
-                retrieve_evidence("query", idx_dir)
+        with (
+            patch.object(zg, "_OUTPUT_MARKER", output_marker),
+            pytest.raises(zg.ZoneViolationError),
+        ):
+            retrieve_evidence("query", idx_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +438,7 @@ class TestQueryPipelineIntegration:
         prompt = result.to_prompt_block()
 
         for chunk in result.chunks:
-            assert f"[chunk_id={chunk.chunk_id}]" in prompt
+            assert f"[{chunk.chunk_id}]" in prompt
             assert chunk.chunk_id in prompt
             assert chunk.text in prompt
 

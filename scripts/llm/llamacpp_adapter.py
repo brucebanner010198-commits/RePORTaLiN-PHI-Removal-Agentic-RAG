@@ -45,7 +45,7 @@ class LlamaCppConfig:
     """Configuration for llama-cpp-python."""
 
     model_path: str = ""
-    n_ctx: int = 4096
+    n_ctx: int = 16384
     n_gpu_layers: int = 0
     n_threads: int | None = None
     n_batch: int = 512
