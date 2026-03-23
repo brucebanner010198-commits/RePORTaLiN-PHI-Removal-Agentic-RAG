@@ -29,11 +29,10 @@ from __future__ import annotations
 import gc
 import json
 import re
-import tempfile
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from scripts.extraction.io import atomic_write_jsonl
 from scripts.utils import logging_system as log
 
 __all__ = ["VariableRegistryBuilderError", "build_variable_registry"]
@@ -43,31 +42,7 @@ class VariableRegistryBuilderError(ValueError):
     """Raised when registry-source data is malformed or internally inconsistent."""
 
 
-ATOMIC_WRITE_SUFFIX = ".tmp"
-NAMED_TEMP_PREFIX = "reportalin_registry_"
 REGISTRY_FILENAME = "variables.jsonl"
-
-
-def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
-    """Write JSONL records atomically using a named temporary sibling file."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_path.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            for record in lines:
-                fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
 
 
 def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
@@ -506,7 +481,7 @@ def build_variable_registry(
 
     # Persist
     out_file = output_dir / REGISTRY_FILENAME
-    _atomic_write_jsonl_lines(out_file, registry)
+    atomic_write_jsonl(out_file, registry, sort_keys=True)
 
     # Garbage-collect intermediate PDF text and dictionary records
     del pdf_full_text

@@ -40,12 +40,12 @@ Typical usage:
 
 import json
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import config
+from scripts.extraction.io import FILE_ENCODING, JSONL_EXT, atomic_write_jsonl
 from scripts.utils import logging_system as log
 from scripts.vector_db.pdf_chunking import PDFChunk, PDFChunker
 
@@ -55,13 +55,8 @@ vlog = log.get_verbose_logger()
 # Constants
 # ============================================================================
 
-JSONL_EXT: str = ".jsonl"
-FILE_ENCODING: str = "utf-8"
 PDF_PATTERN: str = "*.pdf"
 MODULE_LOGGER: str = "scripts.extraction.extract_pdf_data"
-
-ATOMIC_WRITE_SUFFIX: str = ".tmp"
-"""Temporary suffix used for atomic JSONL writes before final replace."""
 
 NAMED_TEMP_PREFIX: str = "reportalin_pdf_extract_"
 """Prefix for temporary files used during atomic JSONL writes."""
@@ -78,25 +73,13 @@ __all__ = ["extract_pdfs_to_jsonl", "process_single_pdf", "serialize_chunks_to_j
 
 
 def _atomic_write_jsonl_records(output_file: Path, records: list[dict[str, Any]]) -> None:
-    """Write JSONL records atomically using a named temporary sibling file."""
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=FILE_ENCODING,
-            dir=output_file.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            for record in records:
-                fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-        tmp_path.replace(output_file)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write JSONL records atomically via shared :mod:`scripts.extraction.io` helper."""
+    atomic_write_jsonl(
+        output_file,
+        records,
+        default=str,
+        prefix=NAMED_TEMP_PREFIX,
+    )
 
 
 # ============================================================================

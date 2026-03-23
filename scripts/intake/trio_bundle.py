@@ -22,11 +22,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import tempfile
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+from scripts.extraction.io import atomic_write_jsonl
 
 __all__ = [
     "TrioBundleRecord",
@@ -36,31 +37,18 @@ __all__ = [
 ]
 
 MANIFEST_FILENAME = "manifest.jsonl"
-ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_trio_bundle_"
 ALLOWED_SOURCE_LEGS = frozenset({"dictionary", "pdf", "dataset"})
 
 
 def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
-    """Write JSONL lines atomically using a named temporary sibling file."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_path.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            for line in lines:
-                fh.write(json.dumps(line, sort_keys=True, ensure_ascii=False) + "\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write JSONL lines atomically via shared :mod:`scripts.extraction.io` helper."""
+    atomic_write_jsonl(
+        output_path,
+        lines,
+        sort_keys=True,
+        prefix=NAMED_TEMP_PREFIX,
+    )
 
 
 # ---------------------------------------------------------------------------

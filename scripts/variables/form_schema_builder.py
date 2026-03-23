@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
+from scripts.extraction.io import atomic_write_json
 from scripts.utils import logging_system as log
 
 __all__ = ["FormSchemaBuilderError", "build_form_schemas"]
@@ -32,29 +32,12 @@ class FormSchemaBuilderError(ValueError):
     """Raised when dictionary or PDF schema-source JSONL is malformed."""
 
 
-ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_form_schema_"
 
 
 def _atomic_write_json(output_path: Path, payload: dict[str, Any]) -> None:
-    """Write a JSON document atomically using a named temporary sibling file."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_path.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            fh.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write a JSON document atomically via shared :mod:`scripts.extraction.io` helper."""
+    atomic_write_json(output_path, payload, prefix=NAMED_TEMP_PREFIX)
 
 
 def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:

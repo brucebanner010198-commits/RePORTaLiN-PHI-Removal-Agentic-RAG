@@ -18,7 +18,6 @@ Design rules:
 from __future__ import annotations
 
 import json
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +26,8 @@ import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+from scripts.extraction.io import atomic_write_json
+from scripts.extraction.io.atomic_writes import ATOMIC_WRITE_SUFFIX
 from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
 
@@ -45,7 +46,6 @@ __all__ = [
 
 logger = log.get_logger(__name__)
 
-ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_index_"
 
 
@@ -54,25 +54,8 @@ class EmbeddingIndexError(ValueError):
 
 
 def _atomic_write_json(output_path: Path, payload: dict[str, Any]) -> None:
-    """Write JSON atomically using a named temporary sibling file."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_path.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            json.dump(payload, fh, ensure_ascii=False, indent=2)
-            fh.write("\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write JSON atomically via shared :mod:`scripts.extraction.io` helper."""
+    atomic_write_json(output_path, payload, prefix=NAMED_TEMP_PREFIX)
 
 
 def _atomic_write_faiss_index(index: faiss.Index, output_path: Path) -> None:

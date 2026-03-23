@@ -90,14 +90,18 @@ __all__ = [
 
 import os
 import sys
-import tempfile
 import time
-from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
 
 import config
+from scripts.extraction.io import (
+    atomic_write_dataframe_jsonl,
+    atomic_write_text,
+    discover_files,
+)
+from scripts.extraction.io.discovery import SUPPORTED_TABULAR_EXTENSIONS
 from scripts.utils import logging_system as log
 
 vlog = log.get_verbose_logger()
@@ -110,7 +114,6 @@ METADATA_SHEET_KEY = "__sheet__"
 METADATA_TABLE_KEY = "__table__"
 METADATA_SOURCE_FILE_KEY = "__source_file__"
 
-ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_dict_"
 
 # Header-quality heuristic: a column name with more words than this is
@@ -118,51 +121,23 @@ NAMED_TEMP_PREFIX = "reportalin_dict_"
 MAX_COLUMN_NAME_WORDS = 5
 
 # Supported dictionary file extensions (deterministic ordering)
-SUPPORTED_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xls", ".csv")
+SUPPORTED_EXTENSIONS: tuple[str, ...] = SUPPORTED_TABULAR_EXTENSIONS
 
 
 def _atomic_write_dataframe_jsonl(df: pd.DataFrame, output_path: str) -> None:
-    """Write a DataFrame to JSONL atomically using a named temporary sibling file."""
-    output_file = Path(output_path)
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_file.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            df.to_json(fh, orient="records", lines=True, force_ascii=False)
-        tmp_path.replace(output_file)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write a DataFrame to JSONL atomically.
+
+    Delegates to :func:`scripts.extraction.io.atomic_write_dataframe_jsonl`.
+    """
+    atomic_write_dataframe_jsonl(output_path, df, prefix=NAMED_TEMP_PREFIX)
 
 
 def _atomic_write_text(content: str, output_path: str) -> None:
-    """Write plain text to a file atomically using a named temporary sibling file."""
-    output_file = Path(output_path)
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_file.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            fh.write(content)
-        tmp_path.replace(output_file)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write plain text atomically.
+
+    Delegates to :func:`scripts.extraction.io.atomic_write_text`.
+    """
+    atomic_write_text(output_path, content, prefix=NAMED_TEMP_PREFIX)
 
 
 def _dataframe_to_plain_text(
@@ -644,26 +619,18 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
 
 
 def discover_dictionary_files(dictionary_dir: str) -> list[str]:
-    """Discover all supported dictionary files in the given directory."""
-    if not os.path.isdir(dictionary_dir):
-        raise FileNotFoundError(
-            f"Data dictionary directory not found: {dictionary_dir}\n"
-            f"Expected: data/raw/{{STUDY_NAME}}/data_dictionary/"
-        )
+    """Discover all supported dictionary files in the given directory.
 
-    found: list[str] = []
-    for fname in sorted(os.listdir(dictionary_dir)):
-        if fname.startswith(".") or fname.startswith("~$"):
-            continue
-        ext = os.path.splitext(fname)[1].lower()
-        if ext in SUPPORTED_EXTENSIONS:
-            found.append(os.path.join(dictionary_dir, fname))
-
-    if not found:
-        raise ValueError(
-            f"No supported dictionary files found in: {dictionary_dir}\n"
-            f"Supported formats: {', '.join(SUPPORTED_EXTENSIONS)}"
-        )
+    Delegates to :func:`scripts.extraction.io.discover_files` and converts
+    the returned ``Path`` objects to strings for backward compatibility.
+    """
+    files = discover_files(
+        dictionary_dir,
+        extensions=SUPPORTED_EXTENSIONS,
+        label="Data dictionary",
+        not_found_label="dictionary",
+    )
+    found = [str(f) for f in files]
 
     log.info(f"Discovered {len(found)} dictionary file(s) in '{dictionary_dir}':")
     for f in found:

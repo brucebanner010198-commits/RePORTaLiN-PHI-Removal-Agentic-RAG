@@ -44,7 +44,6 @@ Notes:
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 import tempfile
@@ -58,6 +57,12 @@ import pandas as pd
 from tqdm import tqdm
 
 import config
+from scripts.extraction.io import (
+    JSONL_EXT,
+    atomic_write_jsonl,
+    discover_files,
+)
+from scripts.extraction.io.discovery import DEFAULT_JUNK_FILENAMES, SUPPORTED_TABULAR_EXTENSIONS
 from scripts.utils import logging_system as log
 
 vlog = log.get_verbose_logger()
@@ -73,8 +78,12 @@ EXCEL_ENGINE: str = "openpyxl"
 EXCEL_FILE_EXTENSION: str = "*.xlsx"
 """Glob pattern for Excel files to process."""
 
-JSONL_FILE_EXTENSION: str = ".jsonl"
-"""Output file extension for JSONL format."""
+JSONL_FILE_EXTENSION: str = JSONL_EXT
+"""Output file extension for JSONL format.
+
+Alias of :data:`scripts.extraction.io.JSONL_EXT` kept for backward
+compatibility with test imports.
+"""
 
 FILE_ENCODING: str = "utf-8"
 """Default text encoding for file operations."""
@@ -151,16 +160,17 @@ MODULE_LOGGER_NAME: str = "scripts.extraction.extract_dataset"
 """Logger name for this module when run as standalone script."""
 
 # Secure extraction constants
-SUPPORTED_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xls", ".csv")
-"""File extensions recognised as tabular datasets."""
+SUPPORTED_EXTENSIONS: tuple[str, ...] = SUPPORTED_TABULAR_EXTENSIONS
+"""File extensions recognised as tabular datasets.
 
-JUNK_FILENAMES: set[str] = {
-    ".DS_Store",
-    "Thumbs.db",
-    "desktop.ini",
-    "__MACOSX",
-}
-"""Files/directories unconditionally ignored during discovery."""
+Alias of :data:`scripts.extraction.io.discovery.SUPPORTED_TABULAR_EXTENSIONS`.
+"""
+
+JUNK_FILENAMES: frozenset[str] = DEFAULT_JUNK_FILENAMES
+"""Files/directories unconditionally ignored during discovery.
+
+Alias of :data:`scripts.extraction.io.discovery.DEFAULT_JUNK_FILENAMES`.
+"""
 
 SENSITIVE_MARKER_NAME: str = "_SENSITIVE.marker"
 """Filename for the sensitivity sentinel written alongside extraction output."""
@@ -171,11 +181,6 @@ SENSITIVE_MARKER_CONTENT: str = (
     "PHI sanitization must succeed before any artifact in this tree\n"
     "is promoted to a clean location.\n"
 )
-
-
-# Atomic write suffix for JSONL
-ATOMIC_WRITE_SUFFIX: str = ".tmp"
-"""Temporary suffix used for atomic JSONL writes before final replace."""
 
 
 # ============================================================================
@@ -254,6 +259,9 @@ def clean_record_for_json(record: dict) -> dict:
 def discover_dataset_files(datasets_dir: str | Path) -> list[Path]:
     """Return sorted list of supported dataset files in *datasets_dir*.
 
+    Delegates to :func:`scripts.extraction.io.discover_files` with
+    dataset-specific extensions and error labelling.
+
     Parameters
     ----------
     datasets_dir:
@@ -271,27 +279,12 @@ def discover_dataset_files(datasets_dir: str | Path) -> list[Path]:
     ValueError
         If no supported files are found.
     """
-    ddir = Path(datasets_dir)
-
-    if not ddir.exists() or not ddir.is_dir():
-        raise FileNotFoundError(f"Dataset directory not found: {ddir}")
-
-    files: list[Path] = []
-    for child in sorted(ddir.iterdir()):
-        if child.name in JUNK_FILENAMES:
-            continue
-        if child.name.startswith(".") or child.name.startswith("~$"):
-            continue
-        if child.is_file() and child.suffix.lower() in SUPPORTED_EXTENSIONS:
-            files.append(child)
-
-    if not files:
-        raise ValueError(
-            f"No supported dataset files found in {ddir}. "
-            f"Supported extensions: {', '.join(SUPPORTED_EXTENSIONS)}"
-        )
-
-    log.info(f"Discovered {len(files)} dataset files in {ddir}")
+    files = discover_files(
+        datasets_dir,
+        extensions=SUPPORTED_EXTENSIONS,
+        label="Dataset",
+    )
+    log.info(f"Discovered {len(files)} dataset files in {datasets_dir}")
     return files
 
 
@@ -395,11 +388,6 @@ def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
 # --- Atomic JSONL helpers ---
 
 
-def _atomic_temp_path(output_path: Path) -> Path:
-    """Return the temporary sibling path used for atomic writes."""
-    return output_path.with_suffix(output_path.suffix + ATOMIC_WRITE_SUFFIX)
-
-
 def _iter_clean_json_rows(df: pd.DataFrame):
     """Yield JSON-safe row dicts using itertuples() for stable, lower-overhead iteration."""
     columns = list(df.columns)
@@ -408,16 +396,16 @@ def _iter_clean_json_rows(df: pd.DataFrame):
 
 
 def _atomic_write_jsonl_records(output_path: Path, records: list[dict[str, Any]]) -> None:
-    """Write JSONL records atomically using a temporary sibling file and Path.replace()."""
-    tmp_path = _atomic_temp_path(output_path)
-    try:
-        with open(tmp_path, "w", encoding=FILE_ENCODING) as fh:
-            for record in records:
-                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write JSONL records atomically via the shared :mod:`scripts.extraction.io` helper.
+
+    Thin wrapper that delegates to :func:`atomic_write_jsonl` using the
+    safer ``NamedTemporaryFile`` strategy.
+    """
+    atomic_write_jsonl(
+        output_path,
+        records,
+        prefix="reportalin_dataset_",
+    )
 
 
 # ============================================================================
@@ -925,6 +913,7 @@ def _error_result(msg: str, start: float) -> dict[str, Any]:
         "processing_time": time.time() - start,
         "output_dir": "",
         "sensitive": True,
+        "_tmpdir": None,
     }
 
 

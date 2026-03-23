@@ -24,12 +24,12 @@ import hashlib
 import json
 import math
 import re
-import tempfile
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from scripts.extraction.io import atomic_write_jsonl
 from scripts.security.zone_guard import assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
 
@@ -50,7 +50,6 @@ logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()
 
 
-ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_chunks_"
 CHUNKS_FILENAME = "chunks.jsonl"
 
@@ -60,25 +59,12 @@ class ChunkingError(ValueError):
 
 
 def _atomic_write_jsonl_lines(output_path: Path, lines: Iterable[dict[str, Any]]) -> None:
-    """Write JSONL lines atomically using a named temporary sibling file."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_path.parent,
-            prefix=NAMED_TEMP_PREFIX,
-            suffix=ATOMIC_WRITE_SUFFIX,
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            for line in lines:
-                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
-        tmp_path.replace(output_path)
-    finally:
-        if tmp_path is not None and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+    """Write JSONL lines atomically via shared :mod:`scripts.extraction.io` helper."""
+    atomic_write_jsonl(
+        output_path,
+        lines,
+        prefix=NAMED_TEMP_PREFIX,
+    )
 
 
 def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
