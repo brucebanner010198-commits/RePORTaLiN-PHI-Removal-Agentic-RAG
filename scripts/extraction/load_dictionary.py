@@ -28,6 +28,11 @@ Key Features:
     - Multi-table detection within single Excel sheets
     - Column name deduplication for unnamed/duplicate columns
     - "Ignore below" marker support for separating main/extra tables
+    - Automatic detection of non-tabular content (legends, footnotes,
+      annotations) which is saved as plain ``.txt`` reference files
+      in an ``extras/`` subdirectory instead of forced into JSONL
+    - Everything in ``extras/`` (both non-tabular and "ignore below"
+      content) is written as ``.txt`` files
     - Metadata injection (__sheet__, __table__, __source_file__) for data lineage
     - Clear failure on missing/empty dictionary source
     - Robust error handling with detailed logging
@@ -63,8 +68,13 @@ Dependencies:
 
 Notes:
     - The "ignore below" marker allows separating supplementary tables
-    - Tables after the marker are saved to an "extras" subdirectory
-    - Each table gets metadata fields for traceability
+    - Tables after the marker are saved as .txt to an "extras" subdirectory
+    - Non-tabular content is detected by examining candidate header cells:
+      real column names are short labels (e.g. "Site", "Data Bank ID")
+      while legends/footnotes produce sentence-like headers. If more than
+      half the header cells exceed MAX_COLUMN_NAME_WORDS (5) words the
+      region is saved as .txt in "extras" instead of JSONL
+    - Each proper table gets metadata fields for traceability
     - File overwrites are prevented; existing files are skipped
     - All errors are logged but processing continues for other tables
     - JSONL writes are committed atomically to reduce the risk of partial files after failures
@@ -75,6 +85,7 @@ __all__ = [
     "discover_dictionary_files",
     "process_excel_file",
     "process_csv_file",
+    "MAX_COLUMN_NAME_WORDS",
 ]
 
 import os
@@ -102,6 +113,10 @@ METADATA_SOURCE_FILE_KEY = "__source_file__"
 ATOMIC_WRITE_SUFFIX = ".tmp"
 NAMED_TEMP_PREFIX = "reportalin_dict_"
 
+# Header-quality heuristic: a column name with more words than this is
+# treated as sentence-like content rather than a real column label.
+MAX_COLUMN_NAME_WORDS = 5
+
 # Supported dictionary file extensions (deterministic ordering)
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xls", ".csv")
 
@@ -126,6 +141,125 @@ def _atomic_write_dataframe_jsonl(df: pd.DataFrame, output_path: str) -> None:
     finally:
         if tmp_path is not None and tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
+
+
+def _atomic_write_text(content: str, output_path: str) -> None:
+    """Write plain text to a file atomically using a named temporary sibling file."""
+    output_file = Path(output_path)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_file.parent,
+            prefix=NAMED_TEMP_PREFIX,
+            suffix=ATOMIC_WRITE_SUFFIX,
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(content)
+        tmp_path.replace(output_file)
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _dataframe_to_plain_text(
+    df: pd.DataFrame,
+    sheet_name: str,
+    table_name: str,
+    source_file: str = "",
+) -> str:
+    """Convert a non-tabular DataFrame into a readable plain-text representation.
+
+    Renders cells row-by-row as indented key-value pairs (when the first row
+    looks like a header) or as plain lines. Appends provenance metadata at the
+    bottom so lineage is preserved even in the text format.
+
+    Args:
+        df: The raw DataFrame (first row is still raw data, not promoted to
+            column headers).
+        sheet_name: Original Excel sheet name.
+        table_name: Computed table identifier.
+        source_file: Original filename for provenance.
+
+    Returns:
+        Human-readable text string.
+    """
+    lines: list[str] = []
+    lines.append(f"--- Reference: {table_name} ---")
+    lines.append(f"Sheet: {sheet_name}")
+    if source_file:
+        lines.append(f"Source file: {source_file}")
+    lines.append("")
+
+    for row_idx in range(len(df)):
+        row_vals = [str(v) if pd.notna(v) else "" for v in df.iloc[row_idx]]
+        # Skip fully empty rows
+        if all(v == "" for v in row_vals):
+            continue
+        # Join non-empty cells with tab separator for readability
+        line = "\t".join(v for v in row_vals)
+        lines.append(line)
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _is_proper_table(table_df: pd.DataFrame) -> bool:
+    """Determine whether a detected region looks like a proper structured table.
+
+    The key insight is that real column names are short labels — one word
+    (``Site``, ``Country``, ``N``) or a few words that form a single concept
+    (``Data Bank ID``, ``Mapped data sent to site for review``). In contrast,
+    non-tabular content like legends or footnotes produce "headers" that are
+    full sentences (``Mapped -- table is ready to go``,
+    ``*South Africa - Includes 610 <18 age cases``).
+
+    The heuristic examines the **candidate header row** (first row of the
+    detected region, before it is promoted to column names). If the majority
+    of non-empty header cells exceed ``MAX_COLUMN_NAME_WORDS`` words, the
+    region is classified as non-tabular content.
+
+    Args:
+        table_df: Raw DataFrame from ``_split_sheet_into_tables`` (first row is
+            the candidate header, not yet promoted to column names).
+
+    Returns:
+        True if the region qualifies as a structured table, False otherwise.
+    """
+    if table_df.empty:
+        return False
+
+    # Extract candidate header cells (first row)
+    header_cells = [str(v).strip() for v in table_df.iloc[0] if pd.notna(v) and str(v).strip()]
+
+    if not header_cells:
+        log.debug("No non-empty header cells found → not a proper table")
+        return False
+
+    # Count how many header cells look like sentences (too many words)
+    sentence_like = 0
+    for cell in header_cells:
+        word_count = len(cell.split())
+        if word_count > MAX_COLUMN_NAME_WORDS:
+            sentence_like += 1
+
+    # If more than half the headers are sentence-like, it's not a real table
+    ratio = sentence_like / len(header_cells)
+    if ratio > 0.5:
+        log.debug(
+            f"{sentence_like}/{len(header_cells)} header cells exceed "
+            f"{MAX_COLUMN_NAME_WORDS} words (ratio={ratio:.2f}) → not a proper table"
+        )
+        return False
+
+    log.debug(
+        f"Header quality OK: {sentence_like}/{len(header_cells)} sentence-like "
+        f"(ratio={ratio:.2f}, threshold >0.5) → proper table"
+    )
+    return True
 
 
 def _deduplicate_columns(columns) -> list[str]:
@@ -230,7 +364,15 @@ def _process_and_save_tables(
     output_dir: str,
     source_file: str = "",
 ) -> None:
-    """Process detected tables, apply filters, add metadata, and save to JSONL files."""
+    """Process detected tables, apply filters, add metadata, and save.
+
+    Routing logic:
+    - **Proper table, before "ignore below"** → ``.jsonl`` in sheet directory.
+    - **Proper table, after "ignore below"** → ``.jsonl`` in ``extras/``
+      (structure preserved).
+    - **Non-tabular content** (sentence-like headers) → ``.txt`` in ``extras/``
+      regardless of ignore-below state.
+    """
     folder_name = "".join(c for c in sheet_name if c.isalnum() or c in "._- ").strip()
     sheet_dir = os.path.join(output_dir, folder_name)
 
@@ -269,6 +411,83 @@ def _process_and_save_tables(
                     table_df = table_df.drop(table_df.columns[idx], axis=1)
                     break
 
+        # After dropping the marker column the table may be empty (the
+        # marker was the only content).  Skip it — no file to write.
+        table_df.dropna(how="all", axis=1, inplace=True)
+        table_df.dropna(how="all", inplace=True)
+        if table_df.empty:
+            log.debug(
+                f"Table {i + 1} from sheet '{sheet_name}' is empty after marker removal. Skipping."
+            )
+            continue
+
+        # ── Decide: proper table (→ JSONL) vs. non-tabular content (→ .txt extras) ──
+        # ignore_mode controls WHERE output goes (extras/ or main dir), but
+        # _is_proper_table controls the FORMAT (.jsonl vs .txt).  A proper
+        # table after the "ignore below" marker still keeps its structure as
+        # .jsonl inside extras/.
+        is_tabular = _is_proper_table(table_df)
+        route_to_extras = ignore_mode or not is_tabular
+
+        table_suffix = f"_table_{i + 1}" if len(all_tables) > 1 else "_table"
+
+        if not is_tabular:
+            # ── Save as plain-text reference in extras/ ──
+            extras_dir = os.path.join(sheet_dir, EXTRA_TABLES_DIR)
+            try:
+                os.makedirs(extras_dir, exist_ok=True)
+                log.debug(f"Created/verified extras directory: '{extras_dir}'")
+            except (OSError, PermissionError) as e:
+                log.error(f"Cannot create extras directory '{extras_dir}': {e}")
+                continue
+            except Exception as e:
+                log.error(f"Unexpected error creating extras directory '{extras_dir}': {e}")
+                continue
+
+            table_name = f"{EXTRA_TABLES_DIR}{table_suffix}"
+            metadata_name = f"{folder_name}_{EXTRA_TABLES_DIR}{table_suffix}"
+            output_path = os.path.join(extras_dir, f"{table_name}.txt")
+
+            if os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+                log.warning(f"File exists. Skipping: {output_path}")
+                vlog.detail(f"File exists. Skipping: {output_path}")
+                continue
+
+            reason = "ignore-below marker" if ignore_mode else "non-tabular content"
+            log.info(
+                f"Table {i + 1} from sheet '{sheet_name}' detected as {reason} → saving as .txt reference"
+            )
+
+            with vlog.step(f"Table {i + 1} ({table_name}) [txt reference]"):
+                vlog.metric("Rows", len(table_df))
+                vlog.metric("Columns", table_df.shape[1])
+
+                try:
+                    text_content = _dataframe_to_plain_text(
+                        table_df,
+                        sheet_name=sheet_name,
+                        table_name=metadata_name,
+                        source_file=source_file,
+                    )
+                    _atomic_write_text(text_content, output_path)
+                    log.info(f"Saved reference text → '{output_path}'")
+                    vlog.detail(f"Saved to: {output_path}")
+                except (OSError, PermissionError) as e:
+                    log.error(f"Failed to write reference text to '{output_path}': {e}")
+                    vlog.detail(f"ERROR: Write failed - {e}")
+                    continue
+                except Exception as e:
+                    log.error(
+                        f"Unexpected error saving reference '{table_name}': {type(e).__name__}: {e}"
+                    )
+                    vlog.detail(f"ERROR: {type(e).__name__}: {e}")
+                    continue
+
+                table_elapsed = time.time() - table_start
+                vlog.timing("Table processing time", table_elapsed)
+            continue
+
+        # ── Save as structured JSONL ──
         try:
             table_df.columns = _deduplicate_columns(table_df.iloc[0])
             table_df = table_df.iloc[1:].reset_index(drop=True)
@@ -282,8 +501,9 @@ def _process_and_save_tables(
             )
             continue
 
-        table_suffix = f"_table_{i + 1}" if len(all_tables) > 1 else "_table"
-        if ignore_mode:
+        # Proper tables after "ignore below" go to extras/ as .jsonl;
+        # normal tables go to the sheet directory as .jsonl.
+        if route_to_extras:
             extras_dir = os.path.join(sheet_dir, EXTRA_TABLES_DIR)
             try:
                 os.makedirs(extras_dir, exist_ok=True)
@@ -295,10 +515,8 @@ def _process_and_save_tables(
                 log.error(f"Unexpected error creating extras directory '{extras_dir}': {e}")
                 continue
 
-            table_name, metadata_name = (
-                f"{EXTRA_TABLES_DIR}{table_suffix}",
-                f"{folder_name}_{EXTRA_TABLES_DIR}{table_suffix}",
-            )
+            table_name = f"{EXTRA_TABLES_DIR}{table_suffix}"
+            metadata_name = f"{folder_name}_{EXTRA_TABLES_DIR}{table_suffix}"
             output_path = os.path.join(extras_dir, f"{table_name}.jsonl")
         else:
             table_name = metadata_name = f"{folder_name}{table_suffix}"

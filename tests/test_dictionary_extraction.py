@@ -298,7 +298,7 @@ class TestOutputLocation:
                 f"Output written outside study-scoped path: {jsonl}"
             )
 
-    def test_output_contains_only_jsonl(self, tmp_path: Path) -> None:
+    def test_output_contains_only_jsonl_and_txt(self, tmp_path: Path) -> None:
         from scripts.extraction.load_dictionary import load_study_dictionary
 
         output_dir = tmp_path / "dict_out"
@@ -309,7 +309,7 @@ class TestOutputLocation:
 
         for f in output_dir.rglob("*"):
             if f.is_file():
-                assert f.suffix == ".jsonl", f"Non-JSONL file in output: {f}"
+                assert f.suffix in (".jsonl", ".txt"), f"Unexpected file type in output: {f}"
 
 
 # ---------------------------------------------------------------------------
