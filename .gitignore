@@ -298,3 +298,6 @@ NOTES.md
 
 # AI related artifacts
 .claude/
+
+#Exclude the Data folder which contains the raw data
+data/
