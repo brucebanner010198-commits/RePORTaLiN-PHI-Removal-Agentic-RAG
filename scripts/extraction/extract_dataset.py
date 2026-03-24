@@ -182,6 +182,26 @@ SENSITIVE_MARKER_CONTENT: str = (
     "is promoted to a clean location.\n"
 )
 
+# NA-preservation options for tabular file reads.
+#
+# Clinical datasets use strings like "NA", "N/A", "None", or "NULL" as
+# legitimate coded responses (e.g. "N/A" = Not Applicable for a field that
+# does not apply to this visit).  pandas' default NA detection would silently
+# coerce these to NaN → null, corrupting the data.  By disabling the default
+# list and only treating the empty string as missing, we preserve every
+# explicitly entered value while still mapping truly empty cells to null.
+_TABULAR_NA_OPTIONS: dict[str, object] = {
+    "keep_default_na": False,
+    "na_values": [""],
+}
+"""Read options passed to every pandas tabular file reader in this module.
+
+Disables pandas' default NA coercion so that clinical strings such as
+``"NA"``, ``"N/A"``, ``"None"``, and ``"NULL"`` are **preserved as-is**
+instead of being silently converted to null.  Only the empty string (truly
+missing cell) is mapped to NaN/null.
+"""
+
 
 # ============================================================================
 # Exported symbols
@@ -224,28 +244,53 @@ def clean_record_for_json(record: dict) -> dict:
     Returns:
         Dictionary with all values converted to JSON-serializable Python types:
             - pd.NA, np.nan → None
-            - np.integer, np.floating → int, float
             - np.inf, -np.inf → None
+            - np.integer → int
+            - np.floating with no fractional part → int (e.g. 1001.0 → 1001)
+            - np.floating with fractional part → float
+            - float with no fractional part → int (e.g. 1001.0 → 1001)
+            - float with fractional part → float
             - pd.Timestamp, datetime → str (ISO 8601)
+            - str → stripped of leading/trailing whitespace
             - Other types preserved as-is
+
+    Notes:
+        Whole-number floats are converted to int because Excel frequently
+        stores integer IDs (subject IDs, site codes, visit numbers) as
+        floating-point internally, producing values like ``1001.0`` that
+        should be emitted as ``1001``.
+
+        String values are stripped to remove leading/trailing whitespace
+        introduced by manual data entry, which would otherwise cause silent
+        mismatches in downstream queries and joins.
     """
     cleaned = {}
     for key, value in record.items():
         if pd.isna(value):
             cleaned[key] = None
-        elif isinstance(value, np.integer | np.floating):
+        elif isinstance(value, np.integer):
+            cleaned[key] = value.item()
+        elif isinstance(value, np.floating):
             num_value = value.item()
             if not np.isfinite(value):
                 cleaned[key] = None
+            elif num_value.is_integer():
+                cleaned[key] = int(num_value)
             else:
                 cleaned[key] = num_value
-        elif isinstance(value, float | int):
-            if isinstance(value, float) and not np.isfinite(value):
+        elif isinstance(value, float):
+            if not np.isfinite(value):
                 cleaned[key] = None
+            elif value.is_integer():
+                cleaned[key] = int(value)
             else:
                 cleaned[key] = value
+        elif isinstance(value, int):
+            cleaned[key] = value
         elif isinstance(value, pd.Timestamp | np.datetime64 | datetime | date):
             cleaned[key] = str(value)
+        elif isinstance(value, str):
+            cleaned[key] = value.strip()
         else:
             cleaned[key] = value
     return cleaned
@@ -525,7 +570,7 @@ def process_excel_file(excel_file: Path, output_dir: str) -> tuple[bool, int, st
         output_file_cleaned = cleaned_dir / f"{excel_file.stem}{JSONL_FILE_EXTENSION}"
 
         with vlog.step("Loading Excel file"):
-            df = pd.read_excel(excel_file, engine=EXCEL_ENGINE)
+            df = pd.read_excel(excel_file, engine=EXCEL_ENGINE, **_TABULAR_NA_OPTIONS)
             vlog.metric("Rows", len(df))
             vlog.metric("Columns", len(df.columns))
 
@@ -577,20 +622,24 @@ def _read_tabular_file(path: Path) -> list[tuple[str, pd.DataFrame]]:
 
     For CSV files the sheet name is always ``"sheet1"``.
     For Excel files each sheet yields a separate entry.
+
+    NA preservation: :data:`_TABULAR_NA_OPTIONS` is applied to every read so
+    that clinical coded strings (``"NA"``, ``"N/A"``, ``"None"``, ``"NULL"``)
+    are kept as-is and only the empty string is treated as missing.
     """
     ext = path.suffix.lower()
 
     if ext == ".csv":
-        df = pd.read_csv(path, encoding=FILE_ENCODING)
+        df = pd.read_csv(path, encoding=FILE_ENCODING, **_TABULAR_NA_OPTIONS)
         return [("sheet1", df)]
 
     if ext == ".xlsx":
         xls = pd.ExcelFile(path, engine="openpyxl")
-        return [(name, xls.parse(name)) for name in xls.sheet_names]
+        return [(name, xls.parse(name, **_TABULAR_NA_OPTIONS)) for name in xls.sheet_names]
 
     if ext == ".xls":
         xls = pd.ExcelFile(path, engine="xlrd")
-        return [(name, xls.parse(name)) for name in xls.sheet_names]
+        return [(name, xls.parse(name, **_TABULAR_NA_OPTIONS)) for name in xls.sheet_names]
 
     raise ValueError(f"Unsupported file extension: {ext}")
 
