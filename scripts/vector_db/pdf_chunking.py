@@ -287,6 +287,7 @@ class PDFChunker:
         preserve_page_boundaries: bool = True,
         encoding_name: str = "cl100k_base",
         verbose: bool = False,
+        column_detection: bool = True,
     ):
         """Initialize PDF chunker with extraction and chunking configuration.
 
@@ -385,6 +386,7 @@ class PDFChunker:
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.preserve_page_boundaries = preserve_page_boundaries
+        self.column_detection = column_detection
         self.verbose = verbose
 
         # Log verbose mode initialization
@@ -480,6 +482,92 @@ class PDFChunker:
             logger.error(f"Failed to extract text from {pdf_path} using pypdf: {e}")
             raise
 
+    # ------------------------------------------------------------------
+    # Two-column layout detection (feature-flagged)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _extract_text_with_column_detection(page: Any) -> str | None:
+        """Extract text from a pdfplumber page with automatic column detection.
+
+        Detects whether the page has a two-column layout by analysing the
+        horizontal distribution of word bounding boxes.  When a clear column
+        gap is found (> 20 % of page width, between the 30th–70th percentile),
+        words are sorted left-column first (top-to-bottom), then right-column
+        (top-to-bottom), preventing cross-column interleaving.
+
+        Falls back to standard ``page.extract_text()`` for single-column pages
+        or when word extraction fails.
+
+        Args:
+            page: A ``pdfplumber.page.Page`` object.
+
+        Returns:
+            Extracted text string, or None if extraction fails entirely.
+        """
+        words = page.extract_words() or []
+        if len(words) < 10:
+            # Too few words to detect columns reliably
+            return page.extract_text()
+
+        page_width = float(page.width)
+        GAP_THRESHOLD = 0.20  # gap must exceed 20 % of page width
+
+        # Compute x-midpoints of all words
+        x_mids = sorted((float(w["x0"]) + float(w["x1"])) / 2 for w in words)
+
+        # Look for the largest gap in the middle region (30–70 % of page width)
+        lo = page_width * 0.30
+        hi = page_width * 0.70
+        best_gap = 0.0
+        best_split = page_width / 2  # default midpoint
+
+        for i in range(1, len(x_mids)):
+            mid = (x_mids[i - 1] + x_mids[i]) / 2
+            if lo <= mid <= hi:
+                gap = x_mids[i] - x_mids[i - 1]
+                if gap > best_gap:
+                    best_gap = gap
+                    best_split = mid
+
+        if best_gap < page_width * GAP_THRESHOLD:
+            # No significant column gap — single-column page
+            return page.extract_text()
+
+        # Split words into left and right columns
+        left_words = [w for w in words if (float(w["x0"]) + float(w["x1"])) / 2 < best_split]
+        right_words = [w for w in words if (float(w["x0"]) + float(w["x1"])) / 2 >= best_split]
+
+        def _words_to_text(word_list: list[dict[str, Any]]) -> str:
+            """Reconstruct text from a column of words, grouping into lines."""
+            if not word_list:
+                return ""
+            sorted_w = sorted(word_list, key=lambda w: (float(w["top"]), float(w["x0"])))
+            lines: list[str] = []
+            current_line: list[str] = []
+            current_top = float(sorted_w[0]["top"])
+
+            for w in sorted_w:
+                w_top = float(w["top"])
+                if w_top - current_top > 5:  # new line threshold
+                    if current_line:
+                        lines.append(" ".join(current_line))
+                    current_line = [w["text"]]
+                    current_top = w_top
+                else:
+                    current_line.append(w["text"])
+            if current_line:
+                lines.append(" ".join(current_line))
+            return "\n".join(lines)
+
+        left_text = _words_to_text(left_words)
+        right_text = _words_to_text(right_words)
+
+        # Concatenate left column then right column
+        if left_text and right_text:
+            return left_text + "\n\n" + right_text
+        return left_text or right_text or page.extract_text()
+
     def extract_text_pdfplumber(self, pdf_path: Path) -> list[tuple[int, str]]:
         """Extract text from PDF using pdfplumber library (accurate, advanced extraction).
 
@@ -532,7 +620,10 @@ class PDFChunker:
         try:
             with pdfplumber.open(pdf_path) as pdf:
                 for page_num, page in enumerate(pdf.pages, start=1):
-                    text = page.extract_text()
+                    if self.column_detection:
+                        text = self._extract_text_with_column_detection(page)
+                    else:
+                        text = page.extract_text()
 
                     # Clean up extracted text
                     text = self._clean_extracted_text(text) if text else ""
@@ -864,6 +955,281 @@ class PDFChunker:
         return code, title
 
     # ------------------------------------------------------------------
+    # Annotation classification
+    # ------------------------------------------------------------------
+
+    # Pattern: bare integer (numeric response code)
+    _PATTERN_NUMERIC_CODE = re.compile(r"^\d+$")
+    # Pattern: trailing underscore prefix like IS_, CC_, HC_
+    _PATTERN_TRUNCATED_PREFIX = re.compile(r"^[A-Z]{2,}_$")
+    # Pattern: plausible CRF variable name (letters, digits, underscores, hyphens)
+    _PATTERN_VARIABLE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,}$")
+
+    # Known text labels that appear as FreeText annotations in source PDFs.
+    # These are response-option labels or descriptive text, NOT variable names.
+    # Compiled from CLAUDE.md form-by-form comparison.
+    _KNOWN_TEXT_LABELS: frozenset[str] = frozenset({
+        # Form 9 Q16 — smoking rules response options
+        "Allowed", "Exeptions", "Never Allowed", "No Rules",
+        # Form 18 — non-consent reason checkbox labels
+        "lacks time", "uninterested", "blood volumes", "absent",
+        "too sick", "uncomfortable", "sample collection", "no locate",
+        "other",
+    })
+
+    # Known source-PDF annotation corrections.  Maps raw annotation text to
+    # the corrected variable name.  Sourced from CLAUDE.md issue analysis.
+    # Applied during extraction to fix naming errors in the source PDFs.
+    _ANNOTATION_CORRECTIONS: dict[str, str] = {
+        # Form 6: duplicate HIV_ARTDAT — Q3a should be HIV_CD4DAT
+        # (Cannot auto-fix without domain confirmation; logged as warning)
+        #
+        # Form 10: TST_ENTIM2 duplicate — second instance should be TST_ENTIM3
+        # (Cannot auto-fix; position-dependent; logged as warning)
+        #
+        # Form 13: lowercase subjid
+        "subjid": "SUBJID",
+        # Form 14: hyphen separators (also handled by normalization, but
+        # correction provides the canonical form)
+        "HHC-ENROLLCP": "HHC_ENROLLCP",
+        "CC-WSH": "CC_WSH",
+        "CC-NOPRGTESTSP": "CC_NOPRGTESTSP",
+    }
+
+    @staticmethod
+    def _classify_annotation_content(contents: str) -> str:
+        """Classify a PDF annotation's text to separate variables from noise.
+
+        Clinical research PDFs contain FreeText annotations for variable names
+        (e.g., ``IS_AGE``), but also numeric response codes (``0``, ``1``),
+        single-letter gender codes (``F``, ``M``), and descriptive text labels
+        (``Allowed``, ``lacks time``).  This method classifies each annotation
+        so the pipeline can filter out non-variable noise.
+
+        Classification operates on a *normalized* form of the string (spaces
+        and hyphens replaced with underscores) so that annotations like
+        ``HC EXP`` are correctly recognised as variables.
+
+        Returns one of:
+            ``"variable"``     — looks like a CRF variable name
+            ``"numeric_code"`` — bare integer (response code)
+            ``"text_label"``   — descriptive label or single-letter code
+            ``"truncated"``    — incomplete variable prefix (e.g., ``IS_``)
+        """
+        s = contents.strip()
+        if not s:
+            return "text_label"
+
+        # Rule 0: known text labels (exact match from CLAUDE.md audit).
+        # This catches annotations like "Allowed", "Exeptions" that are
+        # structurally ambiguous but documented as non-variable labels.
+        if s in PDFChunker._KNOWN_TEXT_LABELS:
+            return "text_label"
+
+        # Rule 1: bare integer → numeric response code
+        if PDFChunker._PATTERN_NUMERIC_CODE.match(s):
+            return "numeric_code"
+
+        # Rule 2: single-letter gender / response codes
+        if len(s) == 1:
+            return "text_label"
+
+        # Rule 3: multi-word text labels (contains spaces).  Most text labels
+        # like "Never Allowed", "No Rules", "lacks time" have spaces.
+        # Exception: "HC EXP" is a real variable with a space — detect this
+        # by checking if ALL tokens are uppercase (CRF prefix pattern).
+        if " " in s:
+            tokens = s.split()
+            all_upper_tokens = all(t.isupper() for t in tokens)
+            if not all_upper_tokens:
+                return "text_label"
+            # All-uppercase tokens with a space (like "HC EXP") — treat as
+            # a variable whose space should be normalized to underscore.
+
+        # Normalize for pattern matching: hyphens → underscores.  Spaces
+        # are also normalized but only all-uppercase-token strings survive
+        # to this point (rule 3 catches multi-word text labels above).
+        norm = s.replace(" ", "_").replace("-", "_")
+
+        # Rule 4: trailing-underscore prefix (IS_, CC_, HC_)
+        if PDFChunker._PATTERN_TRUNCATED_PREFIX.match(norm):
+            return "truncated"
+
+        # Rule 5: plausible variable name — contains a separator (underscore
+        # or hyphen in original, or from space-normalization) which strongly
+        # indicates a CRF prefix pattern, regardless of case.  Keeps
+        # "HC EXP" (Form 2B), "HHC-ENROLLCP" (Form 1B), "HC_MEDHx", etc.
+        if PDFChunker._PATTERN_VARIABLE_NAME.match(norm) and "_" in norm:
+            return "variable"
+
+        # Rule 6: plausible variable name — has at least one uppercase letter.
+        # Keeps bare names like COPD, CANCER, LUMPS, Hepatitis, Removstom.
+        if PDFChunker._PATTERN_VARIABLE_NAME.match(norm) and any(c.isupper() for c in s):
+            return "variable"
+
+        # Rule 7: all-lowercase single-word token — likely a text label
+        # (absent, other, uncomfortable) BUT could be a mis-cased variable
+        # (subjid on Form 13).  Keep it if it does NOT look like a common
+        # English word — CRF variables tend to be abbreviations without
+        # common English suffixes.
+        _ENGLISH_SUFFIXES = (
+            "able", "ible", "tion", "sion", "ment", "ness", "ful", "less",
+            "ous", "ive", "ent", "ant", "ing", "ted", "ble", "est",
+        )
+        if PDFChunker._PATTERN_VARIABLE_NAME.match(norm):
+            lower = s.lower()
+            if any(lower.endswith(suf) for suf in _ENGLISH_SUFFIXES):
+                return "text_label"
+            if lower in {"other", "absent", "never", "none", "present", "normal"}:
+                return "text_label"
+            return "variable"
+
+        # Rule 8: everything else is a text label.
+        return "text_label"
+
+    @staticmethod
+    def _normalize_variable_name(raw_name: str) -> str:
+        """Normalize a variable name for downstream matching.
+
+        Applies mechanical transformations to smooth out source-PDF naming
+        inconsistencies while preserving the raw ``variable_name`` for
+        traceability:
+
+        1. Replace hyphens with underscores (``HHC-ENROLLCP`` -> ``HHC_ENROLLCP``)
+        2. Replace spaces with underscores (``HC EXP`` -> ``HC_EXP``)
+        3. Uppercase all characters (``HC_MEDHx`` -> ``HC_MEDHX``)
+
+        Does **not** fix missing prefixes or spelling variants — those require
+        a form-specific lookup table.
+        """
+        name = raw_name.strip()
+        name = name.replace("-", "_")
+        name = name.replace(" ", "_")
+        name = name.upper()
+        return name
+
+    # ------------------------------------------------------------------
+    # Split / truncated annotation merging
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _merge_split_annotations(annotations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Merge truncated annotation prefixes with nearby bare-name annotations.
+
+        Some source PDFs split a single variable name across two FreeText
+        annotations — e.g., ``CC_`` (truncated prefix) and ``LUMPS`` (bare
+        name) that together form ``CC_LUMPS``.  This method merges them when
+        they are spatially close on the same page.
+
+        Orphaned truncated prefixes (no merge candidate) are dropped with a
+        warning.
+
+        Returns a new list with merged and non-truncated annotations only.
+        """
+        Y_TOLERANCE = 20.0   # points — vertical proximity threshold
+        X_TOLERANCE = 100.0  # points — horizontal proximity threshold
+
+        # Group by page
+        by_page: dict[int, list[dict[str, Any]]] = {}
+        for a in annotations:
+            by_page.setdefault(a["page_number"], []).append(a)
+
+        merged_results: list[dict[str, Any]] = []
+        for page_num, page_annots in by_page.items():
+            truncated = [a for a in page_annots if a.get("annotation_class") == "truncated"]
+            variables = [a for a in page_annots if a.get("annotation_class") == "variable"]
+            consumed: set[int] = set()  # indices into variables that were merged
+
+            for trunc in truncated:
+                prefix = trunc["variable_name"]  # e.g., "CC_"
+                t_mid_y = (trunc["top"] + trunc["bottom"]) / 2
+                t_mid_x = (trunc["x0"] + trunc["x1"]) / 2
+
+                best_candidate = None
+                best_dist = float("inf")
+                best_idx = -1
+
+                for idx, var in enumerate(variables):
+                    if idx in consumed:
+                        continue
+                    vname = var["variable_name"]
+                    # Candidate must be a bare name (no underscore = no prefix)
+                    if "_" in vname or "-" in vname:
+                        continue
+                    v_mid_y = (var["top"] + var["bottom"]) / 2
+                    v_mid_x = (var["x0"] + var["x1"]) / 2
+                    dy = abs(t_mid_y - v_mid_y)
+                    dx = abs(t_mid_x - v_mid_x)
+                    if dy <= Y_TOLERANCE and dx <= X_TOLERANCE:
+                        dist = dy + dx
+                        if dist < best_dist:
+                            best_dist = dist
+                            best_candidate = var
+                            best_idx = idx
+
+                if best_candidate is not None:
+                    merged_name = prefix + best_candidate["variable_name"]
+                    merged_annot = dict(trunc)
+                    merged_annot["variable_name"] = merged_name
+                    merged_annot["annotation_class"] = "variable"
+                    merged_annot["normalized_name"] = PDFChunker._normalize_variable_name(merged_name)
+                    # Preserve nearby_text from whichever has more context
+                    trunc_ctx = trunc.get("nearby_text", "")
+                    cand_ctx = best_candidate.get("nearby_text", "")
+                    merged_annot["nearby_text"] = trunc_ctx if len(trunc_ctx) >= len(cand_ctx) else cand_ctx
+                    merged_results.append(merged_annot)
+                    consumed.add(best_idx)
+                    logger.info(
+                        "Merged split annotations '%s' + '%s' -> '%s' on page %d",
+                        prefix, best_candidate["variable_name"], merged_name, page_num,
+                    )
+                else:
+                    logger.warning(
+                        "Dropping orphaned truncated annotation '%s' on page %d (no merge candidate)",
+                        prefix, page_num,
+                    )
+
+            # Add all non-consumed variable annotations
+            for idx, var in enumerate(variables):
+                if idx not in consumed:
+                    merged_results.append(var)
+
+        return merged_results
+
+    # ------------------------------------------------------------------
+    # Annotation quality detection
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _detect_annotation_quality_issues(
+        annotations: list[dict[str, Any]],
+        source_file: str,
+    ) -> list[str]:
+        """Detect quality issues in extracted annotations.
+
+        Currently checks for:
+        - Duplicate ``normalized_name`` on the same page (e.g., ``HIV_ARTDAT``
+          used for both ART initiation date and CD4 test date on Form 6).
+
+        Returns a list of warning strings (empty if no issues found).
+        """
+        warnings_list: list[str] = []
+
+        seen: dict[tuple[str, int], int] = {}  # (normalized_name, page) -> count
+        for a in annotations:
+            key = (a.get("normalized_name", a["variable_name"]), a["page_number"])
+            seen[key] = seen.get(key, 0) + 1
+
+        for (name, page), count in sorted(seen.items()):
+            if count > 1:
+                warnings_list.append(
+                    f"Duplicate variable '{name}' on page {page} "
+                    f"({count} occurrences) in {source_file}"
+                )
+
+        return warnings_list
+
+    # ------------------------------------------------------------------
     # Annotation-to-chunk spatial matching
     # ------------------------------------------------------------------
 
@@ -890,20 +1256,31 @@ class PDFChunker:
     ) -> None:
         """Assign each annotation to exactly one chunk — the best match.
 
-        For every annotation on the page we score it against every chunk's
-        text using ``_score_annotation_overlap``.  The annotation is assigned
-        to the chunk with the highest overlap score.  If no chunk matches at
-        all (score == 0 for every chunk) the annotation is attached to the
-        first chunk on the page so it is never lost.
+        Uses a three-tier strategy:
 
-        This eliminates cross-chunk duplication: each annotation record
-        appears in exactly one chunk's ``annotations`` list.
+        1. **Text overlap** (primary): Score each annotation's ``nearby_text``
+           against every chunk's text.  The chunk with the highest overlap
+           wins.
+        2. **Variable-name search** (secondary): Search for the annotation's
+           ``variable_name`` as a substring in each chunk's text.  Clinical
+           research PDFs often embed variable names directly in the form
+           text, so this provides a strong signal.
+        3. **Spatial fallback** (tertiary): Use the annotation's vertical
+           bounding-box position and the cumulative character offsets of
+           chunks to estimate which chunk the annotation belongs to.
+           Chunks are ordered top-to-bottom; the annotation's y-position
+           is mapped proportionally to the text flow.
+
+        Each annotation record appears in exactly one chunk's
+        ``annotations`` list (no duplication).
 
         Args:
             chunks: All chunks for the same page (mutated in place —
                 ``chunk.annotations`` is populated).
             page_annotations: All annotation dicts for that page.
         """
+        PAGE_HEIGHT = 792.0  # US-Letter height in PDF points (default)
+
         # Initialise empty annotation lists
         for chunk in chunks:
             chunk.annotations = []
@@ -911,22 +1288,64 @@ class PDFChunker:
         if not page_annotations or not chunks:
             return
 
+        # Pre-compute cumulative character ranges for spatial fallback.
+        # Each chunk covers a range of the page text; we map annotation
+        # y-positions to these ranges rather than dividing evenly.
+        total_chars = sum(len(c.text) for c in chunks)
+        cum_end: list[float] = []  # cumulative fraction at end of each chunk
+        running = 0
+        for c in chunks:
+            running += len(c.text)
+            cum_end.append(running / total_chars if total_chars > 0 else 1.0)
+
         for annot in page_annotations:
             nearby = annot.get("nearby_text", "")
-            if not nearby:
-                # No context — put it on the first chunk so it isn't lost
-                chunks[0].annotations.append(annot)
-                continue
+            var_name = annot.get("variable_name", "")
 
+            # Tier 1: text-overlap scoring
             best_idx = 0
             best_score = 0
-            for idx, chunk in enumerate(chunks):
-                score = PDFChunker._score_annotation_overlap(chunk.text, nearby)
-                if score > best_score:
-                    best_score = score
-                    best_idx = idx
+            if nearby:
+                for idx, chunk in enumerate(chunks):
+                    score = PDFChunker._score_annotation_overlap(chunk.text, nearby)
+                    if score > best_score:
+                        best_score = score
+                        best_idx = idx
 
-            chunks[best_idx].annotations.append(annot)
+            if best_score > 0:
+                chunks[best_idx].annotations.append(annot)
+                continue
+
+            # Tier 2: search for the variable name in chunk text
+            if var_name and len(var_name) >= 3:
+                for idx, chunk in enumerate(chunks):
+                    if var_name in chunk.text:
+                        chunks[idx].annotations.append(annot)
+                        break
+                else:
+                    # Tier 3: spatial fallback using cumulative text position
+                    annot_y = (annot.get("top", 0.0) + annot.get("bottom", 0.0)) / 2
+                    relative_pos = min(annot_y / PAGE_HEIGHT, 1.0)
+                    target_idx = 0
+                    for idx, frac in enumerate(cum_end):
+                        if relative_pos <= frac:
+                            target_idx = idx
+                            break
+                    else:
+                        target_idx = len(chunks) - 1
+                    chunks[max(0, target_idx)].annotations.append(annot)
+            else:
+                # No variable name — spatial fallback only
+                annot_y = (annot.get("top", 0.0) + annot.get("bottom", 0.0)) / 2
+                relative_pos = min(annot_y / PAGE_HEIGHT, 1.0)
+                target_idx = 0
+                for idx, frac in enumerate(cum_end):
+                    if relative_pos <= frac:
+                        target_idx = idx
+                        break
+                else:
+                    target_idx = len(chunks) - 1
+                chunks[max(0, target_idx)].annotations.append(annot)
 
     # ------------------------------------------------------------------
     # Annotation extraction with spatial context
@@ -947,10 +1366,14 @@ class PDFChunker:
 
         Returns:
             List of annotation-context dicts, each containing:
-                - variable_name (str): The annotation label (e.g., ``IS_AGE``)
+                - variable_name (str): Raw annotation label (e.g., ``IS_AGE``)
+                - normalized_name (str): Uppercased, hyphens/spaces -> underscores
+                - annotation_class (str): ``"variable"`` or ``"truncated"``
                 - page_number (int): 1-indexed page
                 - x0, top, x1, bottom (float): Bounding box in PDF points
                 - nearby_text (str): Text lines near the annotation's y-position
+
+            Numeric codes and text labels are filtered out during extraction.
         """
         if not PDFPLUMBER_AVAILABLE:
             logger.warning("pdfplumber not available. Cannot extract annotations.")
@@ -977,9 +1400,29 @@ class PDFChunker:
                         contents = contents.strip()
                         if not contents:
                             continue
+                        # Apply known corrections before classification
+                        corrected = self._ANNOTATION_CORRECTIONS.get(contents)
+                        if corrected:
+                            logger.info(
+                                "Corrected annotation '%s' -> '%s' on page %d",
+                                contents, corrected, page_num,
+                            )
+                            contents = corrected
+
+                        ann_class = self._classify_annotation_content(contents)
+                        if ann_class in ("numeric_code", "text_label"):
+                            logger.debug(
+                                "Filtered annotation '%s' on page %d (class=%s)",
+                                contents,
+                                page_num,
+                                ann_class,
+                            )
+                            continue
                         annots_on_page.append(
                             {
                                 "variable_name": contents,
+                                "normalized_name": self._normalize_variable_name(contents),
+                                "annotation_class": ann_class,
                                 "page_number": page_num,
                                 "x0": annot.get("x0", 0.0),
                                 "top": annot.get("top", 0.0),
@@ -1539,6 +1982,98 @@ class PDFChunker:
 
         return structure
 
+    @staticmethod
+    def _split_text_by_annotation_gaps(
+        text: str,
+        annotations: list[dict[str, Any]],
+        min_gap: float = 40.0,
+    ) -> list[str]:
+        """Split page text using vertical gaps between annotation clusters.
+
+        For grid/tabular forms (e.g., Forms 10, 18) that have no section
+        headers, this method analyses the y-positions of annotations to find
+        natural row/section boundaries.  It identifies the largest vertical
+        gaps between consecutive annotations and uses them as split points,
+        mapping each split back to the nearest line boundary in the text.
+
+        Args:
+            text: Full page text (lines joined by newlines).
+            annotations: Annotations for this page with ``top``/``bottom``.
+            min_gap: Minimum vertical gap (PDF points) between annotation
+                clusters to trigger a split.  Default: 40.0 (~0.5 inch).
+
+        Returns:
+            List of text pieces, or empty list if no good split points found
+            (caller should fall back to fixed-size chunking).
+        """
+        if not annotations or not text.strip():
+            return []
+
+        # Sort annotations by vertical position
+        sorted_annots = sorted(annotations, key=lambda a: a.get("top", 0.0))
+
+        # Find gaps between consecutive annotations
+        gaps: list[tuple[float, float]] = []  # (gap_size, y_midpoint)
+        for i in range(1, len(sorted_annots)):
+            prev_bottom = sorted_annots[i - 1].get("bottom", 0.0)
+            curr_top = sorted_annots[i].get("top", 0.0)
+            gap = curr_top - prev_bottom
+            if gap >= min_gap:
+                gaps.append((gap, (prev_bottom + curr_top) / 2))
+
+        if not gaps:
+            return []
+
+        # Sort gaps by size (largest first) and take the best ones to create
+        # 2-5 chunks.  More gaps = more chunks, but cap to avoid over-splitting.
+        gaps.sort(reverse=True)
+        max_splits = min(len(gaps), 4)  # max 5 chunks (4 splits)
+        split_ys = sorted(g[1] for g in gaps[:max_splits])
+
+        # Map y-positions to line indices in the text.  Estimate line positions
+        # by distributing lines evenly across the page height.
+        lines = text.split("\n")
+        if len(lines) < 2:
+            return []
+
+        # Use annotation y-range to estimate page content bounds
+        page_top = sorted_annots[0].get("top", 0.0)
+        page_bottom = sorted_annots[-1].get("bottom", 792.0)
+        content_height = max(page_bottom - page_top, 1.0)
+
+        split_line_indices: list[int] = []
+        for sy in split_ys:
+            # Map y-position to line index proportionally
+            relative_pos = (sy - page_top) / content_height
+            line_idx = int(relative_pos * len(lines))
+            line_idx = max(1, min(line_idx, len(lines) - 1))
+            split_line_indices.append(line_idx)
+
+        # Remove duplicate or adjacent split points
+        unique_splits: list[int] = []
+        for idx in split_line_indices:
+            if not unique_splits or idx - unique_splits[-1] >= 2:
+                unique_splits.append(idx)
+
+        if not unique_splits:
+            return []
+
+        # Build text pieces from split points
+        pieces: list[str] = []
+        prev = 0
+        for split_idx in unique_splits:
+            piece = "\n".join(lines[prev:split_idx]).strip()
+            if piece:
+                pieces.append(piece)
+            prev = split_idx
+        # Last piece
+        piece = "\n".join(lines[prev:]).strip()
+        if piece:
+            pieces.append(piece)
+
+        # Only return if we actually split into multiple pieces
+        return pieces if len(pieces) > 1 else []
+
     def _chunk_by_structure(
         self,
         text: str,
@@ -1547,6 +2082,7 @@ class PDFChunker:
         base_metadata: dict[str, Any],
         folder_path: str,
         source_file: str,
+        page_annotations: list[dict[str, Any]] | None = None,
     ) -> list[PDFChunk]:
         """Chunk text using detected document structure (section-aware or fixed-size).
 
@@ -1669,9 +2205,27 @@ class PDFChunker:
             vlog(f"Created {len(chunks)} structure-based chunks")
 
         else:
-            # No sections detected, use fixed-size chunking
-            vlog("No sections detected, using fixed-size chunking")
-            text_pieces = self.text_chunker.text_splitter.split_text(text)
+            # No sections detected — try annotation-guided splitting first,
+            # then fall back to fixed-size chunking.  Annotation-guided
+            # splitting uses the y-positions of annotations to create
+            # natural breakpoints, which helps tabular / grid forms
+            # (e.g., Forms 10, 18) that have many annotations but no
+            # section headers.
+            annots = page_annotations or []
+            MIN_ANNOTS_FOR_GUIDED = 6  # only use guided splitting if enough annotations
+            text_pieces: list[str] = []
+
+            if len(annots) >= MIN_ANNOTS_FOR_GUIDED:
+                text_pieces = self._split_text_by_annotation_gaps(text, annots)
+                if text_pieces:
+                    vlog(
+                        f"Annotation-guided splitting: {len(text_pieces)} chunks "
+                        f"from {len(annots)} annotations"
+                    )
+
+            if not text_pieces:
+                vlog("No sections detected, using fixed-size chunking")
+                text_pieces = self.text_chunker.text_splitter.split_text(text)
 
             for i, piece in enumerate(text_pieces):
                 chunk = self._create_pdf_chunk(
@@ -1918,12 +2472,23 @@ class PDFChunker:
                 vlog(f"Found {len(form_fields)} form fields in PDF")
 
         # Extract annotations with spatial context (if available)
-        annotations = self.extract_annotations_with_context(pdf_path)
+        raw_annotations = self.extract_annotations_with_context(pdf_path)
+        annotations = self._merge_split_annotations(raw_annotations)
+
+        # Log annotation quality issues (duplicates, etc.)
+        quality_warnings = self._detect_annotation_quality_issues(annotations, pdf_path.name)
+        for w in quality_warnings:
+            logger.warning(w)
+
         if annotations:
             base_metadata["has_annotations"] = True
             base_metadata["annotation_count"] = len(annotations)
+            base_metadata["raw_annotation_count"] = len(raw_annotations)
             if self.verbose:
-                vlog(f"Found {len(annotations)} variable annotations in PDF")
+                vlog(
+                    f"Found {len(raw_annotations)} raw annotations, "
+                    f"{len(annotations)} after classification/merge in PDF"
+                )
 
         # Extract text from PDF
         try:
@@ -1982,6 +2547,7 @@ class PDFChunker:
                 page_structure["form_code"] = form_code
                 page_structure["form_title"] = form_title
 
+                page_annots = annots_by_page.get(page_num, [])
                 page_chunks = self._chunk_by_structure(
                     text=page_text,
                     structure=page_structure,
@@ -1989,9 +2555,9 @@ class PDFChunker:
                     base_metadata=base_metadata,
                     folder_path=folder_path,
                     source_file=pdf_path.name,
+                    page_annotations=page_annots,
                 )
                 # Assign annotations to their single best-matching chunk
-                page_annots = annots_by_page.get(page_num, [])
                 self._assign_annotations_to_chunks(page_chunks, page_annots)
                 for chunk in page_chunks:
                     chunk.chunk_index = chunk_index

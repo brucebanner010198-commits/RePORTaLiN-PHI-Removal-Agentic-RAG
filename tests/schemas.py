@@ -50,6 +50,8 @@ class PDFAnnotationRecord(BaseModel):
 
     model_config = ConfigDict(extra="allow")
     variable_name: str
+    normalized_name: str | None = None
+    annotation_class: str = "variable"
     page_number: int
     x0: float
     top: float

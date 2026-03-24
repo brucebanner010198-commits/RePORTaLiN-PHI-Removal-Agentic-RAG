@@ -128,6 +128,19 @@ def serialize_chunks_to_jsonl(
                 if k not in ("section_title",)  # Already top-level
             },
         }
+
+        # Build per-chunk quality notes for downstream LLM consumption
+        quality_notes: list[str] = []
+        seen_vars: dict[str, int] = {}
+        for ann in chunk.annotations:
+            name = ann.get("normalized_name") or ann.get("variable_name", "")
+            seen_vars[name] = seen_vars.get(name, 0) + 1
+        for name, count in seen_vars.items():
+            if count > 1:
+                quality_notes.append(f"Duplicate variable: {name} ({count}x)")
+        if quality_notes:
+            record["quality_notes"] = quality_notes
+
         records.append(record)
 
     _atomic_write_jsonl_records(output_file, records)

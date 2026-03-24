@@ -630,6 +630,86 @@ def load_field_map_from_dictionary(data_dictionary_dir: str | Path) -> dict[str,
     return merged
 
 
+def _truncate_nearby(nearby: str, max_len: int = 80) -> str:
+    """Extract the most meaningful line from annotation nearby_text.
+
+    Skips very short lines (< 8 chars) and returns the longest remaining
+    line, truncated to *max_len*.  Used to give the LLM a concise hint
+    about which form question a variable belongs to.
+    """
+    if not nearby:
+        return ""
+    lines = [ln.strip() for ln in nearby.split("\n") if len(ln.strip()) > 8]
+    if not lines:
+        return nearby.strip()[:max_len]
+    best = max(lines, key=len)
+    return best[:max_len]
+
+
+def _format_pdf_chunk(record: dict[str, Any]) -> str:
+    """Convert a PDF extraction JSONL record to LLM-friendly text.
+
+    Produces a structured block with:
+    1. A context header (form code, title, page, section)
+    2. The original extracted text (unchanged)
+    3. An annotation block listing each variable with its nearby question text
+    4. Quality notes if any issues were detected
+
+    This enriched format lets the LLM understand:
+    - Which form and page the chunk comes from
+    - What CRF variables are present and what questions they map to
+    - Any data quality concerns (duplicates, naming issues)
+    """
+    parts: list[str] = []
+
+    # 1. Context header
+    form_code = record.get("form_code") or ""
+    form_title = record.get("form_title") or ""
+    page = record.get("page_number", "")
+    section = record.get("section_title", "")
+    header_parts: list[str] = []
+    if form_code:
+        header_parts.append(f"Form {form_code}")
+    if form_title:
+        header_parts.append(form_title)
+    if page:
+        header_parts.append(f"Page {page}")
+    if section:
+        header_parts.append(f"Section: {section}")
+    if header_parts:
+        parts.append(f"[{' | '.join(header_parts)}]")
+
+    # 2. Original chunk text (preserved as-is)
+    text = record.get("text", "")
+    if text:
+        parts.append(text)
+
+    # 3. Variable annotation block
+    annotations = record.get("annotations", [])
+    if annotations:
+        var_lines = ["--- Variables ---"]
+        for ann in annotations:
+            var_name = ann.get("variable_name", "")
+            normalized = ann.get("normalized_name", "")
+            nearby = ann.get("nearby_text", "")
+            hint = _truncate_nearby(nearby, max_len=80)
+
+            line = f"• {var_name}"
+            if normalized and normalized != var_name:
+                line += f" (normalized: {normalized})"
+            if hint:
+                line += f' — near: "{hint}"'
+            var_lines.append(line)
+        parts.append("\n".join(var_lines))
+
+    # 4. Quality notes
+    notes = record.get("quality_notes", [])
+    if notes:
+        parts.append("Quality notes: " + "; ".join(str(n) for n in notes))
+
+    return "\n\n".join(parts)
+
+
 def _record_to_natural_language(
     record: dict[str, Any],
     field_map: dict[str, str] | None = None,
@@ -651,6 +731,14 @@ def _record_to_natural_language(
     """
     if not record:
         return ""
+
+    # Route PDF extraction records to the enriched formatter
+    source_type = (
+        record.get("source_type")
+        or record.get("metadata", {}).get("source_type", "")
+    )
+    if source_type == "pdf" or "annotations" in record:
+        return _format_pdf_chunk(record)
 
     parts: list[str] = []
     entity_id: str | None = None
