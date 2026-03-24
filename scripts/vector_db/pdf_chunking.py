@@ -7,6 +7,7 @@ chunking and downstream retrieval/indexing.
 Active capabilities:
 - text extraction via ``pypdf`` or ``pdfplumber``
 - optional table extraction and AcroForm field extraction when ``pdfplumber`` is available
+- annotation extraction with spatial context (bounding boxes + nearby text)
 - automatic form code/title detection from document text or filename
 - section-aware chunking when headings are detected, with fixed-size fallback
 - deterministic chunk metadata for study-scoped indexing
@@ -16,11 +17,14 @@ Design rules:
 - ``pdfplumber`` enriches extraction when available, but the runtime must still work with ``pypdf``.
 - Metadata must remain deterministic and avoid leaking unstable absolute paths.
 - Caller-provided metadata must not be mutated in place.
+- Variable-to-question association is NOT performed here — annotations are
+  extracted with spatial context and the LLM layer is responsible for mapping
+  variable names to their corresponding questions.
 """
 
 import re
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -74,8 +78,12 @@ class PDFChunk(TextChunk):
 
     Extends TextChunk with PDF-specific attributes for clinical research forms:
     page numbers, folder paths (for dataset organization), form codes (e.g., "1A"),
-    and form titles (e.g., "Index Case Screening"). Provides serialization for
-    vector database storage.
+    form titles (e.g., "Index Case Screening"), and annotation context.
+    Provides serialization for vector database storage.
+
+    Annotations are extracted with spatial context (bounding boxes + nearby text)
+    and attached to chunks by page. Variable-to-question association is deferred
+    to the LLM layer.
 
     Attributes:
         page_number (int): Page number in source PDF (1-indexed). Default: 1.
@@ -85,6 +93,9 @@ class PDFChunk(TextChunk):
             Empty if not detected. Default: "".
         form_title (str): Human-readable form name (e.g., "Index Case Screening").
             Empty if not detected. Default: "".
+        annotations (list[dict]): Annotation records with spatial context extracted
+            from this chunk's page. Each dict has keys: variable_name, page_number,
+            x0, top, x1, bottom, nearby_text.
         text (str): Extracted text content (inherited from TextChunk).
         metadata (Dict[str, Any]): Additional metadata (inherited from TextChunk).
         token_count (int): Number of tokens in text (inherited from TextChunk).
@@ -132,13 +143,22 @@ class PDFChunk(TextChunk):
     folder_path: str = ""
     form_code: str = ""
     form_title: str = ""
+    annotations: list[dict[str, Any]] = field(default_factory=list)
+    """Annotation records with spatial context extracted from this chunk's page.
+
+    Each dict contains:
+        - variable_name (str): The annotation label (e.g., ``IS_AGE``)
+        - page_number (int): 1-indexed page
+        - x0, top, x1, bottom (float): Bounding box in PDF points
+        - nearby_text (str): Text lines near the annotation's vertical position
+    """
 
     def to_dict(self) -> dict[str, Any]:
         """Convert PDF chunk to dictionary for vector database serialization.
 
         Serializes all PDFChunk attributes (including inherited TextChunk fields)
         to a flat dictionary suitable for JSON serialization and vector database
-        metadata storage. Includes text, tokens, page number, form metadata, etc.
+        metadata storage.
 
         Returns:
             Dict[str, Any]: Dictionary with all chunk attributes:
@@ -152,26 +172,7 @@ class PDFChunk(TextChunk):
                 - folder_path (str): Relative folder path
                 - form_code (str): Form identifier
                 - form_title (str): Form name
-
-        Example:
-            Serialize chunk for storage:
-                >>> chunk = PDFChunk(
-                ...     text="Sample text",
-                ...     metadata={},
-                ...     token_count=50,
-                ...     chunk_index=0,
-                ...     source_file="test.pdf",
-                ...     chunk_strategy="fixed",
-                ...     page_number=2,
-                ...     form_code="1A"
-                ... )
-                >>> d = chunk.to_dict()
-                >>> d['page_number']
-                2
-                >>> d['form_code']
-                '1A'
-                >>> d['token_count']
-                50
+                - annotations (list[dict]): Annotation context records
 
         Note:
             Calls super().to_dict() to include TextChunk base fields, then
@@ -184,6 +185,7 @@ class PDFChunk(TextChunk):
                 "folder_path": self.folder_path,
                 "form_code": self.form_code,
                 "form_title": self.form_title,
+                "annotations": self.annotations,
             }
         )
         return base_dict
@@ -274,6 +276,8 @@ class PDFChunker:
     _PATTERN_NUMERIC = re.compile(r"^([0-9]+)\.\s+(.+?)$")
     _PATTERN_FORM_CODE = re.compile(r"^([0-9]{1,2}[A-Z]?)\s+(.+?)$")
     _PATTERN_FORM_CODE_VALIDATE = re.compile(r"^[0-9]{1,2}[A-Z]?$")
+    # Standalone protocol / IRB numbers (4-5 digits alone on a line)
+    _PATTERN_PROTOCOL_NUMBER = re.compile(r"^\d{4,5}$")
 
     def __init__(
         self,
@@ -833,6 +837,214 @@ class PDFChunker:
                 logger.exception("Detailed traceback:")
             return {}
 
+    # ------------------------------------------------------------------
+    # Form code detection from filename
+    # ------------------------------------------------------------------
+
+    def _detect_form_code_from_filename(self, filename: str) -> tuple[str, str]:
+        """Extract form_code and form_title from a PDF filename.
+
+        Filenames follow the pattern ``<code> <title> v<version>.pdf``,
+        e.g., ``1A Index Case Screening v1.0.pdf``.
+
+        Returns:
+            (form_code, form_title) — e.g., (``"1A"``, ``"Index Case Screening"``).
+            Both empty strings if the pattern does not match.
+        """
+        stem = Path(filename).stem  # e.g., "1A Index Case Screening v1.0"
+        match = self._PATTERN_FORM_CODE.match(stem)
+        if not match:
+            return "", ""
+        code = match.group(1)
+        title = match.group(2).strip()
+        # Strip version suffix
+        title = re.sub(r"\s+[Vv]\s*\d+\.\d+.*$", "", title).strip()
+        if not self._PATTERN_FORM_CODE_VALIDATE.match(code):
+            return "", ""
+        return code, title
+
+    # ------------------------------------------------------------------
+    # Annotation-to-chunk spatial matching
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _score_annotation_overlap(chunk_text: str, nearby_text: str) -> int:
+        """Count how many characters of *nearby_text* lines appear in *chunk_text*.
+
+        Each line of ``nearby_text`` is checked as a substring of *chunk_text*.
+        Lines shorter than 8 characters are skipped (too short to be
+        meaningful matches — avoids false positives on tiny fragments like
+        "Yes" or "No"). Returns the total number of matched characters.
+        """
+        score = 0
+        for line in nearby_text.split("\n"):
+            line = line.strip()
+            if line and len(line) >= 8 and line in chunk_text:
+                score += len(line)
+        return score
+
+    @staticmethod
+    def _assign_annotations_to_chunks(
+        chunks: list["PDFChunk"],
+        page_annotations: list[dict[str, Any]],
+    ) -> None:
+        """Assign each annotation to exactly one chunk — the best match.
+
+        For every annotation on the page we score it against every chunk's
+        text using ``_score_annotation_overlap``.  The annotation is assigned
+        to the chunk with the highest overlap score.  If no chunk matches at
+        all (score == 0 for every chunk) the annotation is attached to the
+        first chunk on the page so it is never lost.
+
+        This eliminates cross-chunk duplication: each annotation record
+        appears in exactly one chunk's ``annotations`` list.
+
+        Args:
+            chunks: All chunks for the same page (mutated in place —
+                ``chunk.annotations`` is populated).
+            page_annotations: All annotation dicts for that page.
+        """
+        # Initialise empty annotation lists
+        for chunk in chunks:
+            chunk.annotations = []
+
+        if not page_annotations or not chunks:
+            return
+
+        for annot in page_annotations:
+            nearby = annot.get("nearby_text", "")
+            if not nearby:
+                # No context — put it on the first chunk so it isn't lost
+                chunks[0].annotations.append(annot)
+                continue
+
+            best_idx = 0
+            best_score = 0
+            for idx, chunk in enumerate(chunks):
+                score = PDFChunker._score_annotation_overlap(chunk.text, nearby)
+                if score > best_score:
+                    best_score = score
+                    best_idx = idx
+
+            chunks[best_idx].annotations.append(annot)
+
+    # ------------------------------------------------------------------
+    # Annotation extraction with spatial context
+    # ------------------------------------------------------------------
+
+    def extract_annotations_with_context(self, pdf_path: Path) -> list[dict[str, Any]]:
+        """Extract FreeText annotations from a PDF with nearby text context.
+
+        Clinical research PDFs are annotated with FreeText labels that mark
+        each field's database variable name (e.g., ``SUBJID``, ``IS_VISDAT``).
+        This method extracts those annotations with their bounding-box positions
+        **and** the text lines nearest to each annotation's vertical position,
+        providing spatial context that the LLM layer can use for variable-to-
+        question mapping.
+
+        Args:
+            pdf_path: Absolute path to the annotated PDF.
+
+        Returns:
+            List of annotation-context dicts, each containing:
+                - variable_name (str): The annotation label (e.g., ``IS_AGE``)
+                - page_number (int): 1-indexed page
+                - x0, top, x1, bottom (float): Bounding box in PDF points
+                - nearby_text (str): Text lines near the annotation's y-position
+        """
+        if not PDFPLUMBER_AVAILABLE:
+            logger.warning("pdfplumber not available. Cannot extract annotations.")
+            return []
+
+        Y_CONTEXT = 30.0  # points — how far above/below to grab context text
+
+        results: list[dict[str, Any]] = []
+        try:
+            with pdfplumber.open(pdf_path) as pdf:
+                for page_num, page in enumerate(pdf.pages, start=1):
+                    page_annots = page.annots or []
+
+                    # Collect FreeText annotations on this page
+                    annots_on_page: list[dict[str, Any]] = []
+                    for annot in page_annots:
+                        data = annot.get("data", {})
+                        subtype = data.get("Subtype", "")
+                        if "FreeText" not in str(subtype):
+                            continue
+                        contents = data.get("Contents", b"")
+                        if isinstance(contents, bytes):
+                            contents = contents.decode("utf-8", errors="replace")
+                        contents = contents.strip()
+                        if not contents:
+                            continue
+                        annots_on_page.append(
+                            {
+                                "variable_name": contents,
+                                "page_number": page_num,
+                                "x0": annot.get("x0", 0.0),
+                                "top": annot.get("top", 0.0),
+                                "x1": annot.get("x1", 0.0),
+                                "bottom": annot.get("bottom", 0.0),
+                            }
+                        )
+
+                    if not annots_on_page:
+                        continue
+
+                    # Extract positioned words to build text lines with y-coords
+                    words = page.extract_words() or []
+                    if not words:
+                        # Fall back: attach full page text as context
+                        page_text = (page.extract_text() or "").strip()
+                        for a in annots_on_page:
+                            a["nearby_text"] = page_text
+                            results.append(a)
+                        continue
+
+                    # Group words into horizontal bands (text lines)
+                    sorted_words = sorted(words, key=lambda w: (w["top"], w["x0"]))
+                    bands: list[tuple[float, float, str]] = []  # (top, bottom, text)
+                    current: list[dict[str, Any]] = []
+                    for w in sorted_words:
+                        if current and w["top"] - current[-1]["top"] > 5:
+                            band_top = min(bw["top"] for bw in current)
+                            band_bot = max(bw["bottom"] for bw in current)
+                            band_text = " ".join(
+                                bw["text"] for bw in sorted(current, key=lambda x: x["x0"])
+                            )
+                            bands.append((band_top, band_bot, band_text))
+                            current = []
+                        current.append(w)
+                    if current:
+                        band_top = min(bw["top"] for bw in current)
+                        band_bot = max(bw["bottom"] for bw in current)
+                        band_text = " ".join(
+                            bw["text"] for bw in sorted(current, key=lambda x: x["x0"])
+                        )
+                        bands.append((band_top, band_bot, band_text))
+
+                    # For each annotation, collect nearby text bands
+                    for a in annots_on_page:
+                        a_mid = (a["top"] + a["bottom"]) / 2
+                        nearby_lines: list[str] = []
+                        for b_top, b_bot, b_text in bands:
+                            b_mid = (b_top + b_bot) / 2
+                            if abs(a_mid - b_mid) <= Y_CONTEXT:
+                                nearby_lines.append(b_text)
+                        a["nearby_text"] = "\n".join(nearby_lines)
+                        results.append(a)
+
+            vlog(f"Extracted {len(results)} annotations with context from {pdf_path.name}")
+            logger.info(f"Extracted {len(results)} annotations with context from {pdf_path.name}")
+            return results
+
+        except FileNotFoundError:
+            logger.error(f"PDF file not found: {pdf_path}")
+            raise
+        except Exception as e:
+            logger.error(f"Failed to extract annotations from {pdf_path}: {e}")
+            return []
+
     def enrich_metadata(self, pdf_path: Path, base_metadata: dict[str, Any]) -> dict[str, Any]:
         """Enrich chunk metadata with PDF document properties (pdfplumber only).
 
@@ -1113,8 +1325,10 @@ class PDFChunker:
         Note:
             Private method (leading underscore). Uses pre-compiled regex patterns
             for performance (_PATTERN_WHITESPACE, _PATTERN_NEWLINES). Removes
-            common PDF artifacts: \\x00 (null), \\ufeff (BOM). Preserves paragraph
-            breaks (double newlines). Called automatically by extraction methods.
+            common PDF artifacts: \\x00 (null), \\ufeff (BOM). Strips standalone
+            protocol / IRB numbers (4-5 digits alone on a line in the header
+            area). Preserves paragraph breaks (double newlines). Called
+            automatically by extraction methods.
         """
         if not text:
             return ""
@@ -1130,7 +1344,22 @@ class PDFChunker:
 
         # Remove trailing/leading whitespace from each line
         lines = [line.strip() for line in text.split("\n")]
-        text = "\n".join(lines)
+
+        # Strip standalone protocol / IRB numbers (e.g. "27585", "4360") from
+        # the header area (first 10 non-empty lines).  These are study-wide
+        # constants that add noise to chunk text; form_code and metadata already
+        # capture relevant identifiers.
+        non_empty_count = 0
+        cleaned_lines: list[str] = []
+        for line in lines:
+            if not line:
+                cleaned_lines.append(line)
+                continue
+            non_empty_count += 1
+            if non_empty_count <= 10 and self._PATTERN_PROTOCOL_NUMBER.match(line):
+                continue  # drop this line
+            cleaned_lines.append(line)
+        text = "\n".join(cleaned_lines)
 
         # Remove common PDF artifacts
         text = text.replace("\x00", "")  # Null characters
@@ -1565,7 +1794,7 @@ class PDFChunker:
         Args:
             pdf_path (Path): Absolute path to PDF file to chunk. Must exist.
             base_path (Optional[Path], optional): Base directory for computing
-                relative folder_path. If None, uses pdf_path.parent as folder_path.
+                relative folder_path in all chunks. If None, uses pdf_path.parent as folder_path.
                 Default: None.
             metadata (Optional[Dict[str, Any]], optional): Additional metadata to
                 include in all chunks. Merged with auto-detected metadata (PDF
@@ -1688,6 +1917,14 @@ class PDFChunker:
             if self.verbose:
                 vlog(f"Found {len(form_fields)} form fields in PDF")
 
+        # Extract annotations with spatial context (if available)
+        annotations = self.extract_annotations_with_context(pdf_path)
+        if annotations:
+            base_metadata["has_annotations"] = True
+            base_metadata["annotation_count"] = len(annotations)
+            if self.verbose:
+                vlog(f"Found {len(annotations)} variable annotations in PDF")
+
         # Extract text from PDF
         try:
             pages = self.extract_text(pdf_path)
@@ -1702,35 +1939,48 @@ class PDFChunker:
         # Combine all pages for structure detection
         combined_text = "\n\n".join(page_text for _, page_text in pages)
 
-        # Automatically detect document structure (NO hardcoded profiles!)
-        structure = self._detect_document_structure(combined_text)
+        # Detect form_code reliably from filename first, then fall back to text
+        form_code, form_title = self._detect_form_code_from_filename(pdf_path.name)
+
+        if not form_code:
+            # Fall back to text-based detection
+            structure = self._detect_document_structure(combined_text, pdf_path.name)
+            form_code = structure.get("form_code", "") or ""
+            form_title = structure.get("form_title", "") or ""
+        else:
+            structure = self._detect_document_structure(combined_text, pdf_path.name)
 
         logger.info(
             f"Detected structure in {pdf_path.name}: "
-            f"Form code={structure['form_code']}, "
+            f"Form code={form_code}, "
             f"Sections={len(structure['sections'])}"
         )
 
-        # Update form metadata if detected from content
-        if structure["form_code"]:
-            base_metadata["form_code"] = structure["form_code"]
-            logger.info(f"  Detected form code: {structure['form_code']}")
-        if structure["form_title"]:
-            base_metadata["form_title"] = structure["form_title"]
-            logger.info(f"  Detected form title: {structure['form_title']}")
+        # Update form metadata
+        if form_code:
+            base_metadata["form_code"] = form_code
+            logger.info(f"  Detected form code: {form_code}")
+        if form_title:
+            base_metadata["form_title"] = form_title
+            logger.info(f"  Detected form title: {form_title}")
 
-        # Chunk based on detected structure
-        all_chunks = []
+        # ── Chunk text using structure-based or fixed-size strategy ──
+        structure["form_code"] = form_code
+        structure["form_title"] = form_title
+
+        all_chunks: list[PDFChunk] = []
         chunk_index = 0
 
+        # Build a page→annotations index for enrichment
+        annots_by_page: dict[int, list[dict[str, Any]]] = {}
+        for a in annotations:
+            annots_by_page.setdefault(a["page_number"], []).append(a)
+
         if self.preserve_page_boundaries:
-            # Chunk each page separately with structure awareness
             for page_num, page_text in pages:
-                # Detect structure for this page
                 page_structure = self._detect_document_structure(page_text)
-                # Preserve global form code/title
-                page_structure["form_code"] = structure.get("form_code", "")
-                page_structure["form_title"] = structure.get("form_title", "")
+                page_structure["form_code"] = form_code
+                page_structure["form_title"] = form_title
 
                 page_chunks = self._chunk_by_structure(
                     text=page_text,
@@ -1740,24 +1990,24 @@ class PDFChunker:
                     folder_path=folder_path,
                     source_file=pdf_path.name,
                 )
-
-                # Update chunk indices
+                # Assign annotations to their single best-matching chunk
+                page_annots = annots_by_page.get(page_num, [])
+                self._assign_annotations_to_chunks(page_chunks, page_annots)
                 for chunk in page_chunks:
                     chunk.chunk_index = chunk_index
                     chunk_index += 1
-
                 all_chunks.extend(page_chunks)
-
         else:
-            # Chunk entire document using global structure
             all_chunks = self._chunk_by_structure(
                 text=combined_text,
                 structure=structure,
-                page_number=1,  # Multi-page chunk
+                page_number=1,
                 base_metadata=base_metadata,
                 folder_path=folder_path,
                 source_file=pdf_path.name,
             )
+            # Assign annotations to their single best-matching chunk
+            self._assign_annotations_to_chunks(all_chunks, annotations)
 
         logger.info(f"Created {len(all_chunks)} chunks from {len(pages)} pages in {pdf_path.name}")
 

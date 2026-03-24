@@ -7,23 +7,24 @@ RePORTaLiN pipeline. It reads annotated clinical research PDFs from
 PDF to ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/``.
 
 Each JSONL line represents one extracted PDF chunk enriched with form metadata,
-page context, section information, and chunking strategy details produced by
-``PDFChunker``. The goal is to preserve retrieval-useful structure and context
-without introducing duplicate output paths or parallel extraction flows.
+page context, section information, and annotation spatial context produced by
+``PDFChunker``. Variable-to-question association is NOT performed here — the
+LLM layer is responsible for mapping annotations to their corresponding
+questions using the spatial context provided.
 
 Architecture:
     Annotated PDFs → PDFChunker → PDFChunk objects → JSONL serialization
          ↓               ↓              ↓                  ↓
     data/raw/{STUDY}/    Text extract   Form code,        output/{STUDY}/
     annotated_pdfs/      + structure    sections,         trio_bundle/
-                         detection      metadata          pdf_extractions/
-                                                          {stem}.jsonl
+                         + annotations  metadata          pdf_extractions/
+                         with context                     {stem}.jsonl
 
 Output format:
     One JSONL file per PDF (flat — no subdirectories). Each line contains:
         {"source", "form_code", "form_title", "chunk_index", "page_number",
          "section_title", "text", "token_count", "chunk_strategy",
-         "folder_path", "metadata"}
+         "folder_path", "annotations", "metadata"}
 
 Dependencies:
     - scripts.vector_db.pdf_chunking: PDFChunker, PDFChunk
@@ -93,7 +94,8 @@ def serialize_chunks_to_jsonl(
     """Serialize PDFChunk objects to flat JSONL with extraction metadata.
 
     Each chunk becomes one JSON line containing: source, form_code, form_title,
-        chunk_index, page_number, section_title, text, token_count, and metadata.
+        chunk_index, page_number, section_title, text, token_count,
+        annotations (with spatial context), and metadata.
 
     Args:
         chunks: List of PDFChunk objects from PDFChunker.
@@ -110,8 +112,8 @@ def serialize_chunks_to_jsonl(
     for chunk in chunks:
         record: dict[str, Any] = {
             "source": source_filename,
-            "form_code": chunk.form_code,
-            "form_title": chunk.form_title,
+            "form_code": chunk.form_code or None,
+            "form_title": chunk.form_title or None,
             "chunk_index": chunk.chunk_index,
             "page_number": chunk.page_number,
             "section_title": chunk.metadata.get("section_title", ""),
@@ -119,10 +121,11 @@ def serialize_chunks_to_jsonl(
             "token_count": chunk.token_count,
             "chunk_strategy": chunk.chunk_strategy,
             "folder_path": chunk.folder_path,
+            "annotations": chunk.annotations,
             "metadata": {
                 k: v
                 for k, v in chunk.metadata.items()
-                if k != "section_title"  # Already top-level
+                if k not in ("section_title",)  # Already top-level
             },
         }
         records.append(record)

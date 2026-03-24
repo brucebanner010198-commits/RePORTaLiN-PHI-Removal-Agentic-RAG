@@ -45,6 +45,19 @@ class PDFChunkMetadata(BaseModel):
     filename: str
 
 
+class PDFAnnotationRecord(BaseModel):
+    """One annotation-context entry attached to a PDF chunk."""
+
+    model_config = ConfigDict(extra="allow")
+    variable_name: str
+    page_number: int
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+    nearby_text: str
+
+
 class PDFOriginalRecord(BaseModel):
     """One chunk from extract_pdf_data original output."""
 
@@ -58,6 +71,7 @@ class PDFOriginalRecord(BaseModel):
     token_count: int
     chunk_strategy: str
     folder_path: str
+    annotations: list[PDFAnnotationRecord]
     metadata: PDFChunkMetadata
 
 

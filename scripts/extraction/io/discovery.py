@@ -24,12 +24,14 @@ __all__ = [
 # Constants
 # ---------------------------------------------------------------------------
 
-DEFAULT_JUNK_FILENAMES: frozenset[str] = frozenset({
-    ".DS_Store",
-    "Thumbs.db",
-    "desktop.ini",
-    "__MACOSX",
-})
+DEFAULT_JUNK_FILENAMES: frozenset[str] = frozenset(
+    {
+        ".DS_Store",
+        "Thumbs.db",
+        "desktop.ini",
+        "__MACOSX",
+    }
+)
 """Filenames unconditionally skipped during discovery."""
 
 SUPPORTED_TABULAR_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xls", ".csv")
@@ -73,9 +75,7 @@ def discover_files(
     no_files = (not_found_label or label).lower()
 
     if not ddir.exists() or not ddir.is_dir():
-        raise FileNotFoundError(
-            f"{label} directory not found: {ddir}"
-        )
+        raise FileNotFoundError(f"{label} directory not found: {ddir}")
 
     ext_set = frozenset(extensions) if extensions is not None else None
 
@@ -97,8 +97,7 @@ def discover_files(
     if not files:
         ext_msg = f"Supported extensions: {', '.join(sorted(extensions))}" if extensions else ""
         raise ValueError(
-            f"No supported {no_files} files found in: {ddir}"
-            + (f"\n{ext_msg}" if ext_msg else "")
+            f"No supported {no_files} files found in: {ddir}" + (f"\n{ext_msg}" if ext_msg else "")
         )
 
     return files

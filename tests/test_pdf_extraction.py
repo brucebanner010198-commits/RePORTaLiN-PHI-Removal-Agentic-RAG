@@ -166,6 +166,8 @@ class TestStructuredOutput:
                 assert "section_title" in rec, "Missing 'section_title' provenance field"
                 assert "text" in rec, "Missing 'text' content field"
                 assert "chunk_strategy" in rec, "Missing 'chunk_strategy' field"
+                assert "annotations" in rec, "Missing 'annotations' field"
+                assert isinstance(rec["annotations"], list), "'annotations' must be a list"
                 assert "metadata" in rec, "Missing 'metadata' block"
                 assert rec["metadata"].get("source_type") == "pdf"
 
