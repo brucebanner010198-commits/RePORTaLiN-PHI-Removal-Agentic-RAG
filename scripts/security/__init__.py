@@ -18,11 +18,16 @@ Design rules:
 from .keyvault import Keyvault, KeyvaultError
 from .phi_gate import PHIGateConfigError, PHIGateResult, phi_gate_check
 from .phi_rules import (
+    AGE_CAP_LABEL,
+    AGE_CAP_THRESHOLD,
+    DATE_JITTER_DAYS,
     SUPPORTED_JURISDICTIONS,
     PHIRulesError,
     get_all_patterns,
     get_blocking_patterns,
+    get_drop_columns,
     get_field_rules,
+    get_file_exclusions,
     get_warn_patterns,
 )
 from .phi_sanitizer import PHISanitizerError, sanitize_raw_jsonl
@@ -37,6 +42,9 @@ from .zone_guard import (
 )
 
 __all__ = [
+    "AGE_CAP_LABEL",
+    "AGE_CAP_THRESHOLD",
+    "DATE_JITTER_DAYS",
     "Keyvault",
     "KeyvaultError",
     "PHIGateConfigError",
@@ -52,7 +60,9 @@ __all__ = [
     "assert_output_zone",
     "get_all_patterns",
     "get_blocking_patterns",
+    "get_drop_columns",
     "get_field_rules",
+    "get_file_exclusions",
     "get_warn_patterns",
     "phi_gate_check",
     "sanitize_raw_jsonl",

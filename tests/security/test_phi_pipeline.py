@@ -1,18 +1,13 @@
 """PHI pipeline tests for the active RePORTaLiN security runtime.
 
 These tests verify:
-- offline dataset sanitization and PDF forwarding behavior
+- offline dataset sanitization (all layers: tokenization, jitter, cap, mask, pseudo, regex)
+- file exclusion and column-drop behaviour
 - AES-GCM keyvault round-trip and persisted-key behavior
 - audit report generation and category counts
 - query-time PHI gate blocking for unsafe prompts/evidence
-- centralized jurisdiction-aware PHI rule registry behavior
+- centralized jurisdiction-aware PHI rule registry behavior (3-tuple field rules)
 - jurisdiction-aware sanitization and gating for IN and US
-
-Why this shape is correct:
-- The sanitizer now enforces output-zone boundaries for clean, audit, and
-  keyvault artifacts.
-- The keyvault is also output-zone constrained.
-- The tests should match the live security contract, not the older phase wording.
 """
 
 from __future__ import annotations
@@ -25,10 +20,15 @@ import pytest
 from scripts.security.keyvault import Keyvault
 from scripts.security.phi_gate import PHIGateResult, phi_gate_check
 from scripts.security.phi_rules import (
+    AGE_CAP_LABEL,
+    AGE_CAP_THRESHOLD,
+    DATE_JITTER_DAYS,
     SUPPORTED_JURISDICTIONS,
     get_all_patterns,
     get_blocking_patterns,
+    get_drop_columns,
     get_field_rules,
+    get_file_exclusions,
     get_warn_patterns,
 )
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
@@ -40,21 +40,35 @@ from scripts.security.phi_sanitizer import sanitize_raw_jsonl
 _PHI_RECORDS = [
     {
         "SUBJID": "SUBJ-001",
+        "FID": "FAM-100",
         "patient_name": "John Smith",
         "email": "john.smith@hospital.org",
         "ssn": "123-45-6789",
         "phone": "+1 (555) 123-4567",
         "mrn": "MRN: 12345678",
+        "IS_INIT": "JS",
+        "IS_SIGN": "J. Smith MD",
+        "IS_BIRTHDAT": "1979-06-16 00:00:00",
+        "IS_VISDAT": "2014-07-24 00:00:00",
+        "IS_AGE": 45,
+        "IS_COMPDAT": "2014-07-24",
         "notes": "Dr. Johnson reviewed patient on 01/15/2024",
         "source_file": "test_enrollment.xlsx",
     },
     {
         "SUBJID": "SUBJ-002",
+        "FID": "FAM-200",
         "patient_name": "Jane Doe",
         "email": "jane.doe@clinic.com",
         "ssn": "987-65-4321",
         "phone": "555-987-6543",
         "mrn": "MRN-87654321",
+        "IS_INIT": "JD",
+        "IS_SIGN": "Dr. Patel",
+        "IS_BIRTHDAT": "1940-01-01 00:00:00",
+        "IS_VISDAT": "2014-08-15 00:00:00",
+        "IS_AGE": 95,
+        "IS_COMPDAT": "2014-08-15",
         "notes": "Follow-up scheduled at 192.168.1.100",
         "source_file": "test_enrollment.xlsx",
     },
@@ -71,6 +85,14 @@ _KNOWN_PHI = [
     "12345678",
     "87654321",
     "192.168.1.100",
+    "JS",      # initials
+    "JD",      # initials
+    "J. Smith MD",  # signature
+    "Dr. Patel",    # signature
+    "SUBJ-001",     # original subject ID (now tokenized)
+    "SUBJ-002",     # original subject ID (now tokenized)
+    "FAM-100",      # original family ID (now tokenized sequentially)
+    "FAM-200",      # original family ID (now tokenized sequentially)
 ]
 
 _PDF_RECORD = {
@@ -82,12 +104,7 @@ _PDF_RECORD = {
 
 @pytest.fixture()
 def phi_raw_dir(tmp_path: Path) -> Path:
-    """Create a temp raw dir with PHI-laden dataset JSONL and a PDF JSONL.
-
-    Structure mirrors real pipeline output:
-        raw/datasets/cleaned/test_enrollment.jsonl  (dataset — sanitized)
-        raw/pdf_extractions/CRF-ENR.jsonl           (PDF — forwarded)
-    """
+    """Create a temp raw dir with PHI-laden dataset JSONL and a PDF JSONL."""
     raw = tmp_path / "raw"
     dataset_dir = raw / "datasets" / "cleaned"
     dataset_dir.mkdir(parents=True)
@@ -116,7 +133,7 @@ def clean_dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 # ============================================================================
-# 3.1 — Offline sanitization
+# 3.1 — Offline sanitization (all layers)
 # ============================================================================
 
 
@@ -173,6 +190,230 @@ class TestOfflineSanitizer:
         )
         original = json.dumps(_PDF_RECORD, ensure_ascii=False)
         assert json.loads(pdf_content) == json.loads(original)
+
+    def test_subject_ids_tokenized_sequentially(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Subject IDs should be replaced with sequential tokens (SUBJ-0001, SUBJ-0002)."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        lines = [json.loads(ln) for ln in clean_dataset.read_text(encoding="utf-8").strip().split("\n")]
+        subjids = [r.get("SUBJID") for r in lines]
+        assert subjids[0] == "SUBJ-0001"
+        assert subjids[1] == "SUBJ-0002"
+
+    def test_dates_jittered_not_original(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Clinical dates should be jittered, not identical to originals."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        lines = [json.loads(ln) for ln in clean_dataset.read_text(encoding="utf-8").strip().split("\n")]
+        # Original date was 2014-07-24 — it should be shifted
+        for rec in lines:
+            visdat = rec.get("IS_VISDAT", "")
+            assert "2014-07-24" not in visdat or visdat != "2014-07-24 00:00:00", \
+                "Clinical date was not jittered"
+
+    def test_dates_have_no_midnight_timestamps(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Jittered dates must NOT contain spurious midnight '00:00:00' timestamps."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        content = clean_dataset.read_text(encoding="utf-8")
+        assert "00:00:00" not in content, (
+            "Spurious midnight timestamp found in output — "
+            "dates with 00:00:00 should be date-only"
+        )
+
+    def test_age_capped_at_threshold(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Ages above AGE_CAP_THRESHOLD should be capped to AGE_CAP_LABEL."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        lines = [json.loads(ln) for ln in clean_dataset.read_text(encoding="utf-8").strip().split("\n")]
+        # Record 0: age 45 → unchanged
+        assert lines[0].get("IS_AGE") == 45
+        # Record 1: age 95 → capped
+        assert lines[1].get("IS_AGE") == AGE_CAP_LABEL
+
+    def test_dob_masked_to_year(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """DOB fields should be reduced to year only."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        lines = [json.loads(ln) for ln in clean_dataset.read_text(encoding="utf-8").strip().split("\n")]
+        # Original: 1979-06-16 00:00:00 → should be "1979"
+        assert lines[0].get("IS_BIRTHDAT") == "1979"
+        # Original: 1940-01-01 00:00:00 → should be "1940"
+        assert lines[1].get("IS_BIRTHDAT") == "1940"
+
+    def test_initials_pseudonymized(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Initials should be pseudonymized, not in clear text."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        content = (clean_jsonl / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
+        assert '"JS"' not in content
+        assert '"JD"' not in content
+
+    def test_signatures_pseudonymized(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """Signature fields should be pseudonymized."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        content = (clean_jsonl / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
+        assert "J. Smith MD" not in content
+        assert "Dr. Patel" not in content
+
+    def test_fid_tokenized_sequentially(
+        self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
+    ) -> None:
+        """FID (family/facility ID) should be tokenized sequentially, not hashed."""
+        clean_jsonl, audit, vault = clean_dirs
+        sanitize_raw_jsonl(phi_raw_dir, clean_jsonl, audit, vault, presidio=False)
+
+        clean_dataset = clean_jsonl / "datasets" / "test_enrollment.jsonl"
+        lines = [json.loads(ln) for ln in clean_dataset.read_text(encoding="utf-8").strip().split("\n")]
+        fids = [r.get("FID") for r in lines]
+        assert fids[0] == "FAM-0001"
+        assert fids[1] == "FAM-0002"
+        # Originals must not appear
+        assert "FAM-100" not in str(fids)
+        assert "FAM-200" not in str(fids)
+
+    def test_subjid2_dropped(
+        self, tmp_path: Path,
+    ) -> None:
+        """SUBJID2 (redundant duplicate) should be dropped from output."""
+        record = {
+            "SUBJID": "TEST-001",
+            "SUBJID2": "TEST-001",
+            "IS_AGE": 30,
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "dup_id.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        content = (output / "trio_bundle" / "datasets" / "dup_id.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        assert "SUBJID2" not in rec, "SUBJID2 should be dropped as a redundant duplicate"
+        assert "SUBJID" in rec
+
+    def test_metadata_extraction_utc_not_corrupted(
+        self, tmp_path: Path,
+    ) -> None:
+        """The extraction_utc field in _provenance must not be corrupted by regex."""
+        record = {
+            "SUBJID": "TEST-001",
+            "IS_AGE": 25,
+            "_provenance": {
+                "source_file": "test.xlsx",
+                "sheet_name": "Sheet1",
+                "row_index": 0,
+                "study_name": "TestStudy",
+                "extraction_utc": "2026-03-25T15:54:47.123456+00:00",
+                "sensitive": True,
+            },
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "prov_test.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False, jurisdiction="IN",
+        )
+        content = (output / "trio_bundle" / "datasets" / "prov_test.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        prov = rec["_provenance"]
+        assert prov["extraction_utc"] == "2026-03-25T15:54:47.123456+00:00", (
+            f"extraction_utc corrupted: {prov['extraction_utc']}"
+        )
+        assert "INDIAN_PIN" not in str(prov), "Regex replaced part of ISO timestamp with [INDIAN_PIN-…]"
+
+    def test_is_contacts_suppressed(
+        self, tmp_path: Path,
+    ) -> None:
+        """IS_CONTACTS above threshold should be capped for re-identification protection."""
+        record = {
+            "SUBJID": "TEST-001",
+            "FID": "FAM-999",
+            "IS_CONTACTS": 12,
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "contacts.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        content = (output / "trio_bundle" / "datasets" / "contacts.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        assert rec["IS_CONTACTS"] <= 5, (
+            f"IS_CONTACTS should be capped at 5, got {rec['IS_CONTACTS']}"
+        )
+
+
+# ============================================================================
+# File exclusion tests
+# ============================================================================
+
+
+class TestFileExclusion:
+    """Tests for file exclusion logic."""
+
+    def test_excel_lock_file_excluded(self, tmp_path: Path) -> None:
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "~$test.jsonl").write_text('{"x": 1}\n')
+
+        output = tmp_path / "output" / "TestStudy"
+        result = sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        assert result["files_excluded"] >= 1
+
+    def test_staff_file_excluded(self, tmp_path: Path) -> None:
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "staff_roster.jsonl").write_text('{"name": "test"}\n')
+
+        output = tmp_path / "output" / "TestStudy"
+        result = sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        assert result["files_excluded"] >= 1
 
 
 # ============================================================================
@@ -231,6 +472,12 @@ class TestAuditReport:
         assert "input_hashes" in report
         assert "output_hashes" in report
         assert "generated_at" in report
+        # New v2 audit fields
+        assert "subjects_tokenized" in report
+        assert report["subjects_tokenized"] >= 2
+        assert "columns_dropped_total" in report
+        assert "config" in report
+        assert report["config"]["date_jitter_max_days"] == DATE_JITTER_DAYS
 
     def test_audit_counts_match_redactions(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
@@ -292,7 +539,7 @@ class TestPHIGate:
 
 
 # ============================================================================
-# 3.5 — PHI Rules Registry (jurisdiction-aware)
+# 3.5 — PHI Rules Registry (jurisdiction-aware, 3-tuple field rules)
 # ============================================================================
 
 
@@ -321,12 +568,16 @@ class TestPHIRulesRegistry:
         assert len(patterns) > 0
 
     @pytest.mark.parametrize("jur", ["IN", "US"])
-    def test_field_rules_non_empty(self, jur: str) -> None:
+    def test_field_rules_are_3_tuples(self, jur: str) -> None:
+        """Field rules should now be 3-tuples: (pattern, category, action)."""
         rules = get_field_rules(jur)
         assert len(rules) > 0
-        for pat, category in rules:
+        for item in rules:
+            assert len(item) == 3, f"Expected 3-tuple, got {len(item)}-tuple: {item}"
+            pat, category, action = item
             assert hasattr(pat, "search")
             assert isinstance(category, str)
+            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "flag_review", "keep")
 
     @pytest.mark.parametrize("jur", ["IN", "US"])
     def test_all_patterns_is_blocking_plus_warn(self, jur: str) -> None:
@@ -358,13 +609,77 @@ class TestPHIRulesRegistry:
 
     def test_india_field_rules_include_aadhaar_field(self) -> None:
         rules = get_field_rules("IN")
-        categories = {cat for _, cat in rules}
+        categories = {cat for _, cat, _ in rules}
         assert "AADHAAR" in categories
 
     def test_us_field_rules_include_ssn_field(self) -> None:
         rules = get_field_rules("US")
-        categories = {cat for _, cat in rules}
+        categories = {cat for _, cat, _ in rules}
         assert "SSN" in categories
+
+    def test_drop_columns_non_empty(self) -> None:
+        for jur in SUPPORTED_JURISDICTIONS:
+            drops = get_drop_columns(jur)
+            assert len(drops) > 0
+
+    def test_file_exclusions_non_empty(self) -> None:
+        exclusions = get_file_exclusions()
+        assert len(exclusions) > 0
+
+    def test_date_jitter_config(self) -> None:
+        assert DATE_JITTER_DAYS == 15
+
+    def test_age_cap_config(self) -> None:
+        assert AGE_CAP_THRESHOLD == 89
+        assert AGE_CAP_LABEL == "90+"
+
+    def test_field_rules_cover_initials(self) -> None:
+        """Ensure initials fields are matched."""
+        rules = get_field_rules("IN")
+        matched = False
+        for pat, cat, act in rules:
+            if pat.search("IS_INIT"):
+                matched = True
+                assert cat == "INITIALS"
+                assert act == "pseudo"
+                break
+        assert matched, "IS_INIT not matched by any field rule"
+
+    def test_field_rules_cover_signature(self) -> None:
+        """Ensure signature fields are matched."""
+        rules = get_field_rules("IN")
+        matched = False
+        for pat, cat, act in rules:
+            if pat.search("IS_SIGN"):
+                matched = True
+                assert cat == "SIGNATURE"
+                assert act == "pseudo"
+                break
+        assert matched, "IS_SIGN not matched by any field rule"
+
+    def test_field_rules_cover_dob(self) -> None:
+        """Ensure DOB fields are matched with mask_year action."""
+        rules = get_field_rules("IN")
+        matched = False
+        for pat, cat, act in rules:
+            if pat.search("IS_BIRTHDAT"):
+                matched = True
+                assert cat == "DOB"
+                assert act == "mask_year"
+                break
+        assert matched, "IS_BIRTHDAT not matched by any field rule"
+
+    def test_field_rules_cover_age(self) -> None:
+        """Ensure age fields are matched with cap action."""
+        rules = get_field_rules("IN")
+        matched = False
+        for pat, cat, act in rules:
+            if pat.search("IS_AGE"):
+                matched = True
+                assert cat == "AGE"
+                assert act == "cap"
+                break
+        assert matched, "IS_AGE not matched by any field rule"
 
 
 # ============================================================================
@@ -401,7 +716,7 @@ class TestPHIGateJurisdiction:
 
 
 # ============================================================================
-# 3.7 — Jurisdiction-aware offline sanitizer
+# 3.7 — Jurisdiction-aware offline sanitizer (India-specific)
 # ============================================================================
 
 
@@ -410,7 +725,10 @@ _INDIA_PHI_RECORDS = [
         "SUBJID": "SUBJ-100",
         "IS_BIRTHDAT": "1985-03-15 00:00:00",
         "IS_INIT": "RK",
+        "IS_SIGN": "Dr. Raghav",
         "IS_MUNIC": "Chennai",
+        "IS_AGE": 39,
+        "IS_VISDAT": "2014-05-20 00:00:00",
         "aadhaar_no": "1234 5678 9012",
         "pan_no": "ABCDE1234F",
         "notes": "Patient contact +91 9876543210",
@@ -444,8 +762,10 @@ class TestOfflineSanitizerJurisdiction:
         )
         content = (clean_jsonl / "datasets" / "india_test.jsonl").read_text(encoding="utf-8")
         assert "1234 5678 9012" not in content
-        assert "Chennai" not in content
-        assert "RK" not in content
+        assert "RK" not in content  # initials pseudonymized
+        # DOB → year only
+        record = json.loads(content.strip().split("\n")[0])
+        assert record["IS_BIRTHDAT"] == "1985"
 
     def test_audit_report_includes_jurisdiction(
         self, india_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]

@@ -759,7 +759,7 @@ class TestFieldNameAwareDetection:
         )
 
     def test_sanitizer_redacts_subject_id(self, tmp_path: Path) -> None:
-        """SUBJID must always be pseudonymized."""
+        """SUBJID must always be tokenized (sequential token, not pseudonymized)."""
         record = {
             "SUBJID": "SUBJ-IN-001",
             "notes": "Enrolled",
@@ -767,7 +767,11 @@ class TestFieldNameAwareDetection:
         }
         content = _sanitize_record_text(tmp_path, record)
         parsed = json.loads(content.strip())
-        assert parsed["SUBJID"].startswith("[SUBJECT_ID-")
+        # Sequential tokenization produces SUBJ-NNNN tokens
+        assert parsed["SUBJID"].startswith("SUBJ-"), (
+            f"Expected sequential token (SUBJ-NNNN), got {parsed['SUBJID']!r}"
+        )
+        assert parsed["SUBJID"] != "SUBJ-IN-001", "Original subject ID leaked"
 
     def test_sanitizer_redacts_initials(self, tmp_path: Path) -> None:
         """Patient initials (IS_INIT) must be pseudonymized."""
@@ -781,8 +785,13 @@ class TestFieldNameAwareDetection:
             "Initials not pseudonymized"
         )
 
-    def test_sanitizer_redacts_location_fields(self, tmp_path: Path) -> None:
-        """Municipality, city, district, village, taluk, etc. must be pseudonymized."""
+    def test_sanitizer_keeps_location_fields(self, tmp_path: Path) -> None:
+        """Location fields are intentionally kept as-is for analysis.
+
+        Per the phi_rules.py design decision, location fields (municipality,
+        city, district, village, etc.) are NOT pseudonymized because they are
+        needed for geographic analysis of the study data.
+        """
         for field in ("IS_MUNIC", "city", "district", "village", "taluk", "panchayat"):
             record = {
                 field: "Bangalore",
@@ -791,8 +800,8 @@ class TestFieldNameAwareDetection:
             }
             content = _sanitize_record_text(tmp_path / field, record)
             parsed = json.loads(content.strip())
-            assert "Bangalore" not in parsed.get(field, ""), (
-                f"Location field {field!r} value leaked"
+            assert parsed.get(field) == "Bangalore", (
+                f"Location field {field!r} should be preserved (kept for analysis)"
             )
 
 
@@ -895,16 +904,22 @@ class TestMixedPHI:
         }
         content = _sanitize_record_text(tmp_path, record)
 
+        # These PHI values must be redacted/tokenized/masked
         for phi in [
             "SUBJ-MIX-001",
             "1234 5678 9012",
             "ABCDE1234F",
             "9876543210",
             "1985-03-15",
-            "Chennai",
             "test@clinic.com",
         ]:
             assert phi not in content, f"Mixed PHI {phi!r} leaked into clean output"
+
+        # Location fields are intentionally preserved for analysis
+        parsed = json.loads(content.strip())
+        assert parsed.get("IS_MUNIC") == "Chennai", (
+            "Location field IS_MUNIC should be preserved (kept for analysis)"
+        )
 
     def test_gate_blocks_evidence_chunks_with_mixed_phi(self) -> None:
         """Gate scans multiple evidence chunks — PHI in ANY chunk should block."""

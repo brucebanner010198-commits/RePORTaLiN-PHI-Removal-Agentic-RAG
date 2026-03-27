@@ -876,7 +876,7 @@ def extract_datasets_to_session_tmp(
             prefix="reportalin_phase5_",
         )
         _output_dir = Path(_tmpdir_obj.name)
-        log.info(f"Created OS temp workspace: {_output_dir}")
+        log.debug(f"Created OS temp workspace: {_output_dir}")
 
     if output_dir is None and str(_output_dir).startswith(str(Path(config.OUTPUT_DIR).resolve())):
         msg = f"Refusing to extract sensitive datasets into permanent output tree: {_output_dir}"
@@ -927,10 +927,11 @@ def extract_datasets_to_session_tmp(
     elapsed = time.time() - overall_start
 
     # --- summary ---
+    trio_dest = Path(config.TRIO_DATASETS_DIR)
     print("\nDataset extraction complete:")
     print(f"  ✓ {total_records} total records extracted")
     print(f"  ✓ {files_created}/{len(files)} files processed")
-    print(f"  → Secure temp output: {_output_dir}")
+    print(f"  → Sanitized output will be written to: {trio_dest}")
     if errors:
         print(f"  ✗ {len(errors)} errors")
 
@@ -980,8 +981,8 @@ if __name__ == "__main__":
         # Keep the temp dir alive until the user can inspect it
         tmpdir = result.get("_tmpdir")
         if tmpdir is not None:
-            print(f"\nTemp workspace (will be cleaned up on exit): {result['output_dir']}")
-            print("Press Ctrl-C to exit and clean up.")
+            print(f"\nSanitized output will be written to: {config.TRIO_DATASETS_DIR}")
+            print("Temp workspace active — press Ctrl-C to exit and clean up.")
             try:
                 import signal
 

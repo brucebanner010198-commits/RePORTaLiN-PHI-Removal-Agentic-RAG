@@ -416,11 +416,16 @@ This ensures version consistency across:
 ### PHI Sanitization
 
 PHI sanitization runs as part of the full pipeline (`make pipeline`). It uses the
-canonical two-layer approach in `scripts/security/phi_sanitizer.py`:
+canonical multi-phase approach in `scripts/security/phi_sanitizer.py`:
 
-- **Layer 1**: Field-name-aware detection (authoritative for structured data)
-- **Layer 2**: Regex + Presidio sweep for remaining free-text PHI
+- **Phase 1**: File exclusion (skip non-dataset files)
+- **Phase 2**: Column drops (remove high-risk columns by pattern)
+- **Phase 3**: Sequential tokenization (subject IDs → stable `SUBJ-0001` tokens)
+- **Phase 4**: Field-name-aware pseudonymization (authoritative for structured data)
+- **Phase 5**: Date jittering, age capping, DOB/mortality masking
+- **Phase 6**: Regex + optional Presidio sweep for remaining free-text PHI
 
+All rules are defined centrally in `scripts/security/phi_rules.py`.
 Mapping artifacts are encrypted via AES-256-GCM and stored under `output/{STUDY}/keyvault/`.
 
 ## Troubleshooting
@@ -492,7 +497,9 @@ We welcome contributions! To contribute:
 
 ### Quick: Adding PHI Patterns
 
-Add new PHI detection patterns to `scripts/security/phi_sanitizer.py`. See the [Contributing Guide](docs/sphinx/developer_guide/contributing.rst) for details.
+Add new PHI detection patterns and field rules to `scripts/security/phi_rules.py`.
+The sanitizer (`scripts/security/phi_sanitizer.py`) consumes these rules automatically.
+See the [Contributing Guide](docs/sphinx/developer_guide/contributing.rst) for details.
 
 ## License
 

@@ -157,8 +157,11 @@ retrieval, indexing, or LLM-facing use.
 
 **Architecture:**
 
-* **Layer 1 — field-name-aware sanitization** for structured dataset fields
-* **Layer 2 — regex + optional Presidio sweep** for remaining free-text PHI
+* **Phase 1–2** — File exclusion and column drops for high-risk data
+* **Phase 3** — Sequential tokenization (subject IDs → ``SUBJ-0001``)
+* **Phase 4** — Field-name-aware pseudonymization for structured fields
+* **Phase 5** — Date jittering, age capping, DOB/mortality masking
+* **Phase 6** — Regex + optional Presidio sweep for remaining free-text
 * **Keyvault** for encrypted mapping storage
 * **Audit output** for counts, hashes, and run metadata
 

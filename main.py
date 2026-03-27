@@ -472,8 +472,12 @@ For detailed documentation, see the Sphinx docs or README.md
                 extract_datasets_to_session_tmp,
             )
             if phase5_result and phase5_result.get("output_dir"):
-                log.info(f"Temp workspace: {phase5_result['output_dir']}")
-                log.info("Temp dir will persist until sanitization consumes it or pipeline exits.")
+                log.debug(f"Temp workspace (internal): {phase5_result['output_dir']}")
+                log.info(
+                    "Extracted %d records → sanitized output will go to: %s",
+                    phase5_result.get("total_records", 0),
+                    config.TRIO_DATASETS_DIR,
+                )
     elif args.skip_extraction:
         log.info("--- Skipping Step 1: Secure Temp Dataset Extraction ---")
 
@@ -543,7 +547,7 @@ For detailed documentation, see the Sphinx docs or README.md
         def run_sanitization():
             if phase5_result and phase5_result.get("output_dir"):
                 raw = Path(phase5_result["output_dir"])
-                log.info("Sanitizer reading from secure temp workspace: %s", raw)
+                log.debug("Sanitizer reading from secure temp workspace: %s", raw)
             else:
                 raw = Path(config.DATASET_EXTRACTIONS_DIR)
                 log.warning(
@@ -553,7 +557,7 @@ For detailed documentation, see the Sphinx docs or README.md
             clean_jsonl = Path(config.TRIO_BUNDLE_DIR)
             audit = Path(config.STUDY_AUDIT_DIR)
             vault = Path(config.STUDY_KEYVAULT_DIR)
-            log.info(f"Sanitizing: {raw} → {clean_jsonl}")
+            log.info("Sanitizing datasets → %s", clean_jsonl / "datasets")
             return sanitize_raw_jsonl(raw, clean_jsonl, audit, vault)
 
         # For sanitization, hash the raw dataset inputs
@@ -703,6 +707,23 @@ For detailed documentation, see the Sphinx docs or README.md
             save_step_manifest("faiss_index", index_output_dir, index_input_hashes)
 
     log.info("RePORTaLiN pipeline finished.")
+
+    # ── Final summary: show all useful output locations ──
+    print("\n" + "=" * 70)
+    print("  Pipeline Complete — Output Locations")
+    print("=" * 70)
+    trio = Path(config.TRIO_BUNDLE_DIR)
+    print(f"\n  Trio Bundle Root:    {trio}")
+    print(f"    Datasets (JSONL):  {config.TRIO_DATASETS_DIR}")
+    print(f"    Data Dictionary:   {config.DICTIONARY_JSON_OUTPUT_DIR}")
+    print(f"    PDF Extractions:   {config.PDF_EXTRACTIONS_DIR}")
+    print(f"    Audit Reports:     {config.STUDY_AUDIT_DIR}")
+    if hasattr(config, "STUDY_VARIABLES_DIR"):
+        print(f"    Variable Registry: {config.STUDY_VARIABLES_DIR}")
+    if hasattr(config, "STUDY_INDEX_DIR"):
+        print(f"    FAISS Index:       {config.STUDY_INDEX_DIR}")
+    print(f"    Keyvault:          {config.STUDY_KEYVAULT_DIR}")
+    print("\n" + "=" * 70 + "\n")
 
     # Clean up secure temp workspace (if it was auto-created)
     if phase5_result and phase5_result.get("_tmpdir") is not None:

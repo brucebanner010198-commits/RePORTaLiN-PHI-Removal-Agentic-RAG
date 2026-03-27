@@ -34,10 +34,10 @@ Six non-negotiable invariants from `main.instructions.md` §2.
 |---|---|
 | Keyvault import isolation | Only `phi_sanitizer.py`, `security/__init__.py`, and test file import it — never API/RAG/LLM modules |
 | Zone guard coverage | `clean_chunker.py` (4 guards: `assert_not_raw` + `assert_output_zone` per dir), `evidence_retriever.py` (2: `assert_not_raw` + `assert_not_keyvault`) — all downstream paths covered |
-| PHI gate patterns | 10 regex patterns + optional Presidio; tested by 36 security tests |
+| PHI gate patterns | Jurisdiction-aware regex patterns (blocking + warn-only) + optional Presidio; tested by 90+ security tests |
 | Keyvault encryption | AES-256-GCM via `cryptography.hazmat.primitives.ciphers.aead.AESGCM` — correct algorithm per instructions |
 | Key file permissions | `os.chmod(path, 0o600)` on `.vault_key` and `.enc` artifacts |
-| Sanitizer scope | Only transforms `source_type == "dataset"` records; PDF/dictionary forwarded as-is |
+| Sanitizer scope | Multi-phase pipeline: file exclusion, column drops, sequential tokenization, field-name pseudonymization, date jittering, age capping, DOB/mortality masking, regex + Presidio sweep. Only transforms `source_type == "dataset"` records; PDF/dictionary forwarded as-is |
 | Audit report | `phi_report.json` written with hashes (never raw values), timestamps, and category counts |
 | Variable validation | `_validate_variables()` strips anything not in `ALLOWED_VARIABLES` set |
 | LLM suggestion validation | Suggestion variables validated against registry; empty-variable suggestions dropped |

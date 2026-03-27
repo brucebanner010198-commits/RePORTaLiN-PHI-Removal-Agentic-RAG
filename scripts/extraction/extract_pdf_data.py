@@ -318,7 +318,7 @@ def extract_pdfs_to_jsonl(
     print(f"  ✓ {total_chunks} total chunks extracted")
     print(f"  ✓ {files_created} JSONL files created (flat, one per PDF)")
     print(f"  ⊙ {files_skipped} files skipped (already exist)")
-    print(f"  → Output: {dest_dir}")
+    print(f"  → Output (trio bundle): {dest_dir}")
     if errors:
         print(f"  ✗ {len(errors)} files had errors")
 

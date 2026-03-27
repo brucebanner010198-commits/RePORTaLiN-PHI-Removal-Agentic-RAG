@@ -63,9 +63,10 @@ class TestPhiRulesRegistry:
     def test_field_rules_non_empty(self, jur: str) -> None:
         rules = get_field_rules(jur)
         assert len(rules) > 0
-        for pat, category in rules:
+        for pat, category, action in rules:
             assert hasattr(pat, "search")
             assert isinstance(category, str)
+            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "flag_review", "keep")
 
     def test_all_patterns_combines_blocking_and_warn(self) -> None:
         for jur in SUPPORTED_JURISDICTIONS:
@@ -94,17 +95,17 @@ class TestPhiRulesRegistry:
                 assert expected in labels, f"{expected} missing in {jur} blocking"
 
     def test_india_field_rules_include_aadhaar(self) -> None:
-        categories = {cat for _, cat in get_field_rules("IN")}
+        categories = {cat for _, cat, _ in get_field_rules("IN")}
         assert "AADHAAR" in categories
 
     def test_us_field_rules_include_health_plan(self) -> None:
-        categories = {cat for _, cat in get_field_rules("US")}
+        categories = {cat for _, cat, _ in get_field_rules("US")}
         assert "HEALTH_PLAN" in categories
 
     def test_common_field_rules_in_both(self) -> None:
         """SUBJECT_ID, DOB, SSN, MRN should appear in both jurisdictions' field rules."""
         for jur in SUPPORTED_JURISDICTIONS:
-            categories = {cat for _, cat in get_field_rules(jur)}
+            categories = {cat for _, cat, _ in get_field_rules(jur)}
             for expected in ("SUBJECT_ID", "DOB", "SSN", "MRN"):
                 assert expected in categories, f"{expected} missing in {jur} field rules"
 
@@ -287,7 +288,7 @@ class TestSanitizerJurisdiction:
             sanitize_raw_jsonl(raw_dir, clean, audit, vault, presidio=False, jurisdiction=jur)
             content = (clean / "datasets" / fname).read_text(encoding="utf-8")
             record = json.loads(content.strip().split("\n")[0])
-            # SUBJID should be pseudonymized (contains [SUBJECT_ID-...])
-            assert record["SUBJID"].startswith("[SUBJECT_ID-"), (
-                f"SUBJID not pseudonymized in {jur}: {record['SUBJID']}"
+            # SUBJID should be tokenized (SUBJ-0001 format)
+            assert record["SUBJID"].startswith("SUBJ-"), (
+                f"SUBJID not tokenized in {jur}: {record['SUBJID']}"
             )

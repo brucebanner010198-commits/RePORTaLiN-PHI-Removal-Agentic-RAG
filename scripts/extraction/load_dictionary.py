@@ -723,7 +723,7 @@ def load_study_dictionary(
     output_dir = json_output_dir or config.DICTIONARY_JSON_OUTPUT_DIR
 
     log.info(f"Dictionary source: '{dictionary_dir}'")
-    log.info(f"Output target:     '{output_dir}'")
+    log.info(f"Output target:     '{output_dir}' (trio bundle)")
 
     files = discover_dictionary_files(dictionary_dir)
 

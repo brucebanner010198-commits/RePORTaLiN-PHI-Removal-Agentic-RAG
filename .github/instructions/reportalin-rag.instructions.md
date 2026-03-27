@@ -52,4 +52,4 @@ A PHI gate ensures no sensitive information leaks into responses.
 In short: Raw clinical study files → structured data → strip out patient info → chunk into searchable pieces → build a vector index → let researchers ask questions and get AI-powered, privacy-safe, citation-backed answers.
 
 
-stop test focus on real run
+stop working on test unless the real run is happening and verified by the user. The test run is meant to validate the pipeline end-to-end with a small sample of data, but it should not be repeated unnecessarily once the real run is successful. The real run will process the entire dataset and produce the final outputs for research use which then be verified and if any changes would be needed, they can be made and the real run can be re-executed. The test run is a one-time check to ensure everything is set up correctly before committing to the full processing of the data. Once the real run is successful, the test run can be considered complete and does not need to be repeated unless there are changes to the pipeline or data that require re-validation.

@@ -154,7 +154,7 @@ PHI detection rules are managed centrally in
 registry of field-name patterns, regex patterns, and Presidio entity types
 for each supported jurisdiction (e.g. ``IN``, ``US``).
 
-The sanitizer (``scripts/security/phi_sanitizer.py``) uses a two-layer approach:
+The sanitizer (``scripts/security/phi_sanitizer.py``) uses a multi-phase approach:
 
 * **Layer 1** — Field-name-aware detection (authoritative for structured data)
 * **Layer 2** — Regex + Presidio sweep (for remaining free-text PHI)

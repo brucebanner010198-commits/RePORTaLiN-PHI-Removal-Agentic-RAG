@@ -456,7 +456,7 @@ Adding LLM Provider Support
 Adding PHI Detection Pattern
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-1. Add pattern to ``scripts/security/phi_sanitizer.py``
+1. Add pattern or field rule to ``scripts/security/phi_rules.py``
 2. Add test cases
 3. Document in user guide
 

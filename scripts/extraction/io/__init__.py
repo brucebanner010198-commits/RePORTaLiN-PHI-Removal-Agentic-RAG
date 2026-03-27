@@ -39,6 +39,15 @@ from scripts.extraction.io.atomic_writes import (
     atomic_write_text,
     load_jsonl,
 )
+from scripts.extraction.io.date_parse import (
+    DMY_VARIABLES,
+    ParsedDate,
+    is_dmy_variable,
+    jitter_date,
+    mask_to_year,
+    parse_date,
+    value_looks_like_date,
+)
 from scripts.extraction.io.discovery import (
     DEFAULT_JUNK_FILENAMES,
     SUPPORTED_TABULAR_EXTENSIONS,
@@ -56,6 +65,13 @@ __all__ = [
     "ATOMIC_WRITE_SUFFIX",
     "FILE_ENCODING",
     "JSONL_EXT",
+    # Date parsing
+    "ParsedDate",
+    "is_dmy_variable",
+    "jitter_date",
+    "mask_to_year",
+    "parse_date",
+    "value_looks_like_date",
     # Discovery
     "discover_files",
     "DEFAULT_JUNK_FILENAMES",
