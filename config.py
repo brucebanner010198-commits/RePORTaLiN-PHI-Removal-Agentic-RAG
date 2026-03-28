@@ -118,6 +118,7 @@ STUDY_AUDIT_DIR = os.path.join(STUDY_OUTPUT_DIR, "audit")
 STUDY_CLEAN_AUDIT_DIR = STUDY_AUDIT_DIR  # legacy alias
 
 STUDY_VARIABLES_DIR = os.path.join(STUDY_OUTPUT_DIR, "variables")
+STUDY_VARIABLES_JSON = os.path.join(STUDY_VARIABLES_DIR, "variables.json")
 STUDY_CLEAN_VARIABLES_DIR = STUDY_VARIABLES_DIR  # legacy alias
 
 STUDY_INDEX_DIR = os.path.join(STUDY_OUTPUT_DIR, "index")

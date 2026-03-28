@@ -32,7 +32,7 @@ RePORTaLiN is a **single-study, privacy-first, local-first RAG system** for one 
 - **Data Extraction**: Excel to JSONL conversion with validation
 - **PDF Extraction**: Annotated PDF forms to structured JSONL
 - **De-identification**: Advanced PHI/PII detection and pseudonymization with country-specific privacy regulations
-- **Variable Registry**: Deterministic variable catalog with presence flags
+- **Variable Registry**: Provenance-aware variable catalog with rich descriptions, categorical value codes, conditional logic, and source tracking (dictionary / dataset / PDF)
 - **Chunking**: Structure-aware chunking for retrieval
 - **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific RAG, grounded retrieval, citations, and deterministic warnings
 - **Security**: Encryption by default, secure key management, and audit trails
@@ -201,7 +201,7 @@ RePORTaLiN/
 │   │   ├── extract_dataset.py     # Excel to JSONL extraction
 │   │   └── extract_pdf_data.py    # Annotated PDF to JSONL extraction
 │   ├── security/                   # PHI sanitizer, PHI gate, zone guard, keyvault
-│   ├── variables/                  # Variable registry, form schemas, matcher
+│   ├── variables/                  # Variable registry (JSONL + rich JSON), matcher
 │   ├── vector_db/                  # Chunking modules (clean_chunker + PDF)
 │   ├── llm/                        # Multi-provider LLM adapters
 │   ├── api/                        # FastAPI query pipeline
@@ -221,7 +221,7 @@ RePORTaLiN/
 │   │   ├── clean/                # De-identified artifacts
 │   │   │   ├── jsonl/            # Sanitized JSONL (datasets, PDFs, dictionary)
 │   │   │   ├── audit/            # PHI audit reports
-│   │   │   └── variables/        # Variable registry + form schemas
+│   │   │   └── variables/        # Variable registry (variables.jsonl + variables.json)
 │   │   ├── chunks/               # Chunked JSONL for indexing
 │   │   ├── index/                # Search indexes (reserved)
 │   │   └── keyvault/             # Encrypted mappings (never in LLM path)
@@ -541,7 +541,7 @@ RePORTaLiN is built for one already-existing study under `data/raw/{STUDY_NAME}/
 - Extracts tabular datasets, study PDFs, and dictionary mappings
 - Sanitizes sensitive dataset output before any retrieval/indexing step
 - Writes processed artifacts under `output/{STUDY_NAME}/...`
-- Builds a variable registry and form schemas
+- Builds a provenance-aware variable registry (JSONL + rich JSON)
 - Chunks clean evidence and builds a study-scoped FAISS index
 - Serves retrieval-backed answers through API and UI
 

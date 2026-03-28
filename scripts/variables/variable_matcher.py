@@ -90,13 +90,73 @@ class MatchedVariable:
 # ---------------------------------------------------------------------------
 
 
+def _load_registry_json(path: Path) -> list[dict[str, Any]]:
+    """Load the rich ``variables.json`` format and normalise to registry records.
+
+    The rich format has a top-level ``variables`` dict keyed by variable name.
+    Each entry is converted to the flat registry record shape expected by
+    ``match_variables()`` and downstream consumers.
+    """
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or "variables" not in data:
+        raise VariableMatcherError(f"Invalid variables.json format in {path}")
+
+    records: list[dict[str, Any]] = []
+    seen_variables: set[str] = set()
+
+    for var_name, entry in data["variables"].items():
+        if not isinstance(var_name, str) or not var_name.strip():
+            continue
+        key = var_name.casefold()
+        if key in seen_variables:
+            raise VariableMatcherError(
+                f"Duplicate variable in registry {path}: {var_name}"
+            )
+        seen_variables.add(key)
+
+        source = entry.get("source", {})
+        metadata = entry.get("metadata", {})
+        records.append({
+            "variable": var_name,
+            "label": metadata.get("label") or "",
+            "type": metadata.get("type") or "",
+            "table": metadata.get("table") or "",
+            "in_dictionary": bool(source.get("in_dictionary")),
+            "in_dataset": bool(source.get("in_dataset")),
+            "in_pdf": bool(source.get("in_pdf")),
+            "description": entry.get("description"),
+            "allowed_values": entry.get("allowed_values")
+                or (list(entry["values"].values()) if entry.get("values") else None),
+            "notes": metadata.get("notes"),
+        })
+
+    return sorted(records, key=lambda rec: rec["variable"].casefold())
+
+
 def load_registry(path: str | Path) -> list[dict[str, Any]]:
-    """Load ``variables.jsonl`` and return validated registry records."""
+    """Load ``variables.jsonl`` (or ``variables.json``) and return validated registry records.
+
+    If *path* is a directory, the function first checks for ``variables.jsonl``
+    (the flat JSONL format) and falls back to ``variables.json`` (the rich
+    descriptive JSON format).
+    """
     path = Path(path)
     if path.is_dir():
-        path = path / "variables.jsonl"
+        jsonl_path = path / "variables.jsonl"
+        json_path = path / "variables.json"
+        if jsonl_path.exists():
+            path = jsonl_path
+        elif json_path.exists():
+            path = json_path
+        else:
+            path = jsonl_path  # will raise FileNotFoundError below
     if not path.exists():
         raise FileNotFoundError(f"Variable registry not found: {path}")
+
+    # Handle rich variables.json format
+    if path.suffix == ".json" and not path.name.endswith(".jsonl"):
+        return _load_registry_json(path)
 
     records: list[dict[str, Any]] = []
     seen_variables: set[str] = set()

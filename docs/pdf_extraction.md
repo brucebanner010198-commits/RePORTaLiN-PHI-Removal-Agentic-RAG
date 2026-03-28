@@ -123,11 +123,14 @@ Structure detection is fully automatic — no hardcoded form profiles.
 
 | Downstream phase          | How PDF outputs are used |
 |---------------------------|--------------------------|
-| Variable registry (Phase 4) | Scan PDF JSONL for variable names |
-| Form schemas (Phase 4b)   | Fuse dictionary + PDF form structure |
+| Variable registry (Phase 4) | Scan PDF JSONL for variable names; fuse rich metadata from `_variables.json` files into the unified `variables.json` registry |
 | PHI sanitization (Phase 3-security) | Sweep PDF JSONL for PHI tokens |
 | Chunking (Phase 5)        | Chunk PDF JSONL into retrieval units |
 | RAG retrieval              | Ground answers with PDF provenance |
+
+> **Note**: Per-form `.schema.json` files are no longer persisted as
+> separate outputs — their content is fully subsumed by the unified
+> `variables.json` registry (see `scripts/variables/registry_builder.py`).
 
 ---
 
@@ -337,8 +340,7 @@ Important behavior:
 
 | Downstream area | How PDF JSONL is used |
 |---|---|
-| Variable registry | Detect variable names and presence evidence |
-| Form schema generation | Fuse dictionary metadata with PDF form structure |
+| Variable registry | Detect variable names; fuse rich metadata from `_variables.json` into unified `variables.json` |
 | PHI review / sanitization flow | Review extracted content in the broader security pipeline |
 | Chunking | Split PDF JSONL into retrieval-ready evidence chunks |
 | Retrieval / RAG | Ground answers with PDF citations and provenance |

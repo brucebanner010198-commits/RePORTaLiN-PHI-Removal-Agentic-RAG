@@ -1,4 +1,4 @@
-# Operational Runbook — RePORTaLiN v0.12.0 (Single-Study Mode)
+# Operational Runbook — RePORTaLiN v0.14.0 (Single-Study Mode)
 
 > Step 8 deliverable. Updated 2026-03-17 (Phase 0 — single-study rewrite).
 
@@ -36,7 +36,7 @@ This runs `uv run python main.py --pipeline` which executes in strict order:
 2. **Step 1 — Excel extraction**: Trio → `output/{study}/datasets/`
 3. **Step 1b — PDF extraction**: annotated PDFs → `output/{study}/trio_bundle/pdf_extractions/`
 4. **Step 3 — PHI sanitization**: raw JSONL → `output/{study}/trio_bundle/`
-5. **Step 4 — Variable registry**: clean JSONL → `output/{study}/variables/variables.jsonl`
+5. **Step 4 — Variable registry**: clean JSONL → `output/{study}/variables/variables.jsonl` + `output/{study}/variables/variables.json` (rich, provenance-aware)
 6. **Step 5 — Chunking**: clean Trio → `output/{study}/chunks/chunks.jsonl`
 7. **Step 6 — Index build**: chunks → `output/{study}/index/faiss.index` (FAISS `IndexFlatIP`, Phase 10)
 
@@ -423,6 +423,8 @@ output/{STUDY_NAME}/
 │   ├── jsonl/
 │   ├── audit/
 │   └── variables/
+│       ├── variables.jsonl       ← flat registry (backward-compatible)
+│       └── variables.json        ← rich, provenance-aware registry
 ├── chunks/
 ├── index/
 └── keyvault/

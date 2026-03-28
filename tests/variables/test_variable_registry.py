@@ -7,6 +7,7 @@ Acceptance criteria (main.instructions.md §4):
   * PDF-mentioned variables have in_pdf=True.
   * Output is sorted by variable name.
   * Output file is valid JSONL at output/{study}/clean/variables/variables.jsonl.
+  * Rich variables.json is written alongside variables.jsonl with full provenance.
   * Variables present in all three sources have all flags True.
   * Unknown/extra tokens do not pollute the registry beyond heuristic captures.
   * Rich metadata fields (description, allowed_values, notes) are present.
@@ -139,7 +140,9 @@ def trio_dirs(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
 def registry(trio_dirs: tuple[Path, Path, Path, Path]) -> list[dict]:
     """Build and return the variable registry."""
     dict_dir, dataset_dir, pdf_dir, output_dir = trio_dirs
-    return build_variable_registry(dict_dir, dataset_dir, pdf_dir, output_dir)
+    return build_variable_registry(
+        dict_dir, dataset_dir, pdf_dir, output_dir, study_name="TestStudy"
+    )
 
 
 # ============================================================================
@@ -260,6 +263,86 @@ class TestRegistryBuilder:
         schema_files = list(output_dir.rglob("*.schema.json"))
         assert schema_files == [], f"Form schema files should not be persisted: {schema_files}"
 
+    def test_output_json_file_exists(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """variables.json is created in output_dir alongside variables.jsonl."""
+        _, _, _, output_dir = trio_dirs
+        out_json = output_dir / "variables.json"
+        assert out_json.exists(), "variables.json was not created"
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        assert isinstance(data, dict), "variables.json root must be a JSON object"
+
+    def test_output_json_has_required_top_level_keys(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """variables.json has study_name, total_variables, provenance_summary, variables."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        for key in ("study_name", "total_variables", "provenance_summary", "description", "variables"):
+            assert key in data, f"Top-level key {key!r} missing from variables.json"
+
+    def test_output_json_study_name(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """variables.json carries the study_name from the builder call."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        assert data["study_name"] == "TestStudy"
+
+    def test_output_json_total_variables_matches_registry(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """total_variables in variables.json matches the number of registry entries."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        assert data["total_variables"] == len(registry)
+
+    def test_output_json_provenance_summary(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """provenance_summary has expected provenance combination keys."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        ps = data["provenance_summary"]
+        for key in (
+            "in_all_three_sources",
+            "dictionary_only",
+            "dataset_only",
+            "pdf_only",
+            "dictionary_and_dataset",
+            "dictionary_and_pdf",
+            "dataset_and_pdf",
+        ):
+            assert key in ps, f"Provenance key {key!r} missing"
+            assert isinstance(ps[key], int), f"Provenance key {key!r} should be int"
+
+    def test_output_json_variable_entries_have_source_block(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """Each variable in variables.json has a source block with provenance."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        for var_name, var_data in data["variables"].items():
+            assert "source" in var_data, f"{var_name} missing 'source' block"
+            src = var_data["source"]
+            for flag in ("in_dictionary", "in_dataset", "in_pdf", "provenance"):
+                assert flag in src, f"{var_name}.source missing {flag!r}"
+
+    def test_output_json_core_variables_provenance_all(
+        self, trio_dirs: tuple[Path, Path, Path, Path], registry: list[dict]
+    ) -> None:
+        """Core variables present in all three sources have provenance='all_trio_sources'."""
+        _, _, _, output_dir = trio_dirs
+        data = json.loads((output_dir / "variables.json").read_text(encoding="utf-8"))
+        for var in ("SUBJID", "AGE", "SEX", "ENROLLDT", "SITE"):
+            src = data["variables"][var]["source"]
+            assert src["provenance"] == "all_trio_sources", (
+                f"{var} should be all_trio_sources, got {src['provenance']}"
+            )
+
+    # ...existing code...
+
 
 # ============================================================================
 # Edge cases
@@ -320,6 +403,38 @@ class TestRegistryEdgeCases:
         with pytest.raises(VariableRegistryBuilderError):
             build_variable_registry(d, ds, pdf, out)
 
+    def test_empty_sources_json_output(self, tmp_path: Path) -> None:
+        """Empty Trio directories produce an empty variables.json."""
+        d, ds, pdf, out = (tmp_path / x for x in ("dict", "dataset", "pdf", "out"))
+        for p in (d, ds, pdf):
+            p.mkdir(parents=True)
+        build_variable_registry(d, ds, pdf, out)
+        assert (out / "variables.json").exists()
+        data = json.loads((out / "variables.json").read_text(encoding="utf-8"))
+        assert data["total_variables"] == 0
+        assert data["variables"] == {}
+
+    def test_dictionary_only_json_provenance(self, tmp_path: Path) -> None:
+        """Dictionary-only variables have provenance='dictionary_only'."""
+        d = tmp_path / "dict"
+        d.mkdir()
+        (d / "vars.jsonl").write_text(
+            json.dumps({"Variable": "BPDIA", "Label": "Diastolic BP", "Type": "num"}) + "\n",
+            encoding="utf-8",
+        )
+        ds = tmp_path / "ds"
+        ds.mkdir()
+        pdf = tmp_path / "pdf"
+        pdf.mkdir()
+        out = tmp_path / "out"
+        build_variable_registry(d, ds, pdf, out, study_name="BP_Study")
+        data = json.loads((out / "variables.json").read_text(encoding="utf-8"))
+        assert data["study_name"] == "BP_Study"
+        assert data["variables"]["BPDIA"]["source"]["provenance"] == "dictionary_only"
+        assert data["variables"]["BPDIA"]["source"]["in_dictionary"] is True
+        assert data["variables"]["BPDIA"]["source"]["in_dataset"] is False
+        assert data["variables"]["BPDIA"]["source"]["in_pdf"] is False
+
     def test_golden_fixtures(self) -> None:
         """Run registry builder against actual golden fixture files."""
         fixtures = Path(__file__).resolve().parent.parent / "fixtures" / "golden"
@@ -334,7 +449,9 @@ class TestRegistryEdgeCases:
 
         with tempfile.TemporaryDirectory() as td:
             out = Path(td)
-            result = build_variable_registry(dict_dir, dataset_dir, pdf_dir, out)
+            result = build_variable_registry(
+                dict_dir, dataset_dir, pdf_dir, out, study_name="GoldenStudy"
+            )
 
             # Must have at least the 5 core Enrollment variables
             names = {r["variable"] for r in result}
@@ -355,3 +472,11 @@ class TestRegistryEdgeCases:
                 assert rec["notes"], f"{v} missing notes from golden"
                 # All rich metadata keys must exist
                 assert "allowed_values" in rec, f"{v} missing allowed_values key"
+
+            # Validate variables.json was also produced
+            json_out = out / "variables.json"
+            assert json_out.exists(), "variables.json not created for golden fixtures"
+            data = json.loads(json_out.read_text(encoding="utf-8"))
+            assert data["study_name"] == "GoldenStudy"
+            assert data["total_variables"] == len(result)
+            assert "SUBJID" in data["variables"]

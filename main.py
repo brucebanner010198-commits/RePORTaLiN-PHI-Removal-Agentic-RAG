@@ -597,8 +597,11 @@ For detailed documentation, see the Sphinx docs or README.md
             pdf_dir = Path(config.PDF_EXTRACTIONS_DIR)
             out = Path(config.STUDY_VARIABLES_DIR)
             log.info(f"Building variable registry → {out}")
-            reg = build_variable_registry(dict_dir, dataset_dir, pdf_dir, out)
-            log.info(f"Registry: {len(reg)} variables written")
+            reg = build_variable_registry(
+                dict_dir, dataset_dir, pdf_dir, out,
+                study_name=config.STUDY_NAME,
+            )
+            log.info(f"Registry: {len(reg)} variables written (variables.jsonl + variables.json)")
             return reg
 
         registry_input_hashes = {
@@ -617,7 +620,7 @@ For detailed documentation, see the Sphinx docs or README.md
             "variable_registry",
             registry_output_dir,
             registry_input_hashes,
-            required_outputs=["variables.jsonl"],
+            required_outputs=["variables.jsonl", "variables.json"],
         ):
             log.info("⏭  Step 4: Variable Registry — skipped (inputs unchanged)")
             print("  ⏭  Step 4: Variable Registry — skipped (inputs unchanged)")
@@ -720,6 +723,8 @@ For detailed documentation, see the Sphinx docs or README.md
     print(f"    Audit Reports:     {config.STUDY_AUDIT_DIR}")
     if hasattr(config, "STUDY_VARIABLES_DIR"):
         print(f"    Variable Registry: {config.STUDY_VARIABLES_DIR}")
+        print(f"      → variables.jsonl (flat, for downstream consumers)")
+        print(f"      → variables.json  (rich, descriptive Trio registry)")
     if hasattr(config, "STUDY_INDEX_DIR"):
         print(f"    FAISS Index:       {config.STUDY_INDEX_DIR}")
     print(f"    Keyvault:          {config.STUDY_KEYVAULT_DIR}")

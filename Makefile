@@ -7,7 +7,7 @@
 # One-stop command centre for the entire project lifecycle:
 #   Environment  — sync, version, clean, nuke
 #   Pipeline     — dictionary, extract-pdfs, extract-datasets, bundle,
-#                  sanitize, registry, chunk, build-index, pipeline
+#                  sanitize, registry (JSONL+JSON), chunk, build-index, pipeline
 #   Services     — local (API+UI), serve (API only), app (UI only)
 #   Quality      — test, lint, typecheck, ci, verify
 #   Docs         — docs
@@ -94,7 +94,7 @@ help:
 	@printf "  $(C)make extract-datasets$(N) Step 1  — Extract raw datasets → secure temp\n"
 	@printf "  $(C)make bundle$(N)           Step 2  — Build Trio bundle skeleton\n"
 	@printf "  $(C)make sanitize$(N)         Step 3  — PHI de-identification\n"
-	@printf "  $(C)make registry$(N)         Step 4  — Variable registry + form schemas\n"
+	@printf "  $(C)make registry$(N)         Step 4  — Variable registry → JSONL + JSON\n"
 	@printf "  $(C)make chunk$(N)            Step 5  — Chunk clean JSONL for retrieval\n"
 	@printf "  $(C)make build-index$(N)      Step 6  — Build FAISS vector index\n"
 	@printf "\n"
@@ -185,9 +185,9 @@ sanitize:
 	@printf "$(G)✓ PHI sanitization complete$(N)\n"
 
 registry:
-	@printf "$(C)Step 4: Building variable registry + form schemas...$(N)\n"
+	@printf "$(C)Step 4: Building variable registry (JSONL + rich JSON)...$(N)\n"
 	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-registry $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ Variable registry built$(N)\n"
+	@printf "$(G)✓ Variable registry built (variables.jsonl + variables.json)$(N)\n"
 
 chunk:
 	@printf "$(C)Step 5: Chunking clean JSONL...$(N)\n"

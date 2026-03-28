@@ -32,7 +32,7 @@ retrieval, and grounded citations.
    │                                   │                                │
    │                                   ▼                                │
    │                    variables.registry_builder                      │
-   │                    variables.form_schema_builder                   │
+   │                    (produces JSONL + rich JSON)                    │
    │                                   │                                │
    │                                   ▼                                │
    │                      vector_db.clean_chunker                       │
@@ -203,8 +203,9 @@ Form Schema Builder
 
 **Location:** ``scripts/variables/form_schema_builder.py``
 
-**Purpose:** Fuse dictionary information with PDF structure into form-level schema
-artifacts for downstream use.
+**Purpose:** Legacy per-form schema builder. Its output is now fully subsumed
+by the unified ``variables.json`` produced by the registry builder. Retained
+for backward compatibility with any callers referencing form-level schemas.
 
 Supporting Services
 -------------------
