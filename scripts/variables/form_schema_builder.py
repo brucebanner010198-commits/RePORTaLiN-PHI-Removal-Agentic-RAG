@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import config
 from scripts.extraction.io import atomic_write_json
 from scripts.utils import logging_system as log
 
@@ -32,7 +33,7 @@ class FormSchemaBuilderError(ValueError):
     """Raised when dictionary or PDF schema-source JSONL is malformed."""
 
 
-NAMED_TEMP_PREFIX = "reportalin_form_schema_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_FORM_SCHEMA
 
 
 def _atomic_write_json(output_path: Path, payload: dict[str, Any]) -> None:

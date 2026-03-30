@@ -114,7 +114,7 @@ METADATA_SHEET_KEY = "__sheet__"
 METADATA_TABLE_KEY = "__table__"
 METADATA_SOURCE_FILE_KEY = "__source_file__"
 
-NAMED_TEMP_PREFIX = "reportalin_dict_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_DICT
 
 # Header-quality heuristic: a column name with more words than this is
 # treated as sentence-like content rather than a real column label.

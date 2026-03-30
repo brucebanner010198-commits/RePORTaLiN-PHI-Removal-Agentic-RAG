@@ -28,6 +28,7 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import config
 from scripts.security.zone_guard import assert_not_raw, assert_output_not_in_data
 
 __all__ = ["Keyvault", "KeyvaultError"]
@@ -35,7 +36,7 @@ __all__ = ["Keyvault", "KeyvaultError"]
 _NONCE_BYTES = 12
 _KEY_BYTES = 32
 _ATOMIC_WRITE_SUFFIX = ".tmp"
-_TEMP_PREFIX = "reportalin_keyvault_"
+_TEMP_PREFIX = config.TEMP_PREFIX_KEYVAULT
 
 
 class KeyvaultError(ValueError):

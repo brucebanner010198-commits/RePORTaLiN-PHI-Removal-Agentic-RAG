@@ -78,7 +78,7 @@ from typing import Any
 
 import config
 from scripts.extraction.extract_dataset import extract_datasets_to_session_tmp
-from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
+from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl, json_to_jsonl_bridge
 from scripts.extraction.load_dictionary import load_study_dictionary
 from scripts.intake.trio_bundle import build_initial_trio_bundle
 from scripts.security.phi_sanitizer import sanitize_raw_jsonl
@@ -495,7 +495,8 @@ For detailed documentation, see the Sphinx docs or README.md
             log.info("⏭  Step 1b: PDF Extraction — skipped (inputs unchanged)")
             print("  ⏭  Step 1b: PDF Extraction — skipped (inputs unchanged)")
         else:
-            run_step("Step 1b: Extracting Annotated PDFs to JSONL", extract_pdfs_to_jsonl)
+            run_step("Step 1b: Extracting Annotated PDFs to JSON", extract_pdfs_to_jsonl)
+            run_step("Step 1b+: Converting PDF JSONs → JSONL", json_to_jsonl_bridge)
             save_step_manifest("pdf_extraction", pdf_output_dir, input_hashes)
 
     # ── Step 2: Trio Bundle ──
@@ -723,8 +724,8 @@ For detailed documentation, see the Sphinx docs or README.md
     print(f"    Audit Reports:     {config.STUDY_AUDIT_DIR}")
     if hasattr(config, "STUDY_VARIABLES_DIR"):
         print(f"    Variable Registry: {config.STUDY_VARIABLES_DIR}")
-        print(f"      → variables.jsonl (flat, for downstream consumers)")
-        print(f"      → variables.json  (rich, descriptive Trio registry)")
+        print("      → variables.jsonl (flat, for downstream consumers)")
+        print("      → variables.json  (rich, descriptive Trio registry)")
     if hasattr(config, "STUDY_INDEX_DIR"):
         print(f"    FAISS Index:       {config.STUDY_INDEX_DIR}")
     print(f"    Keyvault:          {config.STUDY_KEYVAULT_DIR}")

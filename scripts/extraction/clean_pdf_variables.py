@@ -38,16 +38,18 @@ from pathlib import Path
 from typing import Any
 
 import config
+from scripts.extraction.dedup import (
+    remove_within_file_duplicates as _remove_within_file_duplicates_pure,
+)
 from scripts.extraction.extract_pdf_data import (
     JSON_VARIABLES_SUFFIX,
-    _variable_richness_score,
 )
 from scripts.extraction.io import FILE_ENCODING, atomic_write_json
 from scripts.utils import logging_system as log
 
 __all__ = ["clean_and_deploy_pdf_variables"]
 
-NAMED_TEMP_PREFIX: str = "reportalin_clean_pdf_"
+NAMED_TEMP_PREFIX: str = config.TEMP_PREFIX_CLEAN_PDF
 
 # Default staging location for pre-extracted JSONs
 DEFAULT_SOURCE_DIR: str = "tmp/extracted_variables"
@@ -65,13 +67,8 @@ def remove_within_file_duplicates(
 ) -> dict[str, Any]:
     """Check a single form JSON for duplicate variable abbreviations.
 
-    LLM extractions can sometimes produce the same abbreviation twice within
-    a single form (e.g. repeated header fields on multi-page PDFs, or the
-    model listing a variable under two sections).  When found, the richest
-    definition (most fields populated) is kept and extras are removed.
-
-    This does **not** touch cross-form duplicates (SUBJID appearing in
-    Form 1A and Form 1B) — that dedup belongs to the registry builder.
+    Thin file-I/O wrapper around
+    :func:`~scripts.extraction.dedup.remove_within_file_duplicates`.
 
     Args:
         json_file: Path to a single ``*_variables.json`` file.
@@ -88,58 +85,7 @@ def remove_within_file_duplicates(
     except (json.JSONDecodeError, OSError) as e:
         return {"error": str(e), "duplicates_removed": 0, "details": []}
 
-    variables = data.get("variables", {})
-    if not variables:
-        return {"duplicates_removed": 0, "details": []}
-
-    # JSON dicts can't have duplicate keys at the Python level — json.load
-    # silently keeps the last one.  But we can detect case-insensitive
-    # collisions (e.g. "subjid" vs "SUBJID" in the same file).
-    seen: dict[str, str] = {}  # casefold → first-seen canonical name
-    case_dupes: list[tuple[str, str]] = []  # (kept, removed)
-
-    for var_name in list(variables.keys()):
-        folded = var_name.casefold()
-        if folded in seen:
-            canonical = seen[folded]
-            # Compare richness — keep the one with more populated fields
-            existing_score = _variable_richness_score(variables[canonical])
-            new_score = _variable_richness_score(variables[var_name])
-            if new_score > existing_score:
-                # New one is richer — swap
-                case_dupes.append((var_name, canonical))
-                if not dry_run:
-                    variables[canonical] = variables[var_name]
-                    del variables[var_name]
-                    # Update sections
-                    for sec_data in data.get("sections", {}).values():
-                        sec_vars = sec_data.get("variables", [])
-                        if canonical in sec_vars and var_name in sec_vars:
-                            sec_vars.remove(var_name)
-                        elif var_name in sec_vars:
-                            idx = sec_vars.index(var_name)
-                            sec_vars[idx] = canonical
-            else:
-                case_dupes.append((canonical, var_name))
-                if not dry_run:
-                    del variables[var_name]
-                    for sec_data in data.get("sections", {}).values():
-                        sec_vars = sec_data.get("variables", [])
-                        if var_name in sec_vars:
-                            sec_vars.remove(var_name)
-        else:
-            seen[folded] = var_name
-
-    result: dict[str, Any] = {
-        "duplicates_removed": len(case_dupes),
-        "details": [
-            {"kept": kept, "removed": removed} for kept, removed in case_dupes
-        ],
-    }
-    if case_dupes and not dry_run:
-        result["cleaned_data"] = data
-
-    return result
+    return _remove_within_file_duplicates_pure(data, dry_run=dry_run)
 
 
 # ---------------------------------------------------------------------------

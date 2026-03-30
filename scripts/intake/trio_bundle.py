@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import config
 from scripts.extraction.io import atomic_write_jsonl
 
 __all__ = [
@@ -37,7 +38,7 @@ __all__ = [
 ]
 
 MANIFEST_FILENAME = "manifest.jsonl"
-NAMED_TEMP_PREFIX = "reportalin_trio_bundle_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_TRIO_BUNDLE
 ALLOWED_SOURCE_LEGS = frozenset({"dictionary", "pdf", "dataset"})
 
 

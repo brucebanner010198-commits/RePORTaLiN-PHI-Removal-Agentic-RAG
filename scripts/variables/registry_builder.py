@@ -41,6 +41,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import config
 from scripts.extraction.io import atomic_write_json, atomic_write_jsonl
 from scripts.utils import logging_system as log
 
@@ -53,7 +54,7 @@ class VariableRegistryBuilderError(ValueError):
 
 REGISTRY_FILENAME = "variables.jsonl"
 REGISTRY_JSON_FILENAME = "variables.json"
-NAMED_TEMP_PREFIX = "reportalin_registry_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_REGISTRY
 
 
 def _load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:

@@ -16,8 +16,8 @@ def _get_env_int(key: str, default: int) -> int:
     value = _get_env(key, default)
     try:
         return int(value)
-    except ValueError:
-        raise ValueError(f"{key} must be an integer")
+    except ValueError as exc:
+        raise ValueError(f"{key} must be an integer") from exc
 
 
 def _get_env_bool(key: str, default: bool) -> bool:
@@ -99,6 +99,11 @@ STUDY_NAME = _get_env("STUDY_NAME", detect_study_name())
 STUDY_DATA_DIR = os.path.join(RAW_DATA_DIR, STUDY_NAME)
 STUDY_OUTPUT_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME)
 
+# Raw study subdirectories (under data/raw/<study>/)
+DATASETS_DIR = os.path.join(STUDY_DATA_DIR, "datasets")
+ANNOTATED_PDFS_DIR = os.path.join(STUDY_DATA_DIR, "annotated_pdfs")
+DATA_DICTIONARY_DIR = os.path.join(STUDY_DATA_DIR, "data_dictionary")
+
 # Trio bundle is the single consolidated clean-output tree.
 # Everything that was formerly split across clean/jsonl/* now lives here.
 TRIO_BUNDLE_DIR = os.path.join(STUDY_OUTPUT_DIR, "trio_bundle")
@@ -127,25 +132,38 @@ STUDY_KEYVAULT_DIR = os.path.join(STUDY_OUTPUT_DIR, "keyvault")
 
 
 # ----------------------------------------------------------------------------
-# RAW DATA PATHS
+# EXTRACTION CONFIG (centralized — used by all extraction modules)
 # ----------------------------------------------------------------------------
 
-DATASETS_DIR = os.path.join(STUDY_DATA_DIR, "datasets")
-ANNOTATED_PDFS_DIR = os.path.join(STUDY_DATA_DIR, "annotated_pdfs")
-DATA_DICTIONARY_DIR = os.path.join(STUDY_DATA_DIR, "data_dictionary")
+# Temporary-file prefixes for atomic writes.  Each module uses its own prefix
+# so crash-leftover temp files can be attributed to their source.
+TEMP_PREFIX_DATASET: str = "reportalin_dataset_"
+TEMP_PREFIX_PDF: str = "reportalin_pdf_extract_"
+TEMP_PREFIX_DICT: str = "reportalin_dict_"
+TEMP_PREFIX_CLEAN_PDF: str = "reportalin_clean_pdf_"
+TEMP_PREFIX_TRIO_BUNDLE: str = "reportalin_trio_bundle_"
+TEMP_PREFIX_REGISTRY: str = "reportalin_registry_"
+TEMP_PREFIX_FORM_SCHEMA: str = "reportalin_form_schema_"
+TEMP_PREFIX_CHUNKS: str = "reportalin_chunks_"
+TEMP_PREFIX_DEDUP: str = "reportalin_dedup_"
+TEMP_PREFIX_INDEX: str = "reportalin_index_"
+TEMP_PREFIX_KEYVAULT: str = "reportalin_keyvault_"
 
-DICTIONARY_EXCEL_FILE = os.path.join(
-    DATA_DICTIONARY_DIR,
-    "RePORT_DEB_to_Tables_mapping.xlsx",
-)
+# Secure temp workspace — the prefix is intentionally generic+randomised so
+# the directory name leaks no information about what pipeline stage created it.
+SECURE_TEMP_PREFIX: str = "rpln_"
 
+# PDF extraction — model and rate-limit settings
+# Override via env var ANTHROPIC_PDF_MODEL or config.yaml anthropic.model.
+PDF_EXTRACTION_MODEL: str = _get_env("ANTHROPIC_PDF_MODEL", "claude-sonnet-4-20250514")
+PDF_EXTRACTION_INTER_DELAY: float = float(_get_env("PDF_INTER_DELAY", "10.0"))
+PDF_EXTRACTION_MAX_TOKENS: int = _get_env_int("PDF_MAX_TOKENS", 64000)
 
-# ----------------------------------------------------------------------------
-# OUTPUT PATHS
-# ----------------------------------------------------------------------------
+# Duplicate-column detection regex for dataset extraction
+DUPLICATE_COLUMN_PATTERN: str = r"^(.+?)_?(\d+)$"
 
-# Raw extracted datasets (pre-sanitization staging area)
-DATASET_EXTRACTIONS_DIR = os.path.join(STUDY_OUTPUT_DIR, "datasets")
+# Dataset extraction subdirectory name (temp workspace holds originals only)
+DATASET_EXTRACTION_SUBDIR: str = "original"
 
 
 # ----------------------------------------------------------------------------
@@ -226,8 +244,11 @@ def validate_config():
         if not os.path.exists(path):
             raise FileNotFoundError(f"Missing required path: {path}")
 
-    if not os.path.exists(DICTIONARY_EXCEL_FILE):
-        raise FileNotFoundError(f"Missing dictionary file: {DICTIONARY_EXCEL_FILE}")
+    # Ensure the dictionary directory contains at least one file
+    if os.path.isdir(DATA_DICTIONARY_DIR) and not os.listdir(DATA_DICTIONARY_DIR):
+        raise FileNotFoundError(
+            f"Dictionary directory is empty: {DATA_DICTIONARY_DIR}"
+        )
 
     # --- RUNTIME VALIDATION ---
     if LLM_PROVIDER and LLM_PROVIDER not in SUPPORTED_LLM_PROVIDERS:

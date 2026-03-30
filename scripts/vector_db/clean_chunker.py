@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import config
 from scripts.extraction.io import atomic_write_jsonl
 from scripts.security.zone_guard import assert_not_raw, assert_output_zone
 from scripts.utils import logging_system as log
@@ -50,7 +51,7 @@ logger = log.get_logger(__name__)
 vlog = log.get_verbose_logger()
 
 
-NAMED_TEMP_PREFIX = "reportalin_chunks_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_CHUNKS
 CHUNKS_FILENAME = "chunks.jsonl"
 
 

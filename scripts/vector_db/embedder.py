@@ -26,6 +26,7 @@ import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+import config
 from scripts.extraction.io import atomic_write_json
 from scripts.extraction.io.atomic_writes import ATOMIC_WRITE_SUFFIX
 from scripts.security.zone_guard import assert_not_keyvault, assert_not_raw, assert_output_zone
@@ -46,7 +47,7 @@ __all__ = [
 
 logger = log.get_logger(__name__)
 
-NAMED_TEMP_PREFIX = "reportalin_index_"
+NAMED_TEMP_PREFIX = config.TEMP_PREFIX_INDEX
 
 
 class EmbeddingIndexError(ValueError):

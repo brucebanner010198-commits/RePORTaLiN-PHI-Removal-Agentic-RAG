@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Extract annotated study PDFs into structured variable JSON + flat JSONL.
+"""Extract annotated study PDFs into structured variable JSON.
 
 This is the canonical PDF extraction module for the single-study, local-first
 RePORTaLiN pipeline.  It reads annotated clinical research PDFs from
 ``data/raw/{STUDY_NAME}/annotated_pdfs/`` and produces:
 
-1. **Per-form variable JSON** — one ``{stem}_variables.json`` per PDF containing
-   the complete structured extraction (form_name, variables, sections, etc.).
-   These live in ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/``.
+**Per-form variable JSON** — one ``{stem}_variables.json`` per PDF containing
+the complete structured extraction (form_name, variables, sections, etc.).
+These live in ``output/{STUDY_NAME}/trio_bundle/pdf_extractions/``.
 
-2. **Per-form flat JSONL** — one ``{stem}.jsonl`` per PDF containing the same
-   content serialized as one-record-per-variable JSONL lines that the downstream
-   Trio bundle, variable registry, and clean chunker can consume.
+.. note::
+
+   This module writes **only** JSON files.  The flat per-variable JSONL that
+   downstream consumers (Trio bundle, variable registry, clean chunker) need
+   is produced by :func:`json_to_jsonl_bridge`, which can be invoked
+   separately after extraction (or after any manual edits to the JSONs).
 
 The extraction uses an LLM with native PDF/document understanding support.
 Currently Anthropic Claude is the default provider; however the system is
@@ -32,12 +35,15 @@ Credentials are resolved from the project's existing LLM configuration system:
 ``config/config.yaml`` anthropic section + ``ANTHROPIC_API_KEY`` env var.
 
 Architecture:
-    Annotated PDFs → Anthropic Claude (PDF document) → Structured JSON → JSONL
-         ↓                    ↓                            ↓             ↓
-    data/raw/{STUDY}/    Visual comprehension     {stem}_variables.json  {stem}.jsonl
-    annotated_pdfs/      of form layout,          (rich structured)      (flat, for
-                         questions, codes,                                trio bundle)
+    Annotated PDFs → Anthropic Claude (PDF document) → Structured JSON
+         ↓                    ↓                            ↓
+    data/raw/{STUDY}/    Visual comprehension     {stem}_variables.json
+    annotated_pdfs/      of form layout,          (rich structured)
+                         questions, codes,
                          conditional logic
+
+    Downstream bridge (optional, on-demand):
+    {stem}_variables.json  →  json_to_jsonl_bridge()  →  {stem}.jsonl
 
 Output JSON schema (per-form):
     {
@@ -62,11 +68,6 @@ Output JSON schema (per-form):
       }
     }
 
-Output JSONL schema (per-record, downstream-compatible):
-    {"source", "form_code", "form_title", "chunk_index", "page_number",
-     "section_title", "text", "token_count", "chunk_strategy",
-     "folder_path", "annotations", "metadata"}
-
 Dependencies:
     - anthropic SDK (already a project dependency)
     - scripts.llm.llm_client: for config/credential resolution
@@ -77,7 +78,11 @@ Dependencies:
 Typical usage:
     >>> from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
     >>> result = extract_pdfs_to_jsonl()
-    >>> print(f"Extracted {result['total_chunks']} chunks from {result['files_created']} PDFs")
+    >>> print(f"Extracted {result['variables_extracted']} vars from {result['files_created']} PDFs")
+
+    # Convert extracted JSONs → JSONL for downstream pipeline
+    >>> from scripts.extraction.extract_pdf_data import json_to_jsonl_bridge
+    >>> json_to_jsonl_bridge()
 
     $ python -m scripts.extraction.extract_pdf_data
 """
@@ -94,7 +99,10 @@ from pathlib import Path
 from typing import Any
 
 import config
-from scripts.extraction.io import FILE_ENCODING, JSONL_EXT, atomic_write_json, atomic_write_jsonl
+from scripts.extraction.dedup import (
+    clean_cross_form_duplicates,
+)
+from scripts.extraction.io import FILE_ENCODING, atomic_write_json
 from scripts.utils import logging_system as log
 
 vlog = log.get_verbose_logger()
@@ -107,7 +115,7 @@ PDF_PATTERN: str = "*.pdf"
 MODULE_LOGGER: str = "scripts.extraction.extract_pdf_data"
 JSON_VARIABLES_SUFFIX: str = "_variables.json"
 
-NAMED_TEMP_PREFIX: str = "reportalin_pdf_extract_"
+NAMED_TEMP_PREFIX: str = config.TEMP_PREFIX_PDF
 
 RESULT_FILES_FOUND: str = "files_found"
 RESULT_FILES_CREATED: str = "files_created"
@@ -117,17 +125,18 @@ RESULT_DUPLICATES_CLEANED: str = "duplicates_cleaned"
 RESULT_ERRORS: str = "errors"
 RESULT_PROCESSING_TIME: str = "processing_time"
 
-# Default extraction model — Claude Sonnet is optimal for document understanding.
-# Override via ANTHROPIC_PDF_MODEL env var or config.yaml anthropic.model.
-# NOTE: This system is model-agnostic. When the LLM adapter layer supports
-# document/vision input for other providers (Gemini, LLaMA 3 on HPC, Ollama),
-# swap the provider in config.yaml — the prompts and JSON schema are portable.
-DEFAULT_PDF_MODEL: str = "claude-sonnet-4-20250514"
+# Default extraction model — from centralized config.
+DEFAULT_PDF_MODEL: str = config.PDF_EXTRACTION_MODEL
 
 # Rate-limit pause between consecutive PDF extractions (seconds)
-INTER_PDF_DELAY: float = 10.0
+INTER_PDF_DELAY: float = config.PDF_EXTRACTION_INTER_DELAY
 
-__all__ = ["extract_pdfs_to_jsonl", "process_single_pdf", "clean_duplicate_variables"]
+__all__ = [
+    "extract_pdfs_to_jsonl",
+    "process_single_pdf",
+    "json_to_jsonl_bridge",
+    "variables_json_to_jsonl_records",
+]
 
 
 # ============================================================================
@@ -306,7 +315,7 @@ def _extract_variables_from_pdf(
     full_response = ""
     with client.messages.stream(
         model=model,
-        max_tokens=64000,
+        max_tokens=config.PDF_EXTRACTION_MAX_TOKENS,
         system=PDF_EXTRACTION_SYSTEM_PROMPT,
         messages=[
             {
@@ -367,7 +376,7 @@ def _estimate_token_count(text: str) -> int:
     return len(text.split())
 
 
-def _variables_json_to_jsonl_records(
+def variables_json_to_jsonl_records(
     variables_json: dict[str, Any],
     source_filename: str,
 ) -> list[dict[str, Any]]:
@@ -535,53 +544,15 @@ def _variables_json_to_jsonl_records(
 
 
 # ============================================================================
-# Cross-form duplicate variable removal
+# Cross-form duplicate variable removal — delegated to dedup.py
 # ============================================================================
-# Analogous to clean_duplicate_columns() in extract_dataset.py but operates
-# on the structured variable JSON dictionaries produced by the LLM.
+# The unified dedup module (scripts.extraction.dedup) provides:
+#   - clean_cross_form_duplicates()  (pure: data in → data out)
+#   - remove_within_file_duplicates()
+#   - variable_richness_score()
 #
-# Clinical forms share common header variables (SUBJID, FID, dates, initials,
-# signatures) that appear identically on every form.  These are legitimate
-# per-form but redundant for downstream consumers (variable registry, RAG
-# retrieval, embeddings) where a single canonical definition suffices.
-#
-# Strategy:
-#   1. Scan all per-form JSONs and collect every variable abbreviation.
-#   2. For variables appearing in >1 form, keep the "richest" definition
-#      (most fields populated, longest description) as the canonical one.
-#   3. Remove the variable from all other forms' JSON.
-#   4. Rewrite cleaned JSON + regenerate JSONL for each affected form.
-#   5. Log all removals for auditability.
-# ============================================================================
-
-# Common clinical form header fields that are expected duplicates.
-# These are the typical cross-form variables found in CRF studies.
-KNOWN_HEADER_VARIABLES: frozenset[str] = frozenset({
-    "SUBJID", "SUBJID2", "FID", "FID2",
-    "VISIT_DATE", "VISITDT", "VISITDATE",
-})
-
-
-def _variable_richness_score(var_data: dict[str, Any]) -> tuple[int, int, str]:
-    """Score a variable definition by completeness for dedup tie-breaking.
-
-    Returns a tuple (fields_populated, description_length, description) that
-    sorts higher for richer definitions.  Used to pick the canonical definition
-    when the same abbreviation appears in multiple forms.
-    """
-    fields_populated = 0
-    desc = var_data.get("description", "") or ""
-    if desc:
-        fields_populated += 1
-    if var_data.get("values"):
-        fields_populated += 1
-    if var_data.get("depends_on"):
-        fields_populated += 1
-    if var_data.get("condition"):
-        fields_populated += 1
-    if var_data.get("section_context"):
-        fields_populated += 1
-    return (fields_populated, len(desc), desc)
+# See ``clean_duplicate_variables`` below for the thin wrapper that reads
+# files, delegates to the pure helper, and returns modified data dicts.
 
 
 def clean_duplicate_variables(
@@ -589,10 +560,8 @@ def clean_duplicate_variables(
 ) -> dict[str, dict[str, Any]]:
     """Remove cross-form duplicate variables from a set of per-form JSONs.
 
-    Mirrors the pattern of ``clean_duplicate_columns()`` in
-    ``extract_dataset.py``.  Scans all extracted variable JSONs, identifies
-    variables appearing in more than one form, keeps the richest definition,
-    and strips the duplicates from every other form.
+    Thin file-I/O wrapper around the pure
+    :func:`~scripts.extraction.dedup.clean_cross_form_duplicates` helper.
 
     Args:
         json_files: Paths to ``{stem}_variables.json`` files.
@@ -600,94 +569,23 @@ def clean_duplicate_variables(
     Returns:
         Dict mapping each JSON filename to its cleaned data dict.
         Only files that were actually modified are included.
-        Callers should rewrite these files and regenerate their JSONL.
+        Callers should rewrite these JSON files.
     """
     if not json_files:
         return {}
 
-    # ── Phase 1: Load all JSONs and build cross-form variable index ──
-    form_data: dict[str, dict[str, Any]] = {}  # filename → parsed JSON
-    var_index: dict[str, list[tuple[str, dict[str, Any]]]] = {}  # abbr → [(filename, var_data)]
-
+    # Load all JSONs into a dict[filename, parsed_data]
+    form_data: dict[str, dict[str, Any]] = {}
     for fp in json_files:
         try:
             with open(fp, encoding=FILE_ENCODING) as fh:
                 data = json.load(fh)
             form_data[fp.name] = data
-            for abbr, vdata in data.get("variables", {}).items():
-                var_index.setdefault(abbr, []).append((fp.name, vdata))
         except (json.JSONDecodeError, OSError) as e:
             log.warning("Skipping %s during dedup scan: %s", fp.name, e)
             continue
 
-    # ── Phase 2: Identify duplicates and pick canonical definitions ──
-    cross_dupes: dict[str, list[tuple[str, dict[str, Any]]]] = {
-        abbr: entries for abbr, entries in var_index.items() if len(entries) > 1
-    }
-
-    if not cross_dupes:
-        log.debug("No cross-form duplicate variables found")
-        vlog.detail("No cross-form duplicate variables found")
-        return {}
-
-    # For each duplicate variable, pick the richest definition as canonical
-    canonical: dict[str, str] = {}  # abbr → filename that keeps it
-    total_removals = 0
-
-    for abbr, entries in cross_dupes.items():
-        # Sort by richness score (descending) — first entry wins
-        scored = sorted(
-            entries,
-            key=lambda e: _variable_richness_score(e[1]),
-            reverse=True,
-        )
-        winner_file = scored[0][0]
-        canonical[abbr] = winner_file
-
-    # ── Phase 3: Remove duplicates from non-canonical forms ──
-    modified_files: dict[str, dict[str, Any]] = {}
-    removal_log: list[str] = []
-
-    for abbr, entries in cross_dupes.items():
-        winner = canonical[abbr]
-        for filename, _vdata in entries:
-            if filename == winner:
-                continue
-            # Remove this variable from the non-canonical form
-            data = form_data[filename]
-            if abbr in data.get("variables", {}):
-                del data["variables"][abbr]
-                modified_files[filename] = data
-                total_removals += 1
-                removal_log.append(
-                    f"{abbr} removed from {filename} (canonical in {winner})"
-                )
-
-                # Also remove from sections.variables lists
-                for _sec_name, sec_data in data.get("sections", {}).items():
-                    sec_vars = sec_data.get("variables", [])
-                    if abbr in sec_vars:
-                        sec_vars.remove(abbr)
-
-    # ── Phase 4: Log summary ──
-    if total_removals:
-        print(
-            f"    → Removed {total_removals} cross-form duplicate variable(s) "
-            f"from {len(modified_files)} form(s)"
-        )
-        log.info(
-            "Removed %d cross-form duplicate variables across %d forms: %s",
-            total_removals,
-            len(modified_files),
-            ", ".join(sorted(cross_dupes.keys())),
-        )
-        for entry in removal_log:
-            vlog.detail(f"  dedup: {entry}")
-    else:
-        log.debug("No cross-form duplicate variables removed")
-        vlog.detail("No cross-form duplicate variables removed")
-
-    return modified_files
+    return clean_cross_form_duplicates(form_data)
 
 
 # ============================================================================
@@ -711,19 +609,80 @@ def check_json_integrity(file_path: Path) -> bool:
         return False
 
 
-def check_jsonl_integrity(file_path: Path) -> bool:
-    """Validate JSONL file: exists, non-empty, and first line is a JSON object."""
-    try:
-        if not file_path.exists() or file_path.stat().st_size == 0:
-            return False
-        with open(file_path, encoding=FILE_ENCODING) as f:
-            first_line = f.readline().strip()
-            if not first_line:
-                return False
-            data = json.loads(first_line)
-            return isinstance(data, dict) and len(data) > 0
-    except (json.JSONDecodeError, OSError):
-        return False
+# ============================================================================
+# JSON → JSONL bridge (on-demand conversion for downstream consumers)
+# ============================================================================
+
+
+def json_to_jsonl_bridge(
+    json_dir: Path | None = None,
+    output_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Convert all ``*_variables.json`` files in a directory to flat JSONL.
+
+    This is the canonical way to produce the per-variable JSONL that the
+    downstream Trio bundle, variable registry, and clean chunker consume.
+    It should be called **after** :func:`extract_pdfs_to_jsonl` (or after
+    manual editing of the JSON files) so that the JSONL always reflects
+    the latest JSON content.
+
+    Each ``{stem}_variables.json`` produces one ``{stem}.jsonl`` in the
+    same (or a specified) output directory.
+
+    Args:
+        json_dir: Directory containing ``*_variables.json`` files.
+            Defaults to ``config.PDF_EXTRACTIONS_DIR``.
+        output_dir: Where to write the JSONL files.
+            Defaults to *json_dir* (side-by-side with the JSONs).
+
+    Returns:
+        Summary dict with ``files_converted``, ``total_records``, and
+        ``errors``.
+    """
+    from scripts.extraction.io import JSONL_EXT, atomic_write_jsonl
+
+    src = Path(json_dir) if json_dir else Path(config.PDF_EXTRACTIONS_DIR)
+    dest = Path(output_dir) if output_dir else src
+
+    json_files = sorted(src.glob(f"*{JSON_VARIABLES_SUFFIX}"))
+    if not json_files:
+        log.info("json_to_jsonl_bridge: no JSON files found in %s", src)
+        return {"files_converted": 0, "total_records": 0, "errors": []}
+
+    dest.mkdir(parents=True, exist_ok=True)
+
+    files_converted = 0
+    total_records = 0
+    bridge_errors: list[dict[str, str]] = []
+
+    for fp in json_files:
+        try:
+            with open(fp, encoding=FILE_ENCODING) as fh:
+                data = json.load(fh)
+
+            source_pdf_name = data.get("source_pdf", f"{fp.stem.replace('_variables', '')}.pdf")
+            records = variables_json_to_jsonl_records(data, source_pdf_name)
+
+            stem = fp.stem.replace("_variables", "")
+            jsonl_path = dest / f"{stem}{JSONL_EXT}"
+            atomic_write_jsonl(jsonl_path, records, default=str, prefix=NAMED_TEMP_PREFIX)
+
+            files_converted += 1
+            total_records += len(records)
+        except (json.JSONDecodeError, OSError) as e:
+            bridge_errors.append({"file": fp.name, "error": str(e)})
+            log.warning("json_to_jsonl_bridge: skipping %s: %s", fp.name, e)
+
+    log.info(
+        "json_to_jsonl_bridge: converted %d JSONs → %d JSONL records",
+        files_converted,
+        total_records,
+    )
+    return {
+        "files_converted": files_converted,
+        "total_records": total_records,
+        "errors": bridge_errors,
+    }
 
 
 # ============================================================================
@@ -737,11 +696,14 @@ def process_single_pdf(
     client: Any,
     model: str,
 ) -> tuple[bool, int, str | None]:
-    """Extract one PDF into structured JSON + flat JSONL.
+    """Extract one PDF into structured JSON.
 
-    Produces two files per PDF:
+    Produces one file per PDF:
     - ``{stem}_variables.json`` — the rich structured extraction
-    - ``{stem}.jsonl`` — flat per-variable records for the pipeline
+
+    .. note::
+       JSONL for downstream consumers is produced separately by
+       :func:`json_to_jsonl_bridge`.
 
     Args:
         pdf_path: Path to the annotated PDF file.
@@ -768,19 +730,13 @@ def process_single_pdf(
         json_output = output_dir / f"{stem}{JSON_VARIABLES_SUFFIX}"
         atomic_write_json(json_output, variables_json, prefix=NAMED_TEMP_PREFIX)
 
-        # Convert to flat JSONL for downstream pipeline
-        jsonl_records = _variables_json_to_jsonl_records(variables_json, pdf_path.name)
-        jsonl_output = output_dir / f"{stem}{JSONL_EXT}"
-        atomic_write_jsonl(jsonl_output, jsonl_records, default=str, prefix=NAMED_TEMP_PREFIX)
-
         elapsed = time.time() - start
         vlog.detail(
-            f"✓ {pdf_path.name}: {var_count} variables, "
-            f"{len(jsonl_records)} JSONL records ({elapsed:.1f}s)"
+            f"✓ {pdf_path.name}: {var_count} variables ({elapsed:.1f}s)"
         )
         log.debug("Extracted %s: %d variables", pdf_path.name, var_count)
 
-        return True, len(jsonl_records), None
+        return True, var_count, None
 
     except json.JSONDecodeError as e:
         error_msg = f"JSON parse error for {pdf_path.name}: {e}"
@@ -807,11 +763,16 @@ def extract_pdfs_to_jsonl(
     output_dir: Path | None = None,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Extract all annotated PDFs into structured JSON + flat JSONL outputs.
+    """Extract all annotated PDFs into structured JSON outputs.
 
     Main orchestration function for the canonical PDF extraction path. It
     discovers PDFs, initializes one Anthropic client, and writes per-form
-    structured JSON (``_variables.json``) and flat JSONL files.
+    structured JSON (``_variables.json``) files.
+
+    .. note::
+       Despite its name (kept for backward compatibility), this function now
+       writes **only** JSON.  Call :func:`json_to_jsonl_bridge` afterwards
+       to produce the flat JSONL that downstream consumers expect.
 
     Existing valid outputs are skipped unless ``force=True``.
 
@@ -827,7 +788,7 @@ def extract_pdfs_to_jsonl(
 
     Returns:
         Dict with keys: files_found, files_created, files_skipped,
-        total_chunks, errors, processing_time.
+        variables_extracted, duplicates_cleaned, errors, processing_time.
     """
     overall_start = time.time()
 
@@ -893,22 +854,15 @@ def extract_pdfs_to_jsonl(
             RESULT_PROCESSING_TIME: 0,
         }
 
-    total_chunks, files_created, files_skipped = 0, 0, 0
+    total_vars, files_created, files_skipped = 0, 0, 0
     errors: list[dict[str, str]] = []
 
     with vlog.file_processing("PDF extraction", total_records=len(pdf_files)):
         for idx, pdf_path in enumerate(pdf_files, 1):
-            # Skip check — look for both JSON and JSONL outputs
+            # Skip check — only need valid JSON output
             json_out = dest_dir / f"{pdf_path.stem}{JSON_VARIABLES_SUFFIX}"
-            jsonl_out = dest_dir / f"{pdf_path.stem}{JSONL_EXT}"
 
-            if (
-                not force
-                and json_out.exists()
-                and check_json_integrity(json_out)
-                and jsonl_out.exists()
-                and check_jsonl_integrity(jsonl_out)
-            ):
+            if not force and json_out.exists() and check_json_integrity(json_out):
                 files_skipped += 1
                 print(
                     f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} "
@@ -924,7 +878,7 @@ def extract_pdfs_to_jsonl(
 
             if success:
                 files_created += 1
-                total_chunks += count
+                total_vars += count
             elif error_msg:
                 errors.append({"file": pdf_path.name, "error": error_msg})
 
@@ -933,10 +887,6 @@ def extract_pdfs_to_jsonl(
                 time.sleep(INTER_PDF_DELAY)
 
     # ── Post-extraction: cross-form duplicate variable removal ──
-    # Analogous to clean_duplicate_columns() in the dataset extraction path.
-    # Scans all per-form JSONs, identifies variables appearing in >1 form,
-    # keeps the richest definition, and strips duplicates from other forms.
-    # Modified JSONs are rewritten and their JSONL regenerated.
     duplicates_removed = 0
     all_json_outputs = sorted(dest_dir.glob(f"*{JSON_VARIABLES_SUFFIX}"))
     if all_json_outputs:
@@ -946,17 +896,6 @@ def extract_pdfs_to_jsonl(
             for filename, cleaned_data in modified.items():
                 json_path = dest_dir / filename
                 atomic_write_json(json_path, cleaned_data, prefix=NAMED_TEMP_PREFIX)
-
-                # Regenerate JSONL from cleaned JSON
-                stem = filename.replace(JSON_VARIABLES_SUFFIX, "")
-                source_pdf_name = cleaned_data.get("source_pdf", f"{stem}.pdf")
-                jsonl_records = _variables_json_to_jsonl_records(
-                    cleaned_data, source_pdf_name
-                )
-                jsonl_path = dest_dir / f"{stem}{JSONL_EXT}"
-                atomic_write_jsonl(
-                    jsonl_path, jsonl_records, default=str, prefix=NAMED_TEMP_PREFIX
-                )
                 duplicates_removed += 1
         else:
             print("    No cross-form duplicates found")
@@ -965,8 +904,8 @@ def extract_pdfs_to_jsonl(
 
     # Summary
     print("\nPDF Extraction complete:")
-    print(f"  ✓ {total_chunks} total JSONL records extracted")
-    print(f"  ✓ {files_created} files created (JSON + JSONL per PDF)")
+    print(f"  ✓ {total_vars} total variables extracted")
+    print(f"  ✓ {files_created} JSON files created")
     print(f"  ⊙ {files_skipped} files skipped (already exist)")
     if duplicates_removed:
         print(f"  🧹 {duplicates_removed} files cleaned (cross-form duplicates removed)")
@@ -976,12 +915,12 @@ def extract_pdfs_to_jsonl(
 
     log.info(
         "[PDF EXTRACTION] study=%s files=%d created=%d "
-        "skipped=%d chunks=%d deduped=%d errors=%d elapsed=%.1fs",
+        "skipped=%d vars=%d deduped=%d errors=%d elapsed=%.1fs",
         config.STUDY_NAME,
         len(pdf_files),
         files_created,
         files_skipped,
-        total_chunks,
+        total_vars,
         duplicates_removed,
         len(errors),
         elapsed,
@@ -991,7 +930,7 @@ def extract_pdfs_to_jsonl(
         RESULT_FILES_FOUND: len(pdf_files),
         RESULT_FILES_CREATED: files_created,
         RESULT_FILES_SKIPPED: files_skipped,
-        RESULT_TOTAL_CHUNKS: total_chunks,
+        RESULT_TOTAL_CHUNKS: total_vars,
         RESULT_DUPLICATES_CLEANED: duplicates_removed,
         RESULT_ERRORS: errors,
         RESULT_PROCESSING_TIME: elapsed,
@@ -1025,12 +964,17 @@ if __name__ == "__main__":
             "--output-dir",
             type=Path,
             default=None,
-            help="Output directory for JSON + JSONL files",
+            help="Output directory for JSON files",
         )
         parser.add_argument(
             "--force",
             action="store_true",
             help="Force reprocessing of all files",
+        )
+        parser.add_argument(
+            "--bridge",
+            action="store_true",
+            help="Also run json_to_jsonl_bridge after extraction",
         )
         args = parser.parse_args()
 
@@ -1039,6 +983,14 @@ if __name__ == "__main__":
             output_dir=args.output_dir,
             force=args.force,
         )
+
+        if args.bridge and not result[RESULT_ERRORS]:
+            dest = Path(args.output_dir) if args.output_dir else Path(config.PDF_EXTRACTIONS_DIR)
+            bridge_result = json_to_jsonl_bridge(json_dir=dest, output_dir=dest)
+            print(
+                f"  → Bridge: {bridge_result['files_converted']} JSONs → "
+                f"{bridge_result['total_records']} JSONL records"
+            )
 
         if result[RESULT_ERRORS]:
             sys.exit(1)

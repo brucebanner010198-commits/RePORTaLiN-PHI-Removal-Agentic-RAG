@@ -34,8 +34,9 @@ Discovery rules:
     - Hidden files, OS junk, and Excel lock files are ignored.
 
 Notes:
-    - Duplicate-column cleanup is applied to the extracted "cleaned" temp view,
-      but this is still sensitive data and not the same thing as PHI-sanitized output.
+    - The temporary workspace holds only the original (unmodified) extraction.
+      Cleaned output is produced later by the sanitization step and placed
+      directly in its designated permanent output location.
     - The temporary workspace exists so the sanitization step can consume the
       extracted data before anything permanent is written.
     - Row iteration uses ``itertuples()`` instead of ``iterrows()`` to avoid dtype coercion and reduce overhead.
@@ -44,7 +45,7 @@ Notes:
 
 from __future__ import annotations
 
-import re
+import re  # noqa: F401 — re-exported via DUPLICATE_COLUMN_PATTERN for backward compat
 import sys
 import tempfile
 import time
@@ -90,10 +91,18 @@ FILE_ENCODING: str = "utf-8"
 
 # Directory Structure
 ORIGINAL_OUTPUT_DIR: str = "original"
-"""Subdirectory name for original (unmodified) JSONL files."""
+"""Subdirectory name for original (unmodified) JSONL files.
 
+In the secure temp workspace this is the only subdirectory — cleaned
+output goes directly to the permanent output location via sanitization.
+"""
+
+# CLEANED_OUTPUT_DIR removed — cleaning now happens at the sanitization
+# stage and output is placed in its designated permanent location only.
+# Kept as a module-level alias for backward compatibility with tests that
+# reference the constant; new code must NOT create this dir in the temp
+# workspace.
 CLEANED_OUTPUT_DIR: str = "cleaned"
-"""Subdirectory name for cleaned (duplicate columns removed) JSONL files."""
 
 # Metadata Keys
 METADATA_KEY: str = "_metadata"
@@ -119,7 +128,7 @@ METADATA_NOTE_EMPTY_FILE: str = "File contains column headers but no data rows"
 """Standard message for empty files that contain only column structure."""
 
 # Duplicate Column Detection
-DUPLICATE_COLUMN_PATTERN: str = r"^(.+?)_?(\d+)$"
+DUPLICATE_COLUMN_PATTERN: str = config.DUPLICATE_COLUMN_PATTERN
 r"""Regex pattern to identify duplicate columns (e.g., SUBJID2, NAME_3).
 
 Pattern matches:
@@ -250,7 +259,9 @@ def clean_record_for_json(record: dict) -> dict:
             - np.floating with fractional part → float
             - float with no fractional part → int (e.g. 1001.0 → 1001)
             - float with fractional part → float
-            - pd.Timestamp, datetime → str (ISO 8601)
+            - pd.Timestamp, datetime at midnight → date-only str (e.g. "2014-06-23")
+            - pd.Timestamp, datetime with time → ISO 8601 str
+            - date → ISO 8601 date str
             - str → stripped of leading/trailing whitespace
             - Other types preserved as-is
 
@@ -288,7 +299,28 @@ def clean_record_for_json(record: dict) -> dict:
         elif isinstance(value, int):
             cleaned[key] = value
         elif isinstance(value, pd.Timestamp | np.datetime64 | datetime | date):
-            cleaned[key] = str(value)
+            # Emit date-only ISO string when the time component is midnight,
+            # e.g. "2014-06-23" instead of "2014-06-23 00:00:00".
+            if isinstance(value, pd.Timestamp):
+                ts: pd.Timestamp = value
+                if ts.hour == 0 and ts.minute == 0 and ts.second == 0 and ts.microsecond == 0:
+                    cleaned[key] = ts.strftime("%Y-%m-%d")
+                else:
+                    cleaned[key] = ts.isoformat()
+            elif isinstance(value, datetime):
+                if value.hour == 0 and value.minute == 0 and value.second == 0 and value.microsecond == 0:
+                    cleaned[key] = value.strftime("%Y-%m-%d")
+                else:
+                    cleaned[key] = value.isoformat()
+            elif isinstance(value, date):
+                cleaned[key] = value.isoformat()  # already date-only
+            else:
+                # np.datetime64 — convert via pd.Timestamp for uniform handling
+                ts2 = pd.Timestamp(value)
+                if ts2.hour == 0 and ts2.minute == 0 and ts2.second == 0 and ts2.microsecond == 0:
+                    cleaned[key] = ts2.strftime("%Y-%m-%d")
+                else:
+                    cleaned[key] = ts2.isoformat()
         elif isinstance(value, str):
             cleaned[key] = value.strip()
         else:
@@ -350,79 +382,12 @@ def is_dataframe_empty(df: pd.DataFrame) -> bool:
 def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Remove duplicate columns ending with numeric suffixes.
 
-    Implements intelligent duplicate detection:
-    1. Identify columns matching: base_name + optional '_' + digits
-    2. Check if base column exists
-    3. Remove if 100% identical OR entirely null
-    4. Keep columns with ANY differing values
+    Delegates to :func:`scripts.extraction.dedup.clean_duplicate_columns`.
+    Kept here for backward compatibility with existing imports.
     """
-    columns_to_keep = []
-    columns_to_remove = []
-    removal_reasons = {}
+    from scripts.extraction.dedup import clean_duplicate_columns as _dedup
 
-    for col in df.columns:
-        match = re.match(DUPLICATE_COLUMN_PATTERN, str(col))
-        if match:
-            base_name = match.group(1)
-            if base_name in df.columns:
-                try:
-                    if df[col].isna().all():
-                        columns_to_remove.append(col)
-                        removal_reasons[col] = "entirely null"
-                        log.debug(f"Marking '{col}' for removal (entirely null)")
-                        vlog.detail(f"Marking '{col}' for removal (entirely null)")
-                    else:
-                        base_col = df[base_name]
-                        dup_col = df[col]
-                        both_na = base_col.isna() & dup_col.isna()
-                        both_equal = base_col == dup_col
-                        all_match = (both_na | both_equal).all()
-
-                        if all_match:
-                            columns_to_remove.append(col)
-                            removal_reasons[col] = f"100% identical to '{base_name}'"
-                            log.debug(
-                                f"Marking '{col}' for removal (100% identical to '{base_name}')"
-                            )
-                            vlog.detail(
-                                f"Marking '{col}' for removal (100% identical to '{base_name}')"
-                            )
-                        else:
-                            columns_to_keep.append(col)
-                            match_count = (both_na | both_equal).sum()
-                            match_pct = (match_count / len(df) * 100) if len(df) > 0 else 0
-                            log.debug(
-                                f"Keeping '{col}' ({match_pct:.1f}% similar to '{base_name}', not 100%)"
-                            )
-                            vlog.detail(
-                                f"Keeping '{col}' ({match_pct:.1f}% similar to '{base_name}')"
-                            )
-                except Exception as e:
-                    columns_to_keep.append(col)
-                    log.warning(
-                        f"Could not compare '{col}' with '{base_name}': {e}. Keeping column for safety."
-                    )
-                    vlog.detail(f"Keeping '{col}' (comparison failed: {e})")
-            else:
-                columns_to_keep.append(col)
-                log.debug(f"Keeping '{col}' (base column '{base_name}' not found)")
-        else:
-            columns_to_keep.append(col)
-
-    if columns_to_remove:
-        removal_summary = [f"{col} ({removal_reasons[col]})" for col in columns_to_remove]
-        tqdm.write(
-            f"    → Removing {len(columns_to_remove)} duplicate column(s): {', '.join(columns_to_remove)}"
-        )
-        log.info(
-            f"Removed {len(columns_to_remove)} duplicate columns: {', '.join(removal_summary)}"
-        )
-        vlog.detail(f"Duplicate columns removed: {', '.join(removal_summary)}")
-    else:
-        log.debug("No duplicate columns found to remove")
-        vlog.detail("No duplicate columns found")
-
-    return df[columns_to_keep].copy()
+    return _dedup(df)
 
 
 # ============================================================================
@@ -449,7 +414,7 @@ def _atomic_write_jsonl_records(output_path: Path, records: list[dict[str, Any]]
     atomic_write_jsonl(
         output_path,
         records,
-        prefix="reportalin_dataset_",
+        prefix=config.TEMP_PREFIX_DATASET,
     )
 
 
@@ -539,8 +504,15 @@ def convert_dataframe_to_jsonl(df: pd.DataFrame, output_file: Path, source_filen
 def process_excel_file(excel_file: Path, output_dir: str) -> tuple[bool, int, str | None]:
     """Process a single Excel file to JSONL (original + cleaned versions).
 
-    Creates output_dir/original/ and output_dir/cleaned/ with the converted
-    JSONL. Used by regression tests and golden-file generators.
+    .. note::
+       This is a **test-only** utility used by regression tests and golden-file
+       generators.  Production extraction uses :func:`extract_single_dataset`,
+       which writes only originals into the secure temp workspace.  The cleaned
+       output is produced later by the sanitization step.
+
+    Creates ``output_dir/original/`` and ``output_dir/cleaned/`` with the
+    converted JSONL so regression tests can verify both the raw extraction
+    and the duplicate-column removal independently.
 
     Args:
         excel_file: Path to the .xlsx file.
@@ -679,7 +651,11 @@ def extract_single_dataset(
     study_name: str,
     extraction_ts: str,
 ) -> tuple[bool, int, str | None]:
-    """Extract one dataset file to JSONL (original + cleaned) under *output_dir*.
+    """Extract one dataset file to JSONL (original only) under *output_dir*.
+
+    The secure temp workspace holds only the original (unmodified) extraction.
+    Cleaned output (with duplicate columns removed) is produced later by the
+    sanitization step and placed directly in its designated permanent location.
 
     Parameters
     ----------
@@ -700,11 +676,9 @@ def extract_single_dataset(
     start = time.time()
 
     original_dir = output_dir / ORIGINAL_OUTPUT_DIR
-    cleaned_dir = output_dir / CLEANED_OUTPUT_DIR
 
     try:
         original_dir.mkdir(parents=True, exist_ok=True)
-        cleaned_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         return False, 0, f"Cannot create output dirs: {exc}"
 
@@ -728,9 +702,8 @@ def extract_single_dataset(
             out_name = f"{stem}{JSONL_FILE_EXTENSION}"
 
         original_path = original_dir / out_name
-        cleaned_path = cleaned_dir / out_name
 
-        # --- write original ---
+        # --- write original (only output in temp workspace) ---
         count_orig = _write_provenance_jsonl(
             df=df,
             output_path=original_path,
@@ -741,20 +714,9 @@ def extract_single_dataset(
         )
         total_records += count_orig
 
-        # --- write cleaned (duplicate columns removed) ---
-        df_clean = clean_duplicate_columns(df)
-        _write_provenance_jsonl(
-            df=df_clean,
-            output_path=cleaned_path,
-            source_file=file_path.name,
-            sheet_name=sheet_name,
-            study_name=study_name,
-            extraction_ts=extraction_ts,
-        )
-
         tqdm.write(
             f"  ✓ {file_path.name} [{sheet_name}] → {count_orig} records "
-            f"(orig={len(df.columns)}cols, clean={len(df_clean.columns)}cols)"
+            f"({len(df.columns)} cols)"
         )
 
     elapsed = time.time() - start
@@ -872,8 +834,10 @@ def extract_datasets_to_session_tmp(
     if output_dir is not None:
         _output_dir = Path(output_dir)
     else:
+        # Use intentionally generic prefix — leaks no info about the pipeline
+        # stage.  A random suffix is appended by the OS.
         _tmpdir_obj = tempfile.TemporaryDirectory(
-            prefix="reportalin_phase5_",
+            prefix=config.SECURE_TEMP_PREFIX,
         )
         _output_dir = Path(_tmpdir_obj.name)
         log.debug(f"Created OS temp workspace: {_output_dir}")
@@ -972,25 +936,42 @@ def _error_result(msg: str, start: float) -> dict[str, Any]:
 # ============================================================================
 
 if __name__ == "__main__":
+    # ── DEBUG-ONLY entry point ──
+    # When run directly (python -m scripts.extraction.extract_dataset),
+    # output persists in tmp/dataset_extractions/ for manual inspection.
+    #
+    # PRODUCTION path: main.py → extract_datasets_to_session_tmp() with no
+    # output_dir → writes to an OS-managed tempfile.TemporaryDirectory that
+    # the sanitization step consumes, then main.py calls _tmpdir.cleanup()
+    # so no sensitive originals persist on disk.
     try:
         log.setup_logging(
             module_name=MODULE_LOGGER_NAME,
             log_level=config.LOG_LEVEL if hasattr(config, "LOG_LEVEL") else "INFO",
         )
-        result = extract_datasets_to_session_tmp()
-        # Keep the temp dir alive until the user can inspect it
-        tmpdir = result.get("_tmpdir")
-        if tmpdir is not None:
-            print(f"\nSanitized output will be written to: {config.TRIO_DATASETS_DIR}")
-            print("Temp workspace active — press Ctrl-C to exit and clean up.")
-            try:
-                import signal
 
-                signal.pause()
-            except (KeyboardInterrupt, AttributeError):
-                pass
-            finally:
-                tmpdir.cleanup()
+        _debug_output = Path(config.TMP_DIR) / "dataset_extractions"
+        print(f"⚠  DEBUG MODE — output persists in {_debug_output}")
+        print("   (production runs via main.py auto-clean sensitive originals)\n")
+
+        result = extract_datasets_to_session_tmp(output_dir=str(_debug_output))
+
+        print(f"\nFiles found:   {result['files_found']}")
+        print(f"Files created: {result['files_created']}")
+        print(f"Total records: {result['total_records']}")
+        print(f"Errors:        {len(result['errors'])}")
+        print(f"Output dir:    {result['output_dir']}")
+
+        # List what was produced (temp workspace has originals only)
+        d = _debug_output / ORIGINAL_OUTPUT_DIR
+        if d.exists():
+            files = sorted(d.glob(f"*{JSONL_FILE_EXTENSION}"))
+            print(f"\n{ORIGINAL_OUTPUT_DIR}/ ({len(files)} files):")
+            for f in files:
+                with open(f, encoding=FILE_ENCODING) as fh:
+                    lines = sum(1 for _ in fh)
+                print(f"  {f.name:45s} {lines:>6} records")
+
         if result["errors"]:
             sys.exit(1)
         sys.exit(0)

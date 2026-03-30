@@ -3,7 +3,8 @@
 Validates:
 - PDF source detection from ``data/raw/{STUDY}/annotated_pdfs/``
 - Failure on missing / invalid PDF source
-- Structured JSONL output generation with provenance
+- Structured JSON output generation with provenance
+- JSON → JSONL bridge for downstream consumers
 - Correct output location (``output/{STUDY}/trio_bundle/pdf_extractions/``)
 - Deterministic, reproducible output
 - Hidden / system file exclusion
@@ -128,9 +129,9 @@ class TestSourceDetection:
 
 
 class TestStructuredOutput:
-    """Extraction must produce structured JSONL with provenance."""
+    """Extraction must produce structured JSON with provenance."""
 
-    def test_extraction_produces_jsonl(self, tmp_path: Path) -> None:
+    def test_extraction_produces_json(self, tmp_path: Path) -> None:
         from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         result = extract_pdfs_to_jsonl(
@@ -142,7 +143,7 @@ class TestStructuredOutput:
         assert result["total_chunks"] >= 1
         assert not result["errors"]
 
-    def test_output_has_required_provenance_fields(self, tmp_path: Path) -> None:
+    def test_json_output_has_required_fields(self, tmp_path: Path) -> None:
         from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
 
         extract_pdfs_to_jsonl(
@@ -151,8 +152,33 @@ class TestStructuredOutput:
             force=True,
         )
 
+        json_files = list(tmp_path.glob("*_variables.json"))
+        assert json_files, "No JSON output files found"
+
+        for jf in json_files:
+            data = json.loads(jf.read_text(encoding="utf-8"))
+            assert "form_name" in data, "Missing 'form_name' field"
+            assert "variables" in data, "Missing 'variables' field"
+            assert "sections" in data, "Missing 'sections' field"
+            assert len(data["variables"]) > 0, "No variables extracted"
+
+    def test_bridge_produces_jsonl_with_provenance(self, tmp_path: Path) -> None:
+        """json_to_jsonl_bridge must produce JSONL with required provenance fields."""
+        from scripts.extraction.extract_pdf_data import (
+            extract_pdfs_to_jsonl,
+            json_to_jsonl_bridge,
+        )
+
+        extract_pdfs_to_jsonl(
+            pdf_dir=TRIO_MIN / "annotated_pdfs",
+            output_dir=tmp_path,
+            force=True,
+        )
+        bridge_result = json_to_jsonl_bridge(json_dir=tmp_path, output_dir=tmp_path)
+        assert bridge_result["files_converted"] >= 1
+
         jsonl_files = list(tmp_path.glob("*.jsonl"))
-        assert jsonl_files, "No JSONL output files found"
+        assert jsonl_files, "No JSONL output files found after bridge"
 
         for jf in jsonl_files:
             records = _load_jsonl(jf)
@@ -172,13 +198,17 @@ class TestStructuredOutput:
                 assert rec["metadata"].get("source_type") == "pdf"
 
     def test_schema_validation(self, tmp_path: Path) -> None:
-        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import (
+            extract_pdfs_to_jsonl,
+            json_to_jsonl_bridge,
+        )
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
             output_dir=tmp_path,
             force=True,
         )
+        json_to_jsonl_bridge(json_dir=tmp_path, output_dir=tmp_path)
 
         for jf in tmp_path.glob("*.jsonl"):
             for rec in _load_jsonl(jf):
@@ -186,13 +216,17 @@ class TestStructuredOutput:
 
     def test_text_not_empty_blob(self, tmp_path: Path) -> None:
         """Each chunk text should be non-trivial (not a single empty string)."""
-        from scripts.extraction.extract_pdf_data import extract_pdfs_to_jsonl
+        from scripts.extraction.extract_pdf_data import (
+            extract_pdfs_to_jsonl,
+            json_to_jsonl_bridge,
+        )
 
         extract_pdfs_to_jsonl(
             pdf_dir=TRIO_MIN / "annotated_pdfs",
             output_dir=tmp_path,
             force=True,
         )
+        json_to_jsonl_bridge(json_dir=tmp_path, output_dir=tmp_path)
 
         for jf in tmp_path.glob("*.jsonl"):
             for rec in _load_jsonl(jf):
@@ -225,8 +259,8 @@ class TestOutputLocation:
             force=True,
         )
         assert out.exists()
-        jsonl_files = list(out.glob("*.jsonl"))
-        assert jsonl_files, "No JSONL files in specified output dir"
+        json_files = list(out.glob("*_variables.json"))
+        assert json_files, "No JSON files in specified output dir"
 
 
 # ===================================================================
@@ -246,14 +280,16 @@ class TestDeterminism:
         extract_pdfs_to_jsonl(pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=out1, force=True)
         extract_pdfs_to_jsonl(pdf_dir=TRIO_MIN / "annotated_pdfs", output_dir=out2, force=True)
 
-        files1 = sorted(out1.glob("*.jsonl"))
-        files2 = sorted(out2.glob("*.jsonl"))
+        files1 = sorted(out1.glob("*_variables.json"))
+        files2 = sorted(out2.glob("*_variables.json"))
         assert len(files1) == len(files2), "Different file count between runs"
 
         for f1, f2 in zip(files1, files2):
-            recs1 = [_strip_volatile(r, PDF_VOLATILE_KEYS) for r in _load_jsonl(f1)]
-            recs2 = [_strip_volatile(r, PDF_VOLATILE_KEYS) for r in _load_jsonl(f2)]
-            assert recs1 == recs2, f"Non-deterministic output for {f1.name}"
+            data1 = json.loads(f1.read_text(encoding="utf-8"))
+            data2 = json.loads(f2.read_text(encoding="utf-8"))
+            data1 = _strip_volatile(data1, PDF_VOLATILE_KEYS)
+            data2 = _strip_volatile(data2, PDF_VOLATILE_KEYS)
+            assert data1 == data2, f"Non-deterministic output for {f1.name}"
 
 
 # ===================================================================
