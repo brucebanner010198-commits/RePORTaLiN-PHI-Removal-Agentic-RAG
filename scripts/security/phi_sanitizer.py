@@ -3,22 +3,24 @@
 Complete de-identification pipeline for clinical research data:
 
 1. **File exclusion** — reject files matching staff/junk patterns.
-2. **Column wipe** — drop staff/IT/system columns entirely.
+2. **Column wipe** — drop staff/IT/system columns, signatures, initials,
+   religion, caste, language, labour hours, place of death, lab tech IDs,
+   duplicate subject IDs, batch/scan metadata, and timestamps entirely.
 3. **Metadata passthrough** — pipeline-internal fields (_provenance,
-   extraction_utc, etc.) are passed through untouched, preventing regex
-   corruption of ISO timestamps and other system metadata.
+   extraction_utc, etc.) are passed through untouched.
 4. **Sequential tokenization** — replace subject IDs with sequential tokens
    (SUBJ-0001, SUBJ-0002, …) and family/facility IDs with a separate
    sequential series (FAM-0001, FAM-0002, …).
-5. **Redundant ID drop** — remove duplicate ID columns (e.g. SUBJID2).
-6. **Date jittering** — shift clinical dates by ±N days (deterministic per
+5. **Date jittering** — shift clinical dates by ±N days (deterministic per
    subject), with spurious midnight timestamps stripped from output.
-7. **Age capping** — cap ages >89 → "90+".
-8. **Small-cell suppression** — cap household contact counts to prevent
+6. **Age capping** — cap ages >89 → "90+".
+7. **Small-cell suppression** — cap household contact counts to prevent
    re-identification via unique household demographics.
-9. **Death-date masking** — reduce to year only.
-10. **DOB masking** — reduce to year only.
-11. **Field-name-aware pseudonymization** — names, initials, signatures, lab IDs.
+8. **Death-date masking** — reduce to year only.
+9. **DOB masking** — reduce to year only.
+10. **Generalization** — marital status, education, job/occupation, income,
+    and facility/hospital type mapped to broad categories.
+11. **Field-name-aware pseudonymization** — names, lab IDs, national IDs.
 12. **Regex / Presidio sweep** — catch remaining free-text PHI.
 13. **Audit & reporting** — full audit trail with category counts.
 
@@ -58,6 +60,11 @@ from scripts.security.phi_rules import (
     AGE_CAP_LABEL,
     AGE_CAP_THRESHOLD,
     DATE_JITTER_DAYS,
+    EDUCATION_GENERALIZATION,
+    FACILITY_GENERALIZATION,
+    INCOME_GENERALIZATION,
+    MARITAL_GENERALIZATION,
+    OCCUPATION_GENERALIZATION,
     get_all_patterns,
     get_drop_columns,
     get_field_rules,
@@ -206,6 +213,120 @@ def _cap_age(value: str | int | float, threshold: int = AGE_CAP_THRESHOLD, label
         return value
     except (ValueError, TypeError):
         return value
+
+
+# ============================================================================
+# Generalization — map sensitive demographic values to broad categories
+# ============================================================================
+
+# Category → generalization lookup
+_GENERALIZATION_MAPS: dict[str, dict[str, str]] = {
+    "MARITAL_STATUS": MARITAL_GENERALIZATION,
+    "INCOME": INCOME_GENERALIZATION,
+    "EDUCATION": EDUCATION_GENERALIZATION,
+    "OCCUPATION": OCCUPATION_GENERALIZATION,
+    "FACILITY_TYPE": FACILITY_GENERALIZATION,
+}
+
+
+def _generalize_value(value: Any, phi_category: str) -> Any:
+    """Map a sensitive demographic value to a broad category.
+
+    Used for MARITAL_STATUS, INCOME, EDUCATION, OCCUPATION, and LABOUR_HOURS.
+
+    Returns the mapped broad category, or a safe fallback if no mapping exists.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return value
+
+    str_val = str(value).strip()
+    lookup = _GENERALIZATION_MAPS.get(phi_category, {})
+
+    # Try exact match (case-insensitive)
+    mapped = lookup.get(str_val.lower())
+    if mapped is not None:
+        return mapped
+
+    # ── INCOME: try exact numeric code (1-5), then text substring ──
+    if phi_category == "INCOME":
+        try:
+            num = int(float(str_val))
+            # Only match single-digit CRF codes 1-5, not raw amounts
+            if 1 <= num <= 5:
+                mapped = lookup.get(str(num))
+                if mapped is not None:
+                    return mapped
+        except (ValueError, TypeError):
+            pass
+        # Substring matching only for text labels (skip single-char keys)
+        val_lower = str_val.lower()
+        for key, cat in lookup.items():
+            if len(key) > 1 and key in val_lower:
+                return cat
+        return "Unknown"
+
+    # ── MARITAL_STATUS: unmapped values → generalize to "Other" ──
+    if phi_category == "MARITAL_STATUS":
+        # Try substring matching for compound labels
+        val_lower = str_val.lower()
+        for key, cat in lookup.items():
+            if key in val_lower:
+                return cat
+        return "Other"
+
+    # ── EDUCATION: try numeric years of schooling, then text fallback ──
+    if phi_category == "EDUCATION":
+        try:
+            num = int(float(str_val))
+            if num == 0:
+                return "None"
+            if 1 <= num <= 5:
+                return "Primary"
+            if 6 <= num <= 10:
+                return "Secondary"
+            if num >= 11:
+                return "Higher"
+        except (ValueError, TypeError):
+            pass
+        # Substring matching for text labels
+        val_lower = str_val.lower()
+        for key, cat in lookup.items():
+            if len(key) > 1 and key in val_lower:
+                return cat
+        return "Unknown"
+
+    # ── OCCUPATION: text matching → broad category ──
+    if phi_category == "OCCUPATION":
+        val_lower = str_val.lower()
+        for key, cat in lookup.items():
+            if key in val_lower:
+                return cat
+        # If no match, the value is a specific job title → generalize to "Other"
+        if val_lower and val_lower not in ("", "none", "na", "n/a"):
+            return "Other"
+        return "Not-working"
+
+    # ── LABOUR_HOURS: keep as-is (already in range format like "8-10") ──
+    # Hours of labour values are typically numeric or range strings.
+    # They are already sufficiently generalized as ranges.
+    if phi_category == "LABOUR_HOURS":
+        return value
+
+    # ── FACILITY_TYPE: text matching → Government / Private / Other ──
+    if phi_category == "FACILITY_TYPE":
+        val_lower = str_val.lower()
+        # Exact match first
+        mapped = lookup.get(val_lower)
+        if mapped is not None:
+            return mapped
+        # Substring matching for compound labels
+        for key, cat in lookup.items():
+            if key in val_lower:
+                return cat
+        return "Other"
+
+    # Default fallback: return value unchanged
+    return value
 
 
 # ============================================================================
@@ -380,10 +501,11 @@ def _sanitize_record(
       3.  Age capping: ages >89 → "90+".
       4.  Death-date / DOB masking: year only.
       5.  Column drop for redundant IDs (SUBJID2, etc.).
-      6.  Pseudonymize: names, initials, signatures, lab IDs.
-      7.  Flag for review (free-text).
-      8.  Keep as-is (clinical indicators).
-      9.  Regex / Presidio text sweep: catch remaining free-text PHI.
+      5.  Column drop for matched field rules (timestamps, etc.).
+      5b. Generalize: marital status, education, job, income, facility → broad categories.
+      6.  Pseudonymize: names, lab IDs.
+      7.  Keep as-is (clinical indicators).
+      8.  Regex / Presidio text sweep: catch remaining free-text PHI.
     """
     rules = field_rules if field_rules is not None else get_field_rules(_DEFAULT_JURISDICTION)
     patterns = phi_patterns if phi_patterns is not None else get_all_patterns(_DEFAULT_JURISDICTION)
@@ -484,14 +606,16 @@ def _sanitize_record(
 
             # --- Layer 2: Date jittering ---
             if action == "jitter":
-                if isinstance(val, str) and val.strip() and jitter_days is not None:
-                    jittered = _jitter_date(val, jitter_days, field_name=key)
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(val.strip().encode()).hexdigest()[:12]})
+                # Stringify non-string values (e.g. integer-encoded dates like 27092017)
+                str_val = str(val).strip() if val is not None else ""
+                if str_val and jitter_days is not None:
+                    jittered = _jitter_date(str_val, jitter_days, field_name=key)
+                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
                     sanitized[key] = jittered
-                elif isinstance(val, str) and val.strip():
+                elif str_val:
                     # No jitter available (no subject ID) — pseudonymize as fallback
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(val.strip().encode()).hexdigest()[:12]})
-                    sanitized[key] = _pseudo(val.strip(), phi_cat, salt)
+                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                    sanitized[key] = _pseudo(str_val, phi_cat, salt)
                 else:
                     sanitized[key] = val
                 continue
@@ -520,19 +644,23 @@ def _sanitize_record(
                 all_findings.append({"category": f"DROPPED_{phi_cat}", "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12]})
                 continue
 
-            # --- Layer 6: Pseudonymize (default for "pseudo" action) ---
-            if action == "pseudo":
-                if isinstance(val, str) and val.strip():
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12]})
-                    sanitized[key] = _pseudo(val, phi_cat, salt)
-                else:
-                    sanitized[key] = val
+            # --- Layer 5b: Generalize (sensitive demographics → broad categories) ---
+            if action == "generalize":
+                generalized = _generalize_value(val, phi_cat)
+                if generalized != val:
+                    all_findings.append({"category": f"GENERALIZED_{phi_cat}", "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
+                sanitized[key] = generalized
                 continue
 
-            # --- Layer 7: Flag for review (free-text) ---
-            if action == "flag_review":
-                sanitized[key] = val  # keep but flag
-                all_findings.append({"category": f"FLAGGED_{phi_cat}", "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
+            # --- Layer 6: Pseudonymize (default for "pseudo" action) ---
+            if action == "pseudo":
+                # Stringify non-string values (int/float IDs, coded values)
+                str_val = str(val).strip() if val is not None else ""
+                if str_val:
+                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                    sanitized[key] = _pseudo(str_val, phi_cat, salt)
+                else:
+                    sanitized[key] = val
                 continue
 
             # --- Layer 8: Keep as-is (clinical indicators, categorical fields) ---
@@ -545,7 +673,9 @@ def _sanitize_record(
             sanitized[key] = val
             continue
 
-        # Check if value looks like a date even if field name wasn't matched
+        # Check if value looks like a date even if field name wasn't matched.
+        # Jitter if possible (preserves clinical utility), pseudo only as
+        # last resort when no subject-specific jitter offset is available.
         if _value_looks_like_date(val):
             all_findings.append(
                 {
@@ -553,7 +683,10 @@ def _sanitize_record(
                     "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12],
                 }
             )
-            sanitized[key] = _pseudo(val, "DATE_VALUE", salt)
+            if jitter_days is not None:
+                sanitized[key] = _jitter_date(val, jitter_days, field_name=key)
+            else:
+                sanitized[key] = _pseudo(val, "DATE_VALUE", salt)
             continue
 
         # --- Layer 9: Regex + Presidio text-pattern matching ---
@@ -737,22 +870,28 @@ def sanitize_raw_jsonl(
         dst.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
         output_hashes[dst.name] = _sha256_file(dst)
 
-    # Store mapping hashes + tokenizer mappings in keyvault (encrypted)
+    # Store full forward mappings + salt in keyvault (AES-256-GCM encrypted).
+    #
+    # SECURITY NOTE: Original IDs are stored in plaintext INSIDE the encrypted
+    # artifact.  This is intentional — the entire vault_data dict is encrypted
+    # with AES-256-GCM before touching disk.  Without the .vault_key, decryption
+    # is mathematically impossible (2²⁵⁶ keyspace).  Storing plaintext originals
+    # inside the encrypted envelope enables the Rectifier to perform genuine
+    # re-identification when legally required (e.g. adverse-event follow-up).
+    #
+    # Previously, original IDs were SHA-256-hashed before storage, making
+    # re-identification impossible even WITH the vault key — defeating the
+    # purpose of the keyvault.
     vault_data: dict[str, Any] = {
+        "salt": run_salt,
         "salt_hash": hashlib.sha256(run_salt.encode()).hexdigest(),
         "mappings": mapping_log,
     }
-    # Store subject tokenizer mapping (encrypted, for re-identification if ever needed)
+    # Store subject tokenizer mapping (full forward mapping, encrypted at rest)
     if subject_tokenizer.count > 0:
-        vault_data["subject_token_mapping"] = {
-            hashlib.sha256(k.encode()).hexdigest()[:12]: v
-            for k, v in subject_tokenizer.mapping.items()
-        }
+        vault_data["subject_token_mapping"] = dict(subject_tokenizer.mapping)
     if family_tokenizer.count > 0:
-        vault_data["family_token_mapping"] = {
-            hashlib.sha256(k.encode()).hexdigest()[:12]: v
-            for k, v in family_tokenizer.mapping.items()
-        }
+        vault_data["family_token_mapping"] = dict(family_tokenizer.mapping)
     vault.save("phi_mapping", vault_data)
 
     # Build audit report

@@ -72,27 +72,51 @@ _PHI_RECORDS = [
         "notes": "Follow-up scheduled at 192.168.1.100",
         "source_file": "test_enrollment.xlsx",
     },
+    {
+        "SUBJID": "SUBJ-003",
+        "FID": "FAM-300",
+        "patient_name": "Alice Jones",
+        "email": "alice.jones@hospital.org",
+        "ssn": "111-22-3333",
+        "phone": "+1 (555) 234-5678",
+        "mrn": "MRN: 23456789",
+        "IS_INIT": "AJ",
+        "IS_SIGN": "A. Jones MD",
+        "IS_BIRTHDAT": "1985-03-15 00:00:00",
+        "IS_VISDAT": "2015-09-10 00:00:00",
+        "IS_AGE": 38,
+        "IS_COMPDAT": "2015-09-10",
+        "notes": "Patient referred to specialist.",
+        "source_file": "test_enrollment.xlsx",
+    },
 ]
 
 _KNOWN_PHI = [
     "John Smith",
     "Jane Doe",
+    "Alice Jones",
     "john.smith@hospital.org",
     "jane.doe@clinic.com",
+    "111-22-3333",
     "123-45-6789",
     "987-65-4321",
     "555-987-6543",
     "12345678",
+    "23456789",
     "87654321",
     "192.168.1.100",
     "JS",      # initials
     "JD",      # initials
+    "AJ",      # initials
     "J. Smith MD",  # signature
     "Dr. Patel",    # signature
+    "A. Jones MD",  # signature
     "SUBJ-001",     # original subject ID (now tokenized)
     "SUBJ-002",     # original subject ID (now tokenized)
+    "SUBJ-003",     # original subject ID (now tokenized)
     "FAM-100",      # original family ID (now tokenized sequentially)
     "FAM-200",      # original family ID (now tokenized sequentially)
+    "FAM-300",      # original family ID (now tokenized sequentially)
 ]
 
 _PDF_RECORD = {
@@ -271,6 +295,7 @@ class TestOfflineSanitizer:
         content = (clean_jsonl / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
         assert '"JS"' not in content
         assert '"JD"' not in content
+        assert '"AJ"' not in content
 
     def test_signatures_pseudonymized(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
@@ -282,6 +307,7 @@ class TestOfflineSanitizer:
         content = (clean_jsonl / "datasets" / "test_enrollment.jsonl").read_text(encoding="utf-8")
         assert "J. Smith MD" not in content
         assert "Dr. Patel" not in content
+        assert "A. Jones MD" not in content
 
     def test_fid_tokenized_sequentially(
         self, phi_raw_dir: Path, clean_dirs: tuple[Path, Path, Path]
@@ -322,6 +348,75 @@ class TestOfflineSanitizer:
         rec = json.loads(content.strip())
         assert "SUBJID2" not in rec, "SUBJID2 should be dropped as a redundant duplicate"
         assert "SUBJID" in rec
+
+    def test_tuid_dmcid_dropped(self, tmp_path: Path) -> None:
+        """TUID/DMCID (staff/site identifiers) should be dropped from output."""
+        record = {
+            "SUBJID": "TEST-001",
+            "IC_TUID": "01",
+            "IC_DMCID": "003",
+            "IS_AGE": 30,
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "tuid_test.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        content = (output / "trio_bundle" / "datasets" / "tuid_test.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        assert "IC_TUID" not in rec, "IC_TUID should be dropped (staff identifier)"
+        assert "IC_DMCID" not in rec, "IC_DMCID should be dropped (staff identifier)"
+
+    def test_tuidchg_dmcidchg_dropped(self, tmp_path: Path) -> None:
+        """Follow-up TUIDCHG/DMCIDCHG variants should also be dropped."""
+        record = {
+            "SUBJID": "TEST-001",
+            "FUA_TUIDCHG": "02",
+            "FUA_DMCIDCHG": "009",
+            "IS_AGE": 25,
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "chg_test.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        content = (output / "trio_bundle" / "datasets" / "chg_test.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        assert "FUA_TUIDCHG" not in rec, "FUA_TUIDCHG should be dropped (staff identifier)"
+        assert "FUA_DMCIDCHG" not in rec, "FUA_DMCIDCHG should be dropped (staff identifier)"
+
+    def test_suffixed_sign_init_dropped(self, tmp_path: Path) -> None:
+        """Suffixed SIGN/INIT fields (FUB_SIGN_2, FUB_INIT_2) should be dropped."""
+        record = {
+            "SUBJID": "TEST-001",
+            "FUB_SIGN_2": "Dr. Patel",
+            "FUB_INIT_2": "DP",
+            "IS_AGE": 30,
+            "source_file": "test.xlsx",
+        }
+        raw = tmp_path / "raw" / "datasets" / "cleaned"
+        raw.mkdir(parents=True)
+        (raw / "suffix_test.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+        output = tmp_path / "output" / "TestStudy"
+        sanitize_raw_jsonl(
+            tmp_path / "raw", output / "trio_bundle", output / "audit", output / "keyvault",
+            presidio=False,
+        )
+        content = (output / "trio_bundle" / "datasets" / "suffix_test.jsonl").read_text(encoding="utf-8")
+        rec = json.loads(content.strip())
+        assert "FUB_SIGN_2" not in rec, "FUB_SIGN_2 should be dropped (suffixed signature)"
+        assert "FUB_INIT_2" not in rec, "FUB_INIT_2 should be dropped (suffixed initials)"
 
     def test_metadata_extraction_utc_not_corrupted(
         self, tmp_path: Path,
@@ -569,7 +664,7 @@ class TestPHIRulesRegistry:
 
     @pytest.mark.parametrize("jur", ["IN", "US"])
     def test_field_rules_are_3_tuples(self, jur: str) -> None:
-        """Field rules should now be 3-tuples: (pattern, category, action)."""
+        """Field rules should now be 3-tuple: (pattern, category, action)."""
         rules = get_field_rules(jur)
         assert len(rules) > 0
         for item in rules:
@@ -577,7 +672,7 @@ class TestPHIRulesRegistry:
             pat, category, action = item
             assert hasattr(pat, "search")
             assert isinstance(category, str)
-            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "flag_review", "keep")
+            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "generalize", "keep")
 
     @pytest.mark.parametrize("jur", ["IN", "US"])
     def test_all_patterns_is_blocking_plus_warn(self, jur: str) -> None:
@@ -634,28 +729,16 @@ class TestPHIRulesRegistry:
         assert AGE_CAP_LABEL == "90+"
 
     def test_field_rules_cover_initials(self) -> None:
-        """Ensure initials fields are matched."""
-        rules = get_field_rules("IN")
-        matched = False
-        for pat, cat, act in rules:
-            if pat.search("IS_INIT"):
-                matched = True
-                assert cat == "INITIALS"
-                assert act == "pseudo"
-                break
-        assert matched, "IS_INIT not matched by any field rule"
+        """Ensure initials fields are dropped (staff identifiers)."""
+        drops = get_drop_columns("IN")
+        matched = any(pat.search("IS_INIT") for pat in drops)
+        assert matched, "IS_INIT not matched by any drop-column pattern"
 
     def test_field_rules_cover_signature(self) -> None:
-        """Ensure signature fields are matched."""
-        rules = get_field_rules("IN")
-        matched = False
-        for pat, cat, act in rules:
-            if pat.search("IS_SIGN"):
-                matched = True
-                assert cat == "SIGNATURE"
-                assert act == "pseudo"
-                break
-        assert matched, "IS_SIGN not matched by any field rule"
+        """Ensure signature fields are dropped (staff identifiers)."""
+        drops = get_drop_columns("IN")
+        matched = any(pat.search("IS_SIGN") for pat in drops)
+        assert matched, "IS_SIGN not matched by any drop-column pattern"
 
     def test_field_rules_cover_dob(self) -> None:
         """Ensure DOB fields are matched with mask_year action."""
@@ -785,3 +868,480 @@ class TestOfflineSanitizerJurisdiction:
         )
         assert result["jurisdiction"] == "US"
         assert result["total_redactions"] > 0
+
+
+# ============================================================================
+# 3.8 — Generalization action tests
+# ============================================================================
+
+
+class TestGeneralization:
+    """Tests that sensitive demographics are generalized to broad categories."""
+
+    @staticmethod
+    def _sanitize_single_record(record: dict) -> dict:
+        """Helper: sanitize a single record and return the clean version."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            raw = td / "raw" / "datasets" / "cleaned"
+            raw.mkdir(parents=True)
+            (raw / "gen_test.jsonl").write_text(
+                json.dumps(record) + "\n", encoding="utf-8"
+            )
+            output = td / "output" / "TestStudy"
+            sanitize_raw_jsonl(
+                td / "raw", output / "trio_bundle", output / "audit",
+                output / "keyvault", presidio=False,
+            )
+            content = (output / "trio_bundle" / "datasets" / "gen_test.jsonl").read_text(encoding="utf-8")
+            return json.loads(content.strip())
+
+    @pytest.mark.parametrize(
+        "input_val,expected",
+        [
+            ("Married", "Married"),
+            ("married", "Married"),
+            ("Single", "Single"),
+            ("never married", "Single"),
+            ("Divorced", "Other"),
+            ("Widowed", "Other"),
+            ("living together", "Married"),
+            ("Married/Living together", "Married"),
+            ("Never married", "Single"),
+            ("Separated/divorced", "Other"),
+            ("Not applicable (child)", "Other"),
+            ("Some rare status", "Other"),
+        ],
+    )
+    def test_marital_status_generalized(self, input_val: str, expected: str) -> None:
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "IS_MARIT": input_val, "source_file": "t.xlsx",
+        })
+        assert rec["IS_MARIT"] == expected, (
+            f"IS_MARIT={input_val!r} → expected {expected!r}, got {rec['IS_MARIT']!r}"
+        )
+
+    @pytest.mark.parametrize(
+        "input_val,expected",
+        [
+            ("0", "None"),
+            ("3", "Primary"),
+            ("8", "Secondary"),
+            ("12", "Higher"),
+            ("none", "None"),
+            ("primary", "Primary"),
+            ("high school", "Secondary"),
+            ("college", "Higher"),
+            ("don't know", "Unknown"),
+        ],
+    )
+    def test_education_generalized(self, input_val: str, expected: str) -> None:
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "IS_SCHOOL": input_val, "source_file": "t.xlsx",
+        })
+        assert rec["IS_SCHOOL"] == expected, (
+            f"IS_SCHOOL={input_val!r} → expected {expected!r}, got {rec['IS_SCHOOL']!r}"
+        )
+
+    @pytest.mark.parametrize(
+        "input_val,expected",
+        [
+            ("employed", "Employed"),
+            ("unemployed", "Unemployed"),
+            ("self-employed", "Self-employed"),
+            ("homemaker", "Not-working"),
+            ("student", "Not-working"),
+            ("retired", "Not-working"),
+            ("Specific Tailor Job Title", "Other"),
+        ],
+    )
+    def test_occupation_generalized(self, input_val: str, expected: str) -> None:
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "IC_JOB": input_val, "source_file": "t.xlsx",
+        })
+        assert rec["IC_JOB"] == expected, (
+            f"IC_JOB={input_val!r} → expected {expected!r}, got {rec['IC_JOB']!r}"
+        )
+
+    @pytest.mark.parametrize(
+        "input_val,expected",
+        [
+            ("government", "Government"),
+            ("Govt", "Government"),
+            ("private", "Private"),
+            ("ngo", "Other"),
+            ("Specific Clinic Name XYZ", "Other"),
+        ],
+    )
+    def test_facility_type_generalized(self, input_val: str, expected: str) -> None:
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "IC_CLINIC": input_val, "source_file": "t.xlsx",
+        })
+        assert rec["IC_CLINIC"] == expected, (
+            f"IC_CLINIC={input_val!r} → expected {expected!r}, got {rec['IC_CLINIC']!r}"
+        )
+
+    @pytest.mark.parametrize(
+        "input_val,expected",
+        [
+            ("1", "Low"),
+            ("3", "Medium"),
+            ("5", "High"),
+            ("bpl", "Low"),
+            ("below poverty line", "Low"),
+            ("middle", "Medium"),
+            ("upper", "High"),
+            ("don't know", "Unknown"),
+            ("75000", "Unknown"),  # Raw numeric amount → Unknown
+            # Indo-VAP exact rupee-based text labels
+            ("< 3000 rupees", "Low"),
+            ("3000-5000 rupees", "Low-Medium"),
+            ("5001-10000 rupees", "Medium"),
+            ("> 10000 rupees", "High"),
+            ("Refused to answer", "Unknown"),
+        ],
+    )
+    def test_income_generalized(self, input_val: str, expected: str) -> None:
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "IC_HHINCOME": input_val, "source_file": "t.xlsx",
+        })
+        assert rec["IC_HHINCOME"] == expected, (
+            f"IC_HHINCOME={input_val!r} → expected {expected!r}, got {rec['IC_HHINCOME']!r}"
+        )
+
+    def test_wage_generalized(self) -> None:
+        """EE_WAGE should be generalized (income field)."""
+        rec = self._sanitize_single_record({
+            "SUBJID": "T-001", "EE_WAGE": "low", "source_file": "t.xlsx",
+        })
+        assert rec["EE_WAGE"] == "Low"
+
+
+# ============================================================================
+# 3.9 — Comprehensive PHI field coverage tests
+# ============================================================================
+
+
+class TestPHIFieldCoverage:
+    """Ensure every PHI variable type is correctly handled end-to-end."""
+
+    @staticmethod
+    def _sanitize_record(record: dict) -> tuple[dict, str]:
+        """Sanitize one record, return (sanitized_dict, raw_output_text)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            raw = td / "raw" / "datasets" / "cleaned"
+            raw.mkdir(parents=True)
+            (raw / "cov_test.jsonl").write_text(
+                json.dumps(record) + "\n", encoding="utf-8"
+            )
+            output = td / "output" / "TestStudy"
+            sanitize_raw_jsonl(
+                td / "raw", output / "trio_bundle", output / "audit",
+                output / "keyvault", presidio=False,
+            )
+            content = (output / "trio_bundle" / "datasets" / "cov_test.jsonl").read_text(encoding="utf-8")
+            return json.loads(content.strip()), content
+
+    def test_religion_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_RELIG": "Hindu", "IC_RELIG": "Christian",
+            "source_file": "t.xlsx",
+        })
+        assert "IS_RELIG" not in rec
+        assert "IC_RELIG" not in rec
+
+    def test_caste_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_CASTE": "General", "IC_CASTE": "OBC",
+            "source_file": "t.xlsx",
+        })
+        assert "IS_CASTE" not in rec
+        assert "IC_CASTE" not in rec
+
+    def test_language_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IC_LANGUAGE": "Tamil", "source_file": "t.xlsx",
+        })
+        assert "IC_LANGUAGE" not in rec
+
+    def test_hours_of_labour_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IC_HOMEHOUR": 8, "IC_HOMETIME": 12,
+            "source_file": "t.xlsx",
+        })
+        assert "IC_HOMEHOUR" not in rec
+        assert "IC_HOMETIME" not in rec
+
+    def test_place_of_death_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "PLACE_OF_DEATH": "City Hospital",
+            "source_file": "t.xlsx",
+        })
+        assert "PLACE_OF_DEATH" not in rec
+
+    def test_death_source_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "DTHSRC": "Hospital", "DTHSRCSP": "Govt Hospital",
+            "DTHCAUSSP": "TB complications",
+            "source_file": "t.xlsx",
+        })
+        assert "DTHSRC" not in rec
+        assert "DTHSRCSP" not in rec
+        assert "DTHCAUSSP" not in rec
+
+    def test_death_date_masked_to_year(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "FA_DTHDAT": "2015-09-20 00:00:00",
+            "source_file": "t.xlsx",
+        })
+        assert rec["FA_DTHDAT"] == "2015"
+
+    def test_timestamp_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "Time_Stamp": "2024-01-01 10:30:00",
+            "source_file": "t.xlsx",
+        })
+        assert "Time_Stamp" not in rec
+
+    def test_lab_technician_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "ST_LINTTECH": "G BABU",
+            "ST_LOUTTECH": "R KUMAR", "ST_REPOSINTECH": "S PATEL",
+            "source_file": "t.xlsx",
+        })
+        assert "ST_LINTTECH" not in rec
+        assert "ST_LOUTTECH" not in rec
+        assert "ST_REPOSINTECH" not in rec
+
+    def test_collector_id_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "ST_COLLTID": "COLL-99",
+            "DST_COLLTID": "DST-COLL-5", "SC_URNPROCID": "PROC-123",
+            "source_file": "t.xlsx",
+        })
+        assert "ST_COLLTID" not in rec
+        assert "DST_COLLTID" not in rec
+        assert "SC_URNPROCID" not in rec
+
+    def test_batch_and_scan_metadata_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "Batch": "B123", "Verify_Wks": "WKS-1",
+            "Suspense_File": "SUSP-77",
+            "source_file": "t.xlsx",
+        })
+        assert "Batch" not in rec
+        assert "Verify_Wks" not in rec
+        assert "Suspense_File" not in rec
+
+    def test_staff_modified_by_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "modified_by": "admin", "created_by": "operator1",
+            "source_file": "t.xlsx",
+        })
+        assert "modified_by" not in rec
+        assert "created_by" not in rec
+
+    def test_signatures_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_SIGN": "Dr. Name", "IC_SIGN": "Sig-123",
+            "ST_COLLSIG": "SIG1", "ST_LINSIG": "SIG2",
+            "source_file": "t.xlsx",
+        })
+        assert "IS_SIGN" not in rec
+        assert "IC_SIGN" not in rec
+        assert "ST_COLLSIG" not in rec
+        assert "ST_LINSIG" not in rec
+
+    def test_initials_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_INIT": "AB", "IC_INIT": "CD",
+            "HC_INIT": "EF", "FUA_INIT": "GH",
+            "source_file": "t.xlsx",
+        })
+        assert "IS_INIT" not in rec
+        assert "IC_INIT" not in rec
+        assert "HC_INIT" not in rec
+        assert "FUA_INIT" not in rec
+
+    def test_lab_accession_ids_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "LBACCID": "LAB-9999",
+            "ST_LACCNUM": "ACC-123", "chestxno": "CXR-456",
+            "source_file": "t.xlsx",
+        })
+        assert "LBACCID" not in rec
+        assert "ST_LACCNUM" not in rec
+        assert "chestxno" not in rec
+
+    def test_specimen_timestamps_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "LINTIM": "10:30", "LOUTTIM": "11:00",
+            "COLLTIM": "09:15", "REPOSINTIM": "14:00",
+            "source_file": "t.xlsx",
+        })
+        assert "LINTIM" not in rec
+        assert "LOUTTIM" not in rec
+        assert "COLLTIM" not in rec
+        assert "REPOSINTIM" not in rec
+
+    def test_clinical_sex_kept(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_SEX": "Male", "source_file": "t.xlsx",
+        })
+        assert rec["IS_SEX"] == "Male"
+
+    def test_death_indicator_kept(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "EE_DIED": "Yes", "EE_DIEDTB": "Yes",
+            "EE_NUMDIED": 1, "source_file": "t.xlsx",
+        })
+        assert rec["EE_DIED"] == "Yes"
+        assert rec["EE_DIEDTB"] == "Yes"
+        assert rec["EE_NUMDIED"] == 1
+
+    def test_phone_pseudonymized(self) -> None:
+        rec, content = self._sanitize_record({
+            "SUBJID": "T-001", "EE_PHONE": "9876543210",
+            "source_file": "t.xlsx",
+        })
+        assert "9876543210" not in content
+        assert rec["EE_PHONE"].startswith("[PHONE-")
+
+    def test_name_pseudonymized(self) -> None:
+        """All person-name fields must be DROPPED entirely (not pseudonymized)."""
+        rec, content = self._sanitize_record({
+            "SUBJID": "T-001", "patient_name": "Rajesh Kumar",
+            "father_name": "Suresh Kumar", "source_file": "t.xlsx",
+        })
+        # Values must not appear in output
+        assert "Rajesh Kumar" not in content
+        assert "Suresh Kumar" not in content
+        # Columns must be entirely absent (dropped, not pseudonymized)
+        assert "patient_name" not in rec
+        assert "father_name" not in rec
+
+    def test_lab_id_pseudonymized(self) -> None:
+        rec, content = self._sanitize_record({
+            "SUBJID": "T-001", "LABID": "LAB-12345",
+            "source_file": "t.xlsx",
+        })
+        assert "LAB-12345" not in content
+        assert rec["LABID"].startswith("[LAB_ID-")
+
+    def test_duplicate_subjid_dropped(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "SUBJID2": "T-001", "SUBJID_1": "T-001",
+            "source_file": "t.xlsx",
+        })
+        assert "SUBJID2" not in rec
+        assert "SUBJID_1" not in rec
+        assert "SUBJID" in rec  # Primary kept (tokenized)
+
+    def test_location_generalized(self) -> None:
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "IS_MUNIC": "Chennai", "source_file": "t.xlsx",
+        })
+        # Specific location name should not remain
+        assert rec["IS_MUNIC"] != "Chennai"
+
+    def test_sc_name_dropped(self) -> None:
+        """SC_NAME contains staff names (e.g. 'G BABU') — must be dropped."""
+        rec, _ = self._sanitize_record({
+            "SUBJID": "T-001", "SC_NAME": "G BABU", "source_file": "t.xlsx",
+        })
+        assert "SC_NAME" not in rec
+
+    def test_all_person_identifying_fields_dropped(self) -> None:
+        """Every form of person identification must be DROPPED entirely.
+
+        This test covers: patient names, relative names, staff names,
+        initials, signatures, facility/clinic names, collector IDs,
+        lab tech names, staff personnel IDs, and any *_NAME catch-all.
+        None of these may be pseudonymized — they must be absent from output.
+        """
+        record = {
+            "SUBJID": "T-001",
+            "source_file": "t.xlsx",
+            # ── Patient / participant names ──
+            "patient_name": "Rajesh Kumar",
+            "First_Name": "Priya",
+            "last_name": "Sharma",
+            "middle_name": "Anil",
+            # ── Relative / guardian names ──
+            "father_name": "Suresh Kumar",
+            "mother_name": "Lakshmi Devi",
+            "spouse_name": "Anita Kumari",
+            "guardian_name": "Mohan Singh",
+            "emergency_name": "Vikram Patel",
+            # ── Staff names ──
+            "SC_NAME": "G BABU",
+            "interviewer_name": "Dr. Meena",
+            "nurse_name": "Sister Rekha",
+            "physician_name": "Dr. Rajan",
+            "staff_name": "Arun V",
+            "coordinator_name": "Geeta M",
+            "investigator_name": "PI Singh",
+            # ── Initials ──
+            "IS_INIT": "RK",
+            "HC_INIT": "SK",
+            "TC_INITIAL": "AB",
+            "HS_INITIALS": "CD",
+            # ── Signatures ──
+            "AE_SIGN": "AE-SIG-001",
+            "COLLSIGN": "COLL-SIG-001",
+            "CC_SIGN": "CC-SIG-001",
+            # ── Facility / clinic name (identifying) ──
+            "RE_DOTSCLINNAME": "JIPMER Clinic",
+            # ── Lab tech / collector ──
+            "LINTTECH": "LAB-T001",
+            "COLLTID": "COLL-001",
+            "COLLTNUM": "42",
+            "SC_PROCID": "PROC-001",
+            # ── Any field ending in _NAME ──
+            "CUSTOM_NAME": "Some Person",
+            # ── Staff by-line fields ──
+            "created_by": "admin_user",
+            "modified_by": "data_clerk",
+            "data_entry_clerk": "Clerk1",
+            "monitor_name": "Monitor A",
+        }
+        rec, content = self._sanitize_record(record)
+
+        # Every person-identifying field must be ABSENT from the output
+        person_fields = [
+            "patient_name", "First_Name", "last_name", "middle_name",
+            "father_name", "mother_name", "spouse_name", "guardian_name",
+            "emergency_name",
+            "SC_NAME", "interviewer_name", "nurse_name", "physician_name",
+            "staff_name", "coordinator_name", "investigator_name",
+            "IS_INIT", "HC_INIT", "TC_INITIAL", "HS_INITIALS",
+            "AE_SIGN", "COLLSIGN", "CC_SIGN",
+            "RE_DOTSCLINNAME",
+            "LINTTECH", "COLLTID", "COLLTNUM", "SC_PROCID",
+            "CUSTOM_NAME",
+            "created_by", "modified_by", "data_entry_clerk", "monitor_name",
+        ]
+        for field in person_fields:
+            assert field not in rec, (
+                f"Person-identifying field '{field}' must be DROPPED, "
+                f"but it is still present in sanitized output"
+            )
+
+        # Original values must never appear in serialized content
+        person_values = [
+            "Rajesh Kumar", "Priya", "Sharma", "Anil",
+            "Suresh Kumar", "Lakshmi Devi", "Anita Kumari", "Mohan Singh",
+            "Vikram Patel", "G BABU", "Dr. Meena", "Sister Rekha",
+            "Dr. Rajan", "Arun V", "Geeta M", "PI Singh",
+            "JIPMER Clinic", "Some Person",
+        ]
+        for val in person_values:
+            assert val not in content, (
+                f"Person-identifying value '{val}' leaked into sanitized output"
+            )
+
+        # Non-person fields must still be present
+        assert "SUBJID" in rec  # tokenized, not dropped

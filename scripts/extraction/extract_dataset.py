@@ -944,33 +944,89 @@ if __name__ == "__main__":
     # output_dir → writes to an OS-managed tempfile.TemporaryDirectory that
     # the sanitization step consumes, then main.py calls _tmpdir.cleanup()
     # so no sensitive originals persist on disk.
+    import argparse
+
+    _parser = argparse.ArgumentParser(
+        description="DEBUG: extract datasets to tmp/dataset_extractions/",
+    )
+    _parser.add_argument(
+        "-v", "--verbose", action="store_true",
+        help="Enable verbose/debug logging (default: simple INFO)",
+    )
+    _args = _parser.parse_args()
+
     try:
         log.setup_logging(
             module_name=MODULE_LOGGER_NAME,
-            log_level=config.LOG_LEVEL if hasattr(config, "LOG_LEVEL") else "INFO",
+            log_level="DEBUG" if _args.verbose else "INFO",
+            verbose=_args.verbose,
         )
 
         _debug_output = Path(config.TMP_DIR) / "dataset_extractions"
-        print(f"⚠  DEBUG MODE — output persists in {_debug_output}")
-        print("   (production runs via main.py auto-clean sensitive originals)\n")
+        print("=" * 70)
+        print("  ⚠  DEBUG MODE — dataset extraction")
+        print(f"  Study:   {config.STUDY_NAME}")
+        print(f"  Source:  {config.DATASETS_DIR}")
+        print(f"  Output:  {_debug_output}")
+        if _args.verbose:
+            print("  Log:     VERBOSE (DEBUG level)")
+        else:
+            print("  Log:     SIMPLE  (INFO level, use -v for verbose)")
+        print("=" * 70)
+        print()
 
         result = extract_datasets_to_session_tmp(output_dir=str(_debug_output))
 
-        print(f"\nFiles found:   {result['files_found']}")
-        print(f"Files created: {result['files_created']}")
-        print(f"Total records: {result['total_records']}")
-        print(f"Errors:        {len(result['errors'])}")
-        print(f"Output dir:    {result['output_dir']}")
+        # ── Summary ──
+        print()
+        print("─" * 70)
+        print("  EXTRACTION SUMMARY")
+        print("─" * 70)
+        print(f"  Files found:   {result['files_found']}")
+        print(f"  Files created: {result['files_created']}")
+        print(f"  Files skipped: {result['files_skipped']}")
+        print(f"  Total records: {result['total_records']}")
+        print(f"  Errors:        {len(result['errors'])}")
+        print(f"  Time:          {result['processing_time']:.1f}s")
+        print(f"  Output dir:    {result['output_dir']}")
 
-        # List what was produced (temp workspace has originals only)
+        if result["errors"]:
+            print("\n  ⚠ ERRORS:")
+            for err in result["errors"]:
+                print(f"    • {err}")
+
+        # ── File listing ──
         d = _debug_output / ORIGINAL_OUTPUT_DIR
         if d.exists():
             files = sorted(d.glob(f"*{JSONL_FILE_EXTENSION}"))
-            print(f"\n{ORIGINAL_OUTPUT_DIR}/ ({len(files)} files):")
+            total_lines = 0
+            print(f"\n  {ORIGINAL_OUTPUT_DIR}/ ({len(files)} files):")
+            print(f"  {'File':<45s} {'Records':>8s}  {'Size':>10s}")
+            print(f"  {'─'*45} {'─'*8}  {'─'*10}")
             for f in files:
                 with open(f, encoding=FILE_ENCODING) as fh:
                     lines = sum(1 for _ in fh)
-                print(f"  {f.name:45s} {lines:>6} records")
+                total_lines += lines
+                size_kb = f.stat().st_size / 1024
+                print(f"  {f.name:<45s} {lines:>8,}  {size_kb:>8.1f} KB")
+            print(f"  {'─'*45} {'─'*8}  {'─'*10}")
+            print(f"  {'TOTAL':<45s} {total_lines:>8,}")
+
+        # ── Verify no cleaned/ dir was created ──
+        cleaned_dir = _debug_output / "cleaned"
+        if cleaned_dir.exists():
+            print("\n  ⚠ WARNING: cleaned/ directory exists — should NOT be in temp workspace!")
+        else:
+            print("\n  ✓ No cleaned/ directory in temp workspace (correct)")
+
+        # ── Verify SENSITIVE marker ──
+        marker = _debug_output / SENSITIVE_MARKER_NAME
+        if marker.exists():
+            print(f"  ✓ {SENSITIVE_MARKER_NAME} present")
+        else:
+            print(f"  ⚠ {SENSITIVE_MARKER_NAME} missing!")
+
+        print("─" * 70)
 
         if result["errors"]:
             sys.exit(1)

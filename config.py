@@ -54,6 +54,10 @@ TMP_DIR = os.path.join(BASE_DIR, "tmp")
 
 SESSION_TMP_DIR = os.path.join(OUTPUT_DIR, "session_tmp")
 
+# Fallback path for dataset extractions (legacy / manual sanitize path)
+# Used only when no secure temp workspace was created in the current session.
+DATASET_EXTRACTIONS_DIR = os.path.join(TMP_DIR, "dataset_extractions")
+
 
 # ----------------------------------------------------------------------------
 # STUDY DETECTION

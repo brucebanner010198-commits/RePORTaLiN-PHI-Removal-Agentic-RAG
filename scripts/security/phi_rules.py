@@ -1,30 +1,57 @@
 """Canonical jurisdiction-aware PHI pattern registry for RePORTaLiN.
 
-This module is the single supported regex registry for offline sanitization and
-query-time PHI gating. It provides:
+This module is the **single source of truth** for all PHI/PII detection
+rules used by both the offline sanitizer and the query-time gate.
 
-- **blocking patterns**: high-confidence PHI findings that should trigger blocking
-- **warn-only patterns**: lower-confidence heuristics that should be logged
-- **field-name rules**: schema-aware field detectors for structured clinical data
-- **drop-column rules**: columns that must be removed entirely (staff/IT/timestamps)
-- **file-exclusion patterns**: files that must never enter the pipeline
-- **date-jitter config**: ±N day per-subject deterministic jitter for clinical dates
-- **age-cap config**: ages above a threshold are capped (e.g. >89 → "90+")
-- **mortality-mask config**: death dates → year-only
-- **sequential-tokenization config**: IDs replaced with sequential tokens
+Variable classification (per user requirements, 2026-04-01):
 
-Supported jurisdictions:
-- ``IN``: India-oriented patterns used with the DPDPA-era local workflow
-- ``US``: United States patterns aligned to HIPAA Safe Harbor-style identifiers
-- ``COMMON``: shared cross-jurisdiction patterns merged into both registries
+    ┌─────────────────────────────────┬──────────┬────────────────────────────┐
+    │ Variable type                   │ PHI?     │ Action                     │
+    ├─────────────────────────────────┼──────────┼────────────────────────────┤
+    │ Birthdate / DOB                 │ Direct   │ mask_year (YYYY only)      │
+    │ Subject ID                      │ Direct   │ tokenize (SUBJ-0001)       │
+    │ Family / Facility ID            │ Indirect │ tokenize (FAM-0001)        │
+    │ Date of visit / any date        │ Indirect │ jitter ±15 days            │
+    │ Name (patient/staff/any)        │ Direct   │ **drop** (column removed)  │
+    │ Relative / guardian name        │ Direct   │ **drop** (column removed)  │
+    │ Person initials (XX_INIT)       │ Direct   │ **drop** (column removed)  │
+    │ Signatures / sign ID            │ Staff    │ **drop** (column removed)  │
+    │ Collector / Investigator ID     │ Staff    │ **drop** (column removed)  │
+    │ Lab technician name/ID          │ Staff    │ **drop** (column removed)  │
+    │ Staff / personnel identifiers   │ Staff    │ **drop** (column removed)  │
+    │ Facility / clinic name          │ Indirect │ **drop** (column removed)  │
+    │ Marital status                  │ Sensitive│ generalize                 │
+    │ Religion                        │ Sensitive│ **drop** (column removed)  │
+    │ Caste / tribe / community       │ Sensitive│ **drop** (column removed)  │
+    │ Language                        │ Sensitive│ **drop** (column removed)  │
+    │ Education level                 │ Sensitive│ generalize                 │
+    │ Job / occupation                │ Sensitive│ generalize                 │
+    │ Income / wages                  │ Sensitive│ generalize (range)         │
+    │ Hours of labour                 │ Sensitive│ **drop** (column removed)  │
+    │ Hospital type (categorical)     │ Indirect │ generalize                 │
+    │ System timestamps               │ System   │ **drop** (column removed)  │
+    │ Death date                      │ Direct   │ mask_year (YYYY only)      │
+    │ Place of death                  │ Indirect │ **drop** (column removed)  │
+    │ Age                             │ Indirect │ cap at 89 → "90+"         │
+    │ National IDs (Aadhaar/PAN/etc.) │ Direct   │ pseudo                     │
+    │ Phone / email / IP              │ Direct   │ pseudo                     │
+    │ Duplicate/redundant IDs         │ Direct   │ **drop** (column removed)  │
+    └─────────────────────────────────┴──────────┴────────────────────────────┘
 
-Design rules:
-- This module is pure data plus deterministic accessors.
-- Patterns are compiled once at import time.
-- Jurisdiction-specific patterns take precedence over shared patterns.
-- Unsupported jurisdictions fail fast with an explicit error.
-- Field rules map column names to *actions*: ``"pseudo"``, ``"drop"``,
-  ``"jitter"``, ``"cap"``, ``"mask"``, ``"tokenize"``.
+Actions:
+    "drop"              Remove column entirely from output.
+    "pseudo"            Deterministic pseudonym: [LABEL-A1B2C3D4].
+    "tokenize"          Sequential token: SUBJ-0001, SUBJ-0002, …
+    "tokenize_family"   Sequential token: FAM-0001, FAM-0002, …
+    "jitter"            ± DATE_JITTER_DAYS per subject (deterministic).
+    "mask_year"         Keep year only (YYYY).
+    "cap"               Cap numeric age > AGE_CAP_THRESHOLD → AGE_CAP_LABEL.
+    "generalize"        Map to broad category (sanitizer implements mapping).
+    "suppress_small_cell"  Cap extreme counts that risk re-identification.
+    "keep"              Pass through unchanged (clinical indicators).
+
+Supported jurisdictions: IN, US.
+Unsupported jurisdictions fail fast with PHIRulesError.
 """
 
 from __future__ import annotations
@@ -47,12 +74,15 @@ __all__ = [
     "AGE_CAP_LABEL",
     "DMY_VARIABLES",
     "FieldAction",
+    "MARITAL_GENERALIZATION",
+    "EDUCATION_GENERALIZATION",
+    "OCCUPATION_GENERALIZATION",
+    "INCOME_GENERALIZATION",
+    "FACILITY_GENERALIZATION",
 ]
 
 PatternList = list[tuple[str, re.Pattern[str]]]
-# Each field rule maps a column-name regex to (PHI category, action).
-# Actions: "pseudo" | "drop" | "jitter" | "cap" | "mask_year" | "tokenize"
-#         | "tokenize_family" | "suppress_small_cell" | "keep"
+# (column_name_pattern, PHI_category, action)
 FieldAction = tuple[re.Pattern[str], str, str]
 FieldRuleList = list[FieldAction]
 
@@ -76,13 +106,6 @@ AGE_CAP_THRESHOLD: int = 89
 AGE_CAP_LABEL: str = "90+"
 """Replacement label for capped ages."""
 
-# ============================================================================
-# Per-variable date order — re-exported from io.date_parse (canonical source)
-# ============================================================================
-# The import at the top of this file re-exports DMY_VARIABLES so that code
-# doing ``from scripts.security.phi_rules import DMY_VARIABLES`` still works.
-# The canonical definition lives in ``scripts.extraction.io.date_parse`` to
-# avoid a circular import (extraction.io → security → extraction.io).
 
 # ============================================================================
 # File exclusion patterns — files that must NEVER enter the pipeline
@@ -109,47 +132,46 @@ def get_file_exclusions() -> list[re.Pattern[str]]:
 
 
 # ============================================================================
-# Columns to DROP entirely — staff/IT/system metadata
+# Columns to DROP entirely
 # ============================================================================
-# These columns are removed wholesale before any pseudonymization because they
-# contain staff identifiers, system timestamps, or internal tracking data that
-# has no clinical value and must not leak into the clean output.
+# POLICY (2026-04-01): All person-identifying columns (names, initials,
+# signatures, staff IDs, lab tech names/IDs, etc.) are DROPPED entirely via
+# field rules in _COMMON_FIELD_RULES.  The _DROP_COLUMNS lists below handle
+# only batch/scan artefacts and person-identifier patterns that need to be
+# caught at the column-name level before field rules are evaluated.
 
 _DROP_COLUMNS_COMMON: list[re.Pattern[str]] = [
-    # Staff / personnel identifiers
-    re.compile(r"(?:created|modified|updated|entered|verified)[-_]?by", re.I),
-    re.compile(r"(?:data[-_]?entry|crf)[-_]?(?:clerk|operator|tech|user)", re.I),
-    re.compile(r"(?:monitor|auditor|reviewer)[-_]?(?:name|id|initials?)", re.I),
-    re.compile(r"(?:site[-_]?)?(?:coordinator|investigator|pi)[-_]?(?:name|id|init)", re.I),
-    re.compile(r"(?:interviewer|assessor|examiner)[-_]?(?:name|id|initials?)", re.I),
-    re.compile(r"(?:nurse|physician|clinician|doctor)[-_]?(?:name|id|initials?)", re.I),
-    re.compile(r"staff[-_]?(?:name|id|initials?)", re.I),
-    re.compile(r"(?:lab|laboratory)[-_]?(?:tech|technician)[-_]?(?:name|id|initials?)", re.I),
+    # ── Batch/scan processing metadata (no clinical value, safe to drop) ──
+    re.compile(r"^Batch", re.I),                     # BatchCust1-5, BatchDir, BatchNo, BatchPgCnt, etc.
+    re.compile(r"^Verify_Wks$", re.I),
+    re.compile(r"^Suspense_File$", re.I),
+    re.compile(r"^Remote_(?:Cmp|Fax|Phn|User)$", re.I),  # scanning system remote fields
+    re.compile(r"^Route_To$", re.I),                 # scanning workflow routing
+    re.compile(r"^OrigPgSeq$", re.I),                # original page sequence (scan artefact)
+    re.compile(r"^Orig_File$", re.I),                # original file path (may leak source info)
 
-    # System / IT timestamps and tracking
-    re.compile(r"(?:created|modified|updated|entered|verified)[-_]?(?:at|on|date|time|ts|timestamp)", re.I),
-    re.compile(r"(?:system|server|db|database)[-_]?(?:time|timestamp|date|ts)", re.I),
-    re.compile(r"(?:upload|import|export)[-_]?(?:time|timestamp|date|ts)", re.I),
-    re.compile(r"(?:last[-_]?)?(?:login|access|sync)[-_]?(?:time|timestamp|date|ts)", re.I),
-    re.compile(r"(?:audit[-_]?)?trail", re.I),
-    re.compile(r"^(?:row|record)[-_]?(?:id|num|number)$", re.I),
-    re.compile(r"(?:session|transaction)[-_]?id", re.I),
-    re.compile(r"(?:ip[-_]?address|user[-_]?agent|browser)", re.I),
+    # ── Person initials (XX_INIT) — staff identifiers ──
+    re.compile(r"[-_]INIT(?:IAL)?S?(?:[-_]?\d+)?$", re.I),
+    re.compile(r"^(?:[A-Z]{1,4}[-_])?INIT(?:IAL)?S?(?:[-_]?\d+)?$", re.I),
+    re.compile(r"^TC_INITIAL(?:[-_]?\d+)?$", re.I),
 
-    # Internal CRF workflow tracking
-    re.compile(r"(?:query|discrepancy)[-_]?(?:status|note|comment)", re.I),
-    re.compile(r"(?:lock|freeze|sign[-_]?off)[-_]?(?:status|date|by)", re.I),
-    re.compile(r"(?:sdv|source[-_]?doc)[-_]?(?:status|date|by)", re.I),
+    # ── Signatures / Sign ID — staff identifiers ──
+    re.compile(r"[-_]SIGN(?:[-_]?\d+)?$", re.I),
+    re.compile(r"^(?:[A-Z]{1,4}[-_])?SIGN(?:[-_]?\d+)?$", re.I),
+    re.compile(r"COLLSIGN(?:[-_]?\d+)?$", re.I),
+    re.compile(r"(?:COLLSIG|LINSIG|LOUTSIG|REPOSINSIG)(?:[-_]?\d+)?$", re.I),
 ]
 
 _DROP_COLUMNS_IN: list[re.Pattern[str]] = [
-    # India-specific staff/system columns
     re.compile(r"(?:asha|anm|anganwadi)[-_]?(?:name|id|worker)", re.I),
-    re.compile(r"(?:phc|chc|sub[-_]?centre)[-_]?(?:name|code|id)", re.I),
+    # TODO: PHCID drop commented out per user request — columns should be kept,
+    # values masked/tokenized instead. PHCID contains 3-letter codes identifying
+    # specific Primary Health Centers (e.g., "LPT", "VLR", "MPM").
+    # Uncomment to drop the column entirely in the future:
+    # re.compile(r"(?:phc|chc|sub[-_]?centre)[-_]?(?:name|code|id)", re.I),
 ]
 
 _DROP_COLUMNS_US: list[re.Pattern[str]] = [
-    # US-specific system columns
     re.compile(r"(?:ehr|emr)[-_]?(?:id|num|number)", re.I),
 ]
 
@@ -163,7 +185,7 @@ def get_drop_columns(jurisdiction: str = "IN") -> list[re.Pattern[str]]:
 
 
 # ============================================================================
-# COMMON patterns — shared across all jurisdictions
+# COMMON blocking patterns — high-confidence PHI in free text
 # ============================================================================
 
 _COMMON_BLOCKING: PatternList = [
@@ -195,130 +217,483 @@ _COMMON_WARN: PatternList = [
     ("PERSON_NAME", re.compile(r"\b[A-Z][a-z]{2,15}\s+[A-Z][a-z]{2,15}\b")),
 ]
 
+
 # ============================================================================
-# COMMON field rules — shared across all jurisdictions
+# COMMON field rules — applied to every jurisdiction
 # ============================================================================
-# Each entry: (column_name_pattern, phi_category, action)
-# Actions:
-#   "pseudo"     → deterministic pseudonym  [SUBJECT_ID-A1B2C3D4]
-#   "drop"       → remove column entirely
-#   "jitter"     → ± DATE_JITTER_DAYS per subject
-#   "cap"        → if numeric > AGE_CAP_THRESHOLD → AGE_CAP_LABEL
-#   "mask_year"  → keep year only (YYYY)
-#   "tokenize"   → sequential token (SUBJ-001, SUBJ-002, …)
-#   "flag_review" → keep but flag for human review (free-text)
+# Priority: rules are checked top-to-bottom; first match wins.
 
 _COMMON_FIELD_RULES: FieldRuleList = [
-    # ── Subject / participant identifiers → sequential tokenization ──
+    # ── Subject ID → sequential tokenization ──
     (re.compile(r"^SUBJID$", re.I), "SUBJECT_ID", "tokenize"),
+    (re.compile(r"^NC_SUBJID$", re.I), "SUBJECT_ID", "tokenize"),
     (re.compile(r"(?:patient|subject|participant)[-_]?(?:id|num|no)", re.I), "SUBJECT_ID", "tokenize"),
 
-    # ── Redundant ID columns → drop ──
-    # SUBJID2, SUBJID2_2, etc. are Excel artefacts (duplicate primary keys).
-    # Drop them even if the extraction step missed them (defense-in-depth).
-    (re.compile(r"^SUBJID\d+(?:_\d+)?$", re.I), "DUPLICATE_ID", "drop"),
+    # ── Duplicate/redundant subject IDs — Excel artefacts → drop ──
+    # SUBJID2, SUBJID3, SUBJID_1, SUBJID_2, SUBJID2_2, SUBJID4_2, etc.
+    (re.compile(r"^SUBJID\d+(?:_\d+)?$", re.I), "SUBJECT_ID", "drop"),
+    (re.compile(r"^SUBJID_\d+$", re.I), "SUBJECT_ID", "drop"),
 
-    # ── Family / facility identifiers → sequential tokenization ──
-    # FID (Family/Facility ID) links individuals into small groups.  A simple
-    # hash is insufficient because grouping by FID reveals household
-    # demographics that enable re-identification.  Sequential tokenization
-    # (FAM-0001, FAM-0002, …) breaks the link to the original value while
-    # preserving intra-study grouping for legitimate analysis.
+    # ── Family / Facility ID → sequential tokenization ──
+    (re.compile(r"^PHCID$", re.I), "FACILITY_ID", "tokenize_family"),
     (re.compile(r"^FID$", re.I), "FAMILY_ID", "tokenize_family"),
+    # FID2, FID3, FID4, FID5 — variant/duplicate family IDs from different sheets
+    (re.compile(r"^FID\d+$", re.I), "FAMILY_ID", "tokenize_family"),
+    # CM_FID, NC_FID — prefixed family IDs in smear/non-consent forms
+    (re.compile(r"^(?:[A-Z]{1,4}[-_])?FID\d*$", re.I), "FAMILY_ID", "tokenize_family"),
     (re.compile(r"(?:family|household)[-_]?(?:id|num|no)", re.I), "FAMILY_ID", "tokenize_family"),
-    (re.compile(r"^(?:PHCID|ICTC)$", re.I), "FACILITY_ID", "tokenize_family"),
+    (re.compile(r"^ICTC$", re.I), "FACILITY_ID", "tokenize_family"),
     (re.compile(r"(?:facility|center|site|clinic|hospital)[-_]?(?:id|code|num|no)", re.I), "FACILITY_ID", "tokenize_family"),
 
-    # ── Contact-count fields → suppress if small group (re-identification risk) ──
-    # IS_CONTACTS (number of household contacts) creates a quasi-identifier
-    # when combined with FID and demographic fields.  We suppress extreme
-    # values (>5) to reduce re-identification risk while preserving analytic
-    # utility for typical household sizes.
-    (re.compile(r"(?:contacts?_?(?:total|count|6yrs)?$)", re.I), "CONTACT_COUNT", "suppress_small_cell"),
+    # ── Co-enrollment IDs → pseudonymize (cross-study identifiers) ──
+    # COE_COENRLID, COE_COENRLID2, COE_COENRLID3
+    (re.compile(r"COENRL(?:ID)?\d*$", re.I), "CO_ENROLL_ID", "pseudo"),
+
+    # ── CSID — case/specimen tracking ID → pseudonymize ──
+    (re.compile(r"^CSID$", re.I), "CASE_ID", "pseudo"),
+
+    # ── Treatment Unit ID / DMC ID → drop (site identifiers) ──
+    (re.compile(r"[-_]?TUID(?:CHG)?$", re.I), "SITE_ID", "drop"),
+    (re.compile(r"[-_]?DMCID(?:CHG)?$", re.I), "SITE_ID", "drop"),
+
+    # ── ID change tracking fields → pseudonymize (link to subject identity) ──
+    # HC_IDNA, IC_IDNA, FUA_IDCHGNA, FUB_IDCHGNA — track subject ID changes
+    (re.compile(r"[-_]IDNA$", re.I), "ID_CHANGE", "pseudo"),
+    (re.compile(r"[-_]IDCHG(?:NA)?$", re.I), "ID_CHANGE", "pseudo"),
+
+    # ── Form / CRF tracking IDs → pseudonymize ──
+    # FormIDMthd, Form_Id — scanning/data-entry form IDs
+    (re.compile(r"^Form[-_]?ID", re.I), "FORM_ID", "pseudo"),
+    (re.compile(r"^Form_Id$", re.I), "FORM_ID", "pseudo"),
+
+    # ── Remote bid/uid (system/scanning IDs) → pseudonymize ──
+    (re.compile(r"^Remote[-_]?(?:Bid|Uid)$", re.I), "REMOTE_ID", "pseudo"),
 
     # ── National identifiers → pseudonymize ──
     (re.compile(r"(?:ssn|social_?security)", re.I), "SSN", "pseudo"),
     (re.compile(r"(?:mrn|medical_?record)", re.I), "MRN", "pseudo"),
 
-    # ── Person names → pseudonymize ──
-    (re.compile(r"(?:patient|subject|participant)[-_]?name", re.I), "PERSON_NAME", "pseudo"),
-    (re.compile(r"(?:first|last|middle|given|family|sur)[-_]?name", re.I), "PERSON_NAME", "pseudo"),
-    (re.compile(r"(?:father|mother|spouse|guardian|next[-_]?of[-_]?kin|caregiver|relative)[-_]?name", re.I), "RELATIVE_NAME", "pseudo"),
-    (re.compile(r"(?:emergency|contact)[-_]?(?:person|name)", re.I), "RELATIVE_NAME", "pseudo"),
+    # ── Person names → drop (all name fields removed entirely) ──
+    (re.compile(r"(?:patient|subject|participant)[-_]?name", re.I), "PERSON_NAME", "drop"),
+    (re.compile(r"(?:first|last|middle|given|family|sur)[-_]?name", re.I), "PERSON_NAME", "drop"),
+    (re.compile(r"^First_Name$", re.I), "PERSON_NAME", "drop"),
+    (re.compile(r"(?:father|mother|spouse|guardian|next[-_]?of[-_]?kin|caregiver|relative)[-_]?name", re.I), "RELATIVE_NAME", "drop"),
+    (re.compile(r"(?:emergency|contact)[-_]?(?:person|name)", re.I), "RELATIVE_NAME", "drop"),
+    # SC_NAME — staff name (e.g. "G BABU")
+    (re.compile(r"^SC_NAME$", re.I), "STAFF_NAME", "drop"),
+    # RE_DOTSCLINNAME — DOTS clinic name (identifying facility location)
+    (re.compile(r"CLINNAME", re.I), "FACILITY_NAME", "drop"),
+    # Any field ending in _NAME that might contain a person/facility name
+    (re.compile(r"[-_]NAME$", re.I), "PERSON_NAME", "drop"),
 
-    # ── Initials → pseudonymize ──
-    # Covers: IS_INIT, IC_INIT, HC_INIT, ZN_INIT, CBC_INIT, HIV_INIT,
-    #         CX_INIT, EE_INIT, FUA_INIT, FUB_INIT, TC_INITIAL, FC_INIT,
-    #         HS_INITIALS, NC_INIT, FOA_INIT, FOB_INIT, FA_INIT, etc.
-    (re.compile(r"^(?:[A-Z]{1,4}[-_])?INIT(?:IAL)?S?$", re.I), "INITIALS", "pseudo"),
-    (re.compile(r"[-_]INIT(?:IAL)?S?$", re.I), "INITIALS", "pseudo"),
-    (re.compile(r"^(?:IS_)?INIT(?:IALS?)?$", re.I), "INITIALS", "pseudo"),
+    # ── Person initials (XX_INIT) → drop (staff/collector identifiers) ──
+    # IS_INIT, IC_INIT, HC_INIT, ZN_INIT, CBC_INIT, HIV_INIT, CX_INIT, EE_INIT,
+    # FUA_INIT, FUB_INIT, FUB_INIT_2, TC_INITIAL, FC_INIT, HS_INITIALS, NC_INIT, etc.
+    (re.compile(r"[-_]INIT(?:IAL)?S?(?:[-_]?\d+)?$", re.I), "PERSON_INITIALS", "drop"),
+    (re.compile(r"^(?:[A-Z]{1,4}[-_])?INIT(?:IAL)?S?(?:[-_]?\d+)?$", re.I), "PERSON_INITIALS", "drop"),
+    (re.compile(r"^TC_INITIAL(?:[-_]?\d+)?$", re.I), "PERSON_INITIALS", "drop"),
 
-    # ── Signatures → pseudonymize ──
-    # Covers: IS_SIGN, IC_SIGN, HC_SIGN, ZN_SIGN, HIV_SIGN, CX_SIGN,
-    #         EE_SIGN, FUA_SIGN, FUB_SIGN, SC_SIGN, SC_NAME, etc.
-    (re.compile(r"[-_]SIGN$", re.I), "SIGNATURE", "pseudo"),
-    (re.compile(r"^(?:[A-Z]{1,4}[-_])?SIGN(?:ATURE)?$", re.I), "SIGNATURE", "pseudo"),
-    (re.compile(r"(?:SIGN|SIGNATURE)", re.I), "SIGNATURE", "pseudo"),
-    (re.compile(r"^SC_NAME$", re.I), "SIGNATURE", "pseudo"),
+    # ── Signatures / Sign ID → drop (staff identifiers) ──
+    # AE_SIGN, CC_SIGN, CX_SIGN, FUB_SIGN_2, etc.
+    (re.compile(r"[-_]SIGN(?:[-_]?\d+)?$", re.I), "SIGNATURE", "drop"),
+    (re.compile(r"^(?:[A-Z]{1,4}[-_])?SIGN(?:[-_]?\d+)?$", re.I), "SIGNATURE", "drop"),
+    (re.compile(r"COLLSIGN(?:[-_]?\d+)?$", re.I), "SIGNATURE", "drop"),
+    (re.compile(r"(?:COLLSIG|LINSIG|LOUTSIG|REPOSINSIG)(?:[-_]?\d+)?$", re.I), "SIGNATURE", "drop"),
 
-    # ── DOB → jitter (same ±N day shift as clinical dates) ──
-    # Birthdates are jittered using the same subject-specific offset as visit
-    # dates, preserving relative age calculations while de-identifying.
-    (re.compile(r"(?:IS_BIRTHDAT|IC_BIRTHDAT|HHC_BRTHDAT|HC_BRTHDAT)", re.I), "DOB", "jitter"),
-    (re.compile(r"(?:birth|dob|bday|brthdat)", re.I), "DOB", "jitter"),
+    # ── Staff / personnel identifiers → drop ──
+    (re.compile(r"(?:created|modified|updated|entered|verified)[-_]?by", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"(?:data[-_]?entry|crf)[-_]?(?:clerk|operator|tech|user)", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"(?:monitor|auditor|reviewer)[-_]?(?:name|id|initials?)", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"(?:site[-_]?)?(?:coordinator|investigator|pi)[-_]?(?:name|id|init)", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"(?:interviewer|assessor|examiner)[-_]?(?:name|id|initials?)", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"(?:nurse|physician|clinician|doctor)[-_]?(?:name|id|initials?)", re.I), "STAFF_ID", "drop"),
+    (re.compile(r"staff[-_]?(?:name|id|initials?)", re.I), "STAFF_ID", "drop"),
+
+    # ── Lab technician names/IDs → drop ──
+    (re.compile(r"(?:lab|laboratory)[-_]?(?:tech|technician)[-_]?(?:name|id|initials?)", re.I), "LAB_TECH", "drop"),
+    (re.compile(r"(?:LINTTECH|LOUTTECH|REPOSINTECH)", re.I), "LAB_TECH", "drop"),
+
+    # ── Collector IDs → drop ──
+    (re.compile(r"COLLTID", re.I), "COLLECTOR_ID", "drop"),
+    (re.compile(r"COLLTNUM", re.I), "COLLECTOR_ID", "drop"),
+    # COLLTMG — collector/collection method group (still linked to collector)
+    (re.compile(r"COLLTMG", re.I), "COLLECTOR_ID", "drop"),
+    # COLLTYP — collection type (clinical, keep as-is)
+    (re.compile(r"COLLTYP", re.I), "COLLECTION_TYPE", "keep"),
+    (re.compile(r"SC_.*PROCID", re.I), "COLLECTOR_ID", "drop"),
+    (re.compile(r"^SC_PROCID$", re.I), "COLLECTOR_ID", "drop"),
+
+    # ── TB incidence ID → pseudonymize (cross-references subjects) ──
+    (re.compile(r"TBINCID", re.I), "TB_INCIDENCE_ID", "pseudo"),
+
+    # ── Medication IDs (ARTIDN, DIAIDN, OCMIDN, TBPROIDN) → pseudonymize ──
+    # These are coded medication identifiers that could cross-reference subjects
+    (re.compile(r"(?:ARTIDN|DIAIDN|OCMIDN|TBPROIDN)", re.I), "MEDICATION_ID", "pseudo"),
+
+    # ── Lab accession / tracking numbers → drop ──
+    (re.compile(r"LBACCID$", re.I), "LAB_ACCESSION", "drop"),
+    (re.compile(r"SC_.*LBACCID", re.I), "LAB_ACCESSION", "drop"),
+    (re.compile(r"^ST_LACCNUM$", re.I), "LAB_ACCESSION", "drop"),
+    (re.compile(r"^ST_LOUTTRAC$", re.I), "LAB_ACCESSION", "drop"),
+    (re.compile(r"^chestxno$", re.I), "LAB_ACCESSION", "drop"),
+
+    # ── DOB → mask to year only (YYYY) ──
+    (re.compile(r"(?:IS_BIRTHDAT|IC_BIRTHDAT|HHC_BRTHDAT|HC_BRTHDAT)", re.I), "DOB", "mask_year"),
+    (re.compile(r"(?:birth|dob|bday|brthdat)", re.I), "DOB", "mask_year"),
 
     # ── Age fields → cap at 89 ──
-    (re.compile(r"^(?:[A-Z]{1,4}[-_])?AGE[YM]?$", re.I), "AGE", "cap"),
-    (re.compile(r"^(?:IS_AGE|IS_AGEY|IC_AGE|HHC_AGE|HC_AGE|AE_AGE|CC_AGE)$", re.I), "AGE", "cap"),
-    (re.compile(r"(?:^age$|[-_]age$|^age[-_])", re.I), "AGE", "cap"),
+    (re.compile(r"^(?:IS_AGE|IC_AGE|HHC_AGE|HC_AGE|AE_AGE|CC_AGE|NC_AGE)$", re.I), "AGE", "cap"),
+    (re.compile(r"^(?:[A-Z]{1,4}[-_])?AGE$", re.I), "AGE", "cap"),
+    (re.compile(r"^Age$", re.I), "AGE", "cap"),
 
-    # ── Age-estimate / age-related indicator fields → preserve as-is ──
-    # IS_AGEEST = "Age Estimated" (Yes/No or text), IS_TXESTIMATE = "Doses Estimated"
-    # These are categorical indicators, NOT names.  Action "keep" means pass-through.
-    (re.compile(r"(?:AGEEST|TXESTIMATE)", re.I), "AGE_INDICATOR", "keep"),
+    # ── Age indicators → keep (categorical Yes/No, not numeric age) ──
+    (re.compile(r"(?:AGEEST|AGEY|TXESTIMATE)", re.I), "AGE_INDICATOR", "keep"),
 
-    # ── Death dates → year only ──
+    # ── Gestational age → keep (clinical measure, not person age) ──
+    # CC_GESTAGE, IC_GESTAGE, HC_GESTAGE, FUA_GESTAGE, FUA_GESTAGE_2, FUB_GESTAGE
+    (re.compile(r"GESTAGE", re.I), "GESTATIONAL_AGE", "keep"),
+    # CC_MENSESAGE — age at menarche (clinical)
+    (re.compile(r"MENSESAGE", re.I), "CLINICAL_AGE", "keep"),
+
+    # ── PTB age / PTB married — clinical case-definition flags → keep ──
+    # HHC_PTBage, IS_PTBage — age of PTB case (clinical reference)
+    # HHC_PTBmarried, IS_PTBmarried — married status of PTB case (binary flag)
+    (re.compile(r"PTBage", re.I), "CLINICAL_AGE", "keep"),
+    (re.compile(r"PTBmarried", re.I), "MARITAL_INDICATOR", "keep"),
+
+    # ── Death dates → mask to year only ──
     (re.compile(r"(?:DTH|DEATH)[-_]?(?:DAT|DATE)", re.I), "DEATH_DATE", "mask_year"),
-    (re.compile(r"^(?:FA_DTHDAT|AE_DEATHDAT|EE_DIED)$", re.I), "DEATH_DATE", "mask_year"),
+    (re.compile(r"^(?:FA_DTHDAT|FB_DTHDAT|AE_DEATHDAT)$", re.I), "DEATH_DATE", "mask_year"),
+
+    # ── Death-related categorical indicators → keep (clinical value) ──
+    (re.compile(r"^EE_DIED$", re.I), "DEATH_INDICATOR", "keep"),
+    (re.compile(r"^EE_DIEDTB$", re.I), "DEATH_INDICATOR", "keep"),
+    (re.compile(r"^EE_NUMDIED$", re.I), "DEATH_INDICATOR", "keep"),
+
+    # ── Place of death / death source info → drop (identifying) ──
+    (re.compile(r"(?:PLACE_?OF_?DEATH|DEATH_?PLACE)", re.I), "DEATH_PLACE", "drop"),
+    (re.compile(r"(?:DTHSRC|DTHSRCSP|DTHCAUSSP)$", re.I), "DEATH_SOURCE", "drop"),
+
+    # ── System timestamps → drop (keep column, mask value) ──
+    # Time_Stamp / TIME_STAMP — CRF entry timestamps
+    (re.compile(r"^time_?stamp$", re.I), "SYSTEM_TIMESTAMP", "drop"),
+    (re.compile(r"(?:created|modified|updated|entered|verified)[-_]?(?:at|on|date|time|ts|timestamp)", re.I), "SYSTEM_TIMESTAMP", "drop"),
+    (re.compile(r"(?:system|server|db|database)[-_]?(?:time|timestamp|date|ts)", re.I), "SYSTEM_TIMESTAMP", "drop"),
+    (re.compile(r"(?:upload|import|export)[-_]?(?:time|timestamp|date|ts)", re.I), "SYSTEM_TIMESTAMP", "drop"),
+    (re.compile(r"(?:last[-_]?)?(?:login|access|sync)[-_]?(?:time|timestamp|date|ts)", re.I), "SYSTEM_TIMESTAMP", "drop"),
+
+    # ── Internal CRF workflow tracking → drop ──
+    (re.compile(r"(?:audit[-_]?)?trail", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"^(?:row|record)[-_]?(?:id|num|number)$", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"(?:session|transaction)[-_]?id", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"(?:ip[-_]?address|user[-_]?agent|browser)", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"(?:query|discrepancy)[-_]?(?:status|note|comment)", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"(?:lock|freeze|sign[-_]?off)[-_]?(?:status|date|by)", re.I), "CRF_TRACKING", "drop"),
+    (re.compile(r"(?:sdv|source[-_]?doc)[-_]?(?:status|date|by)", re.I), "CRF_TRACKING", "drop"),
+
+    # ── Specimen tracking timestamps → drop ──
+    (re.compile(r"(?:LINTIM|LOUTTIM|REPOSINTIM|COLLTIM)$", re.I), "SPECIMEN_TIMESTAMP", "drop"),
+    (re.compile(r"^ST_RESPOSINDAT$", re.I), "SPECIMEN_TIMESTAMP", "drop"),
 
     # ── Clinical dates → jitter ──
-    # Specific known clinical date fields across all study forms
     (
         re.compile(
             r"(?:VISDAT|ICFDT|COMPDAT|COMPDTE|TBTXDT|ENRDT|SCRDT|RANDDT|ONSDT|ENDDT"
             r"|ADMDT|DISDT|RXSTDT|RXENDT|FOLDT|VISTDAT|BLDDAT|RECDAT|HIVDAT|IGRADAT"
             r"|CXRDAT|PREGOUTDAT|MBDAT|STDAT|ENDAT|DSTDAT|GIVEDAT|ARTDAT|HBAND"
             r"|HBADAT|HEMDAT|EVENTDAT|AWAREDAT|WOUTDAT|WITHDAT|RLPSDAT|PREGDAT"
-            r"|PROCD|MBRECDAT)",
+            r"|PROCD|MBRECDAT|PROCDAT|COLLDAT|LINDAT|LOUTDAT|GENOPROCDAT|GENORECDAT"
+            r"|PAXPROCDAT|PAXRECDAT|PBMCPROCDAT|PBMCRECDAT|PLASMAPROCDAT|PLASMARECDAT"
+            r"|QTFGITPROCDAT|QTFGITRECDAT|SLVPROCDAT|SLVRECDAT|URNPROCDAT|URNRECDAT"
+            r"|ARTSTDAT|ARTENDAT|INHSTDAT|INHENDAT|RIFSTDAT|RIFENDAT"
+            r"|PROPHSTDAT|PROPHENDAT|RPTSTDAT|RPTENDAT|COMPDATE|xraydat"
+            r"|PREGOUTDAT_2|COMPDAT_2|MBDAT2|SC_URNPROC80DAT"
+            r"|CAREDAT|TBDIAGDAT|ENROLLDAT|CD4DAT|LNDAT|LNDATND"
+            r"|GENOPROC80DAT|PAXPROC80DAT|PBMCPROC80DAT|PLASMAPROC80DAT"
+            r"|QTFGITPROC80DAT|SLVPROC80DAT|URNPROC80DAT"
+            r"|LIQENDAT|LIQSTDAT|SOLENDAT|SOLSTDAT|MBDATNR|MBDATNR2|RECDAT2"
+            r"|BatchRDate)",
             re.I,
         ),
         "DATE_CLINICAL",
         "jitter",
     ),
-    # Generic date-suffix patterns
-    (re.compile(r"(?:_DAT$|_DT$|DATE$|_date$)", re.I), "DATE_CLINICAL", "jitter"),
-    # Time fields associated with clinical events
-    (re.compile(r"(?:_TIM$|_TIME$|_TMON$|BLDTIM|MBTIM|STTIM|RCTIM|ENTIM)", re.I), "TIME_CLINICAL", "jitter"),
+    # Generic date-suffix patterns (catch-all for any field ending in DAT/DATE/DT)
+    (re.compile(r"(?:_?DAT\d*$|_DT$|DATE\d*$|_date$)", re.I), "DATE_CLINICAL", "jitter"),
+    (re.compile(r"^TST_DAT\d+$", re.I), "DATE_CLINICAL", "jitter"),
+    (re.compile(r"^TST_ENDAT\d+$", re.I), "DATE_CLINICAL", "jitter"),
+    # DATND suffix — date fields with "not done" variant (still dates when populated)
+    (re.compile(r"DATND\d*$", re.I), "DATE_CLINICAL", "jitter"),
 
-    # ── Location → NOT pseudonymized (per user requirement) ──
-    # Location fields are kept as-is for analysis.
-    # This is an explicit NO-OP entry; the sanitizer skips these.
-    # (Documented here so reviewers know the decision was intentional.)
+    # ── Clinical time fields → keep (time-of-day for specimen collection) ──
+    # SC_BLDTIM, CX_MBTIM, CX_STTIM, etc. — time-of-day only (HH:MM or HHMM)
+    # Comprehensive pattern: any field ending in TIM, TIMA, TIMB, TIME, TMON
+    # plus specific receipt/processing times (RECTIM, RECTIMA, etc.)
+    (re.compile(r"(?:_TIM\d*$|_TIME$|_TMON$|BLDTIM|MBTIM|STTIM|RCTIM|ENTIM)", re.I), "TIME_CLINICAL", "keep"),
+    # Additional specimen time patterns: SC_*TIMA, SC_*TIMB, SC_*TIMb (lowercase b)
+    (re.compile(r"(?:TIMA$|TIMB$|TIMb$)", re.I), "TIME_CLINICAL", "keep"),
+    # Specific receipt/processing time fields (RECTIM, RECTIM variants)
+    (re.compile(r"RECTIM", re.I), "TIME_CLINICAL", "keep"),
+    # SC_SPUTIMA/B, SC_WBTIMA/B, sc_WBTIMB, sc_cbctimA, SC_helmtima, SC_CBCTIMB
+    (re.compile(r"(?:SPUTIM|WBTIM|cbctim|helmtim|HELMTIM|QUANTIM)", re.I), "TIME_CLINICAL", "keep"),
+    # CC_TRVTIM — travel time to clinic (clinical)
+    (re.compile(r"TRVTIM", re.I), "TIME_CLINICAL", "keep"),
+    # IC_HHTBTIME — household TB contact time (clinical)
+    (re.compile(r"HHTBTIME", re.I), "TIME_CLINICAL", "keep"),
+    # NC_NDREATIM — not-done reason time (clinical)
+    (re.compile(r"NDREATIM", re.I), "TIME_CLINICAL", "keep"),
+    # DST/CX_MBRECTIM — microbe receipt time (clinical time-of-day)
+    (re.compile(r"MBRECTIM", re.I), "TIME_CLINICAL", "keep"),
 
-    # ── Lab reference / specimen IDs → pseudonymize ──
-    (re.compile(r"(?:LABID|REFID|MBREFID|CX_LABID)", re.I), "LAB_ID", "pseudo"),
+    # ── Marital status → generalize (Married / Single / Widowed / Divorced / Unspecified) ──
+    (re.compile(r"(?:MARISTAT|MARIT|MARITAL)", re.I), "MARITAL_STATUS", "generalize"),
+    # CC_EVRMARRIED, IS_PTBmarried — binary clinical indicators (Yes/No), keep as-is
+    (re.compile(r"(?:EVRMARRIED)", re.I), "MARITAL_INDICATOR", "keep"),
+
+    # ── Religion → drop (sensitive attribute) ──
+    (re.compile(r"RELIG", re.I), "RELIGION", "drop"),
+
+    # ── Caste / tribe / community → drop (extremely sensitive) ──
+    (re.compile(r"(?:CASTE|TRIBE|COMMUNITY)", re.I), "CASTE", "drop"),
+
+    # ── Language / mother tongue → drop (indirect identifier) ──
+    (re.compile(r"(?:^IC_LANGUAGE$|LANGUAGESP$|MOTHER_?TONGUE)", re.I), "LANGUAGE", "drop"),
+    # Catch broader language patterns: IC_LANGUAGE, etc.
+    (re.compile(r"(?:^[A-Z]{1,4}[-_]LANGUAGE$)", re.I), "LANGUAGE", "drop"),
+
+    # ── Education level → generalize (years → bands) ──
+    # IC_SCHOOLDU / IC_MASCHOOLDU / HC_SCHOOLDU: years of schooling → None/Primary/Secondary/Higher
+    # IC_SCHOOLDK / IC_MASCHOOLDK / HC_SCHOOLDK: "Don't know" / "Refused" → Unknown
+    # IC_SCHOOLINF: "Non-formal education?" (Yes/No) → keep as-is (binary flag)
+    # EE_SCHOOL: school access (categorical indicator) → generalize
+    (re.compile(r"(?:SCHOOLINF)$", re.I), "EDUCATION_FLAG", "keep"),
+    (re.compile(r"(?:SCHOOL|EDUC|LITERACY)", re.I), "EDUCATION", "generalize"),
+
+    # ── Job / occupation → generalize ──
+    # IC_JOB: coded category ("Employed", "Unemployed", etc.) → broad band
+    # IC_JOBSP: specific title ("AGRICULTURAL LABOURER") → broad band
+    (re.compile(r"(?:IC_JOB$|IC_JOBSP$)", re.I), "OCCUPATION", "generalize"),
+    (re.compile(r"(?:OCCUP|EMPLOY|PROFESSION|DESIGNATION)", re.I), "OCCUPATION", "generalize"),
+
+    # ── Income → generalize ──
+    (re.compile(r"(?:IC_HHINCOME)", re.I), "INCOME", "generalize"),
+    (re.compile(r"(?:INCOME|SALARY|EARNING)", re.I), "INCOME", "generalize"),
+    # EE_WAGE: coded values (1-6 = wage band indicator), generalize as income
+    (re.compile(r"^EE_WAGE$", re.I), "INCOME", "generalize"),
+
+    # ── Hours of labour → drop ──
+    (re.compile(r"(?:IC_HOMEHOUR|IC_HOMETIME|IC_HOMETIME_MONTHS)", re.I), "LABOUR_HOURS", "drop"),
+    (re.compile(r"(?:LABOUR_?HOUR|LABOR_?HOUR|HRS_?WORK)", re.I), "LABOUR_HOURS", "drop"),
+
+    # ── Hospital / facility type / clinic name → generalize ──
+    # These contain specific facility names ("Government Chest Clinic", "IGMCRI",
+    # "JIPMER", "PHC Lawspet") that can identify the treatment location.
+    (re.compile(r"(?:IC_CLINIC$|IC_CLINICSP$|IC_HIVLOC$|IC_HIVLOCSP$)", re.I), "FACILITY_TYPE", "generalize"),
+    (re.compile(r"(?:RE_CLINIC$|RE_CLINICNAME$|RE_CLINICOTH$|RE_DOTSCLINIC$)", re.I), "FACILITY_TYPE", "generalize"),
+    (re.compile(r"(?:TC_CENTER$|TC_CENTERSP$)", re.I), "FACILITY_TYPE", "generalize"),
+    (re.compile(r"(?:CC_HIVLOC$|CC_HIVLOCSP$|HC_HIVLOC$|HC_HIVLOCSP$)", re.I), "FACILITY_TYPE", "generalize"),
+    (re.compile(r"(?:HOSP_?TYPE|HOSPITAL_?TYPE|FACIL_?TYPE|SITE_?TYPE|CENTER_?TYPE|CLINIC_?TYPE)", re.I), "FACILITY_TYPE", "generalize"),
+    # Standalone hospital-type indicator columns from Indo-VAP (Govthosp, Munhosp, CareOther)
+    # These are binary 0/1 flags per hospital type — column name itself reveals facility type
+    (re.compile(r"^(?:Govthosp|Munhosp|MedColl|Medshop|Nonallo|CareOther)$", re.I), "FACILITY_TYPE", "generalize"),
+
+    # ── Municipality / location → pseudonymize ──
+    (re.compile(r"^IS_MUNIC$", re.I), "LOCATION", "pseudo"),
+    (re.compile(r"(?:VILLAGE|CITY|TOWN|DISTRICT|TALUK|BLOCK|WARD|LOCALITY|PANCHAYAT|MANDAL|TEHSIL|STATE|PROVINCE|REGION|AREA|ZONE)", re.I), "LOCATION", "pseudo"),
+    (re.compile(r"(?:ADDR|ADDRESS|RESIDENCE)", re.I), "LOCATION", "pseudo"),
+
+    # ── Contact-count fields → suppress extreme values ──
+    (re.compile(r"^IS_CONTACTS$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
+    (re.compile(r"(?:contacts?_?(?:total|count|6yrs)?$)", re.I), "CONTACT_COUNT", "suppress_small_cell"),
+
+    # ── Lab specimen count indicators → keep (small integers, not actual IDs) ──
+    (re.compile(r"^(?:CX_LABID|ZN_MBLABID\d*|CM_MBLABID\d*|DST_XLABID\d*)$", re.I), "LAB_COUNT_INDICATOR", "keep"),
+
+    # ── Lab reference / specimen IDs → pseudonymize (actual accession numbers) ──
+    (re.compile(r"(?:LABID|REFID|MBREFID|CX_LABID|XLABID|MBLABID)", re.I), "LAB_ID", "pseudo"),
     (re.compile(r"(?:specimen|sample|accession)[-_]?(?:id|num|no|number)", re.I), "LAB_ID", "pseudo"),
 
-    # ── Timestamps (system/CRF) → pseudonymize (hash) ──
-    # CRF entry timestamps (e.g. Time_Stamp = "07/30/2014 10:10:41 AM") are
-    # pseudonymized rather than dropped, so the column is retained with a
-    # de-identified value.  System audit timestamps are also hashed.
-    (re.compile(r"(?:time_?stamp|created_at|updated_at|modified_at)", re.I), "TIMESTAMP", "pseudo"),
+    # ── Phone → pseudonymize (except coded indicators) ──
+    (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?$", re.I), "PHONE", "pseudo"),
+    (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "pseudo"),
+
+    # ── Visit labels → keep (categorical, clinical value) ──
+    (re.compile(r"[-_]VISIT", re.I), "VISIT_LABEL", "keep"),
+    (re.compile(r"^VISIT$", re.I), "VISIT_LABEL", "keep"),
+
+    # ── Sex → keep (essential clinical variable) ──
+    (re.compile(r"(?:^IS_SEX$|^HHC_SEX$|^HC_SEX$|^IC_SEX$|_SEX$)", re.I), "SEX", "keep"),
+    # SexContact — sexual contact (clinical risk factor)
+    (re.compile(r"^SexContact$", re.I), "SEX", "keep"),
+
+    # ── Ration card category (categorical, not the actual number) → keep ──
+    (re.compile(r"^IC_RATION$", re.I), "RATION_CATEGORY", "keep"),
+
+    # ── TB treatment site type (categorical, not identifying) → keep ──
+    (re.compile(r"^TC_ETBSITE$", re.I), "TB_SITE_TYPE", "keep"),
+
+    # ── TB card location → keep (clinical: where TB card is kept) ──
+    # TC_CARDLOC: "DOTS Provider", "Block PHC", "Anganwadi" (categorical)
+    (re.compile(r"^TC_CARDLOC$", re.I), "TB_CARD_LOCATION", "keep"),
+
+    # ── Treatment compliance dosing grids → keep (clinical outcome data) ──
+    (re.compile(r"^TC_[CI]DOSES\d*$", re.I), "DOSE_GRID", "keep"),
+    (re.compile(r"(?:DOSES|DOSAGE|COMPLIANCE)[-_]?\d*$", re.I), "DOSE_GRID", "keep"),
+
+    # ── PHC indicator (binary 0/1, not the ID) → keep ──
+    (re.compile(r"^PHC$", re.I), "PHC_INDICATOR", "keep"),
+
+    # ── Weight estimate fields (clinical, not PHI) → keep ──
+    # FUA_WEIGHT_ESTIMATE, FUB_WEIGHT_ESTIMATE, HC_WEIGHTESTIMATE
+    (re.compile(r"WEIGHT_?ESTIMATE", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Image_Seq (scanning artefact, not PHI) → keep ──
+    (re.compile(r"^Image_Seq$", re.I), "SCAN_ARTEFACT", "keep"),
+
+    # ── Storage fields (specimen storage info, clinical) → keep ──
+    # HHC_STORAGE1, HHC_STORAGE2, IS_STORAGE1, IS_STORAGE2
+    (re.compile(r"STORAGE\d*$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Tobacco / beedi usage fields (clinical lifestyle data, not PHI) → keep ──
+    (re.compile(r"BIDI", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"PRIORBID", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Steroid usage fields (clinical medication, not PHI) → keep ──
+    (re.compile(r"STEROID", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Antacid usage (clinical medication, not PHI) → keep ──
+    (re.compile(r"ANTACID", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── COE protocol/sponsor (co-enrollment metadata) → pseudo ──
+    # COE_PROTOCOL, COE_SPONSOR — study protocol/sponsor names
+    (re.compile(r"COE_(?:PROTOCOL|SPONSOR)\d*$", re.I), "STUDY_ID", "pseudo"),
+
+    # ── Kidney fail, COPD, Asthma, Cancer etc. — clinical diagnoses → keep ──
+    (re.compile(r"^(?:Kidneyfail|COPD|Asthma|Cancer|Cough|Diet)$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Fridge (environmental evaluation) → keep ──
+    (re.compile(r"^EE_FRIDGE$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # COMPREHENSIVE CATCH-ALL RULES (2026-03-31)
+    # These ensure EVERY possible PHI-suspect field is handled, even if
+    # not explicitly named above.  Ordered by PHI type.
+    # ═══════════════════════════════════════════════════════════════════════
+
+    # ── Children's birth years (CC_CHILDY1-8) → jitter (indirect DOB) ──
+    # These contain years like "1997", "1990" — birth years of children.
+    # Even year-only values are indirect identifiers when combined with
+    # other demographics.  Jitter shifts them ±15 days as integer years.
+    (re.compile(r"(?:CHILDY|CHILD_?YEAR|CHILD_?BIRTH)", re.I), "DOB_CHILD", "jitter"),
+
+    # ── TB diagnosis location → pseudonymize (identifying facility/place) ──
+    (re.compile(r"(?:TBDIAGLOC|TB_?DIAG_?LOC)", re.I), "FACILITY_TYPE", "pseudo"),
+
+    # ── DOTS location / other treatment location → pseudonymize ──
+    (re.compile(r"(?:OTDOTSLOC|DOTSLOC)", re.I), "FACILITY_TYPE", "pseudo"),
+    (re.compile(r"^TC_OTDOTSLOC$", re.I), "FACILITY_TYPE", "pseudo"),
+
+    # ── EE_LOC — geographic location type ("Town", "Rural") → pseudo ──
+    (re.compile(r"^EE_LOC$", re.I), "LOCATION", "pseudo"),
+
+    # ── Free-text "specify" / "other" fields that may contain names or ──
+    # identifying details (facility names, reasons with patient info, etc.)
+    # These are open-ended text fields where respondents write in answers.
+    # FA_FUCOMPADCSP: "NOT ABLE TO LOCATE THE PATIENT", "Death"
+    # FA_WITHDRAWEXPLAIN: "GOT PREGNANT DUE TO THAT WITHD"
+    # CC_NOPREGTESTSP: "FAMILY PLANNING CLINIC"
+    # CC_CNCTNDSP: "UNABLE TO LOCATE", "REFUSED"
+    # Any field ending in SP (specify) could contain identifying free text.
+    # The regex sweep will catch most, but explicit rules ensure nothing leaks.
+    (re.compile(r"(?:WITHDRAWEXPLAIN|WITHDRAW_?EXPLAIN)", re.I), "FREE_TEXT_PHI", "pseudo"),
+    (re.compile(r"^FA_FUCOMPADCSP$", re.I), "FREE_TEXT_PHI", "pseudo"),
+    (re.compile(r"^CC_NOPREGTESTSP$", re.I), "FREE_TEXT_PHI", "pseudo"),
+    (re.compile(r"^CC_CNCTNDSP$", re.I), "FREE_TEXT_PHI", "pseudo"),
+
+    # ── Comments / free-text notes (may contain names, locations) → pseudo ──
+    (re.compile(r"(?:^ST_COMMENT$|^sc_COMMENT$)", re.I), "FREE_TEXT_PHI", "pseudo"),
+    (re.compile(r"(?:COMMENT|REMARK|NOTE)$", re.I), "FREE_TEXT_PHI", "pseudo"),
+
+    # ── TST PPD source / skin-test placement → keep (clinical, not identifying) ──
+    (re.compile(r"^TST_PPDSOURCE$", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"^TST_SPLACE\d+$", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"^TST_(?:BLIST|COUGH|INDUR|STREN|STRENOTH|SUBST|ND|PPDOTHER|TU)\d*$", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"^TST_TUOTHER$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── EE_SCLDK (education "don't know" / "refused") → generalize ──
+    (re.compile(r"^EE_SCLDK$", re.I), "EDUCATION", "generalize"),
+
+    # ── Constr_3 (treatment compliance construction field) → keep ──
+    (re.compile(r"^Constr_\d+$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── RE_ (recurrence) fields — clinical indicators → keep ──
+    (re.compile(r"^RE_(?:CXR|HHTB|SPUTUM|TBDIAG|TBMED|TBSYMP|SEEKCARE|SEEKCARENA|DOTSNA|DOTSOTH)$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # ── Broad catch-alls: any remaining fields by prefix → keep (clinical) ──
+    # These are large blocks of pure clinical measurement / lab / medication fields
+    # that have no PHI value whatsoever.  By marking them "keep" explicitly,
+    # we prevent false-positive matching by broader patterns (like LOCATION
+    # matching "CCBLOCK" via BLOCK keyword).
+
+    # CBC (Complete Blood Count) lab values
+    (re.compile(r"^CBC_", re.I), "CLINICAL_LAB", "keep"),
+    # CXR (Chest X-Ray) findings
+    (re.compile(r"^CXR_", re.I), "CLINICAL_IMAGING", "keep"),
+    (re.compile(r"^cxr_", re.I), "CLINICAL_IMAGING", "keep"),
+    # CX_ (Culture) results (excluding already-handled date/ID/tech fields)
+    (re.compile(r"^CX_(?:DST|GROWTH|ISOLATE|LALIQUOT|LIQTTD|LRECON|MB(?:ND|SPMETH|SPSETT)|MEDIA|MTB|ND|PROCVOL|REASON|RECREFR|SOL|COLLVOL)", re.I), "CLINICAL_LAB", "keep"),
+    # DST (Drug Susceptibility Testing) results
+    (re.compile(r"^DST_(?:DST|ALI|ISOLATE|MB(?:ND|SPMETH|SPSETT)|XVISIT)", re.I), "CLINICAL_LAB", "keep"),
+    # ZN (Ziehl-Neelsen stain) results
+    (re.compile(r"^ZN_(?:AFB|LIQ(?:CONTM|MTBNEG|MTBPOS|ND|NMTBPOS|TTDD)|MB(?:ND|SPMETH)|SOL(?:CONTM|MTBNEG|MTBPOS|ND|NMTBPOS|QNCAT|QNND|QUAN)|SPMETH)", re.I), "CLINICAL_LAB", "keep"),
+    # CM_ (Smear) clinical results
+    (re.compile(r"^CM_(?:AFB|FEVER|MBND|SVOLM)", re.I), "CLINICAL_LAB", "keep"),
+    # CC_ (Case-Control) clinical measurements & questionnaire items
+    (re.compile(r"^CC_(?:ALC|ARM|ARRACK|CGR|CHDRN|CIG|CNCT|CURV|DEP|DIET|DM|DRNK|DRRH|FRST|HEIGHT|HELM|HIV|HNDWSH|HOO|KNEE|LMBS|LST|LUMPS|MED|MENSES|MNET|NAUS|NOPREG|NOPRGTEST|OBS|PREG|RBS|RSH|SHOES|SMK|SWL|THRST|TOILET|TRV|URINE|VIST|WEIGHT|WHZNG|WORMS|WSH|WTR|ABDISC)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # EE_ (Environmental Evaluation) housing/asset fields
+    (re.compile(r"^EE_(?:ACRES|AGLAND|AIRFLOW|BATH|BEDRM|BEDS|BICYCLE|BOAT|BULL|BWTV|CAR|CENTS|CHAIR|CK|CLOCK|COLOR|COOKER|COT|DIN|DOORS|DPW|EFAN|EX(?:DOOR|WALL|WND)|FLOOR|FUEL|KIT|LEFT|LIGHT|LIV|LRG|MATTRESS|MDW|MOPED|MOTOR|MULTI|NEW|NUM|OPEN|OTHER(?:LAND|UNITS)|OTH?RM|OWN|PUMP|RADIO|RES|ROOF|ROOMS|RUP|SCL|SCOOTER|SEW|SMK|SML|TABLE|THRESH|TOIL|TOT|TRACTOR|TYP|WATER|WIND|WND)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # MED / MEDF (Medication) fields — drug names, dosing, compliance
+    (re.compile(r"^MEDF?_(?:ART(?:MED|ONGO|STUNK|CURR|ND)|BDIOLAT|DIA(?:CHG|ND|OTHSP|CURR)|DXYCYCL|FLRQNLN|H2RANT|INH(?:CURR|ENUNK|ONGO|STUNK)|INSULIN|METFORM|OCM(?:CHG|ND|CURR)|PPUMP|PROPH(?:ENUNK|ONGO|OTSP|STUNK)|RIF(?:CURR|ENUNK|ONGO|STUNK)|RPT(?:CURR|ENUNK|ONGO|STUNK)|STATIN|SULFON|TBPRO(?:ND|TOCHG|CURR)|THIOGLIT|VITD|WARFN)", re.I), "CLINICAL_MEDICATION", "keep"),
+    # AE (Adverse Event) clinical fields
+    (re.compile(r"^AE_(?:EVENT|RELATION|SEVERITY|SEVERITYO|STATUS|SUMMARY|TMAWARE)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # EC (Eligibility Confirmation) fields
+    (re.compile(r"^EC_(?:AINCLR|ELIG|ELIGCONF)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # COE (Co-Enrollment) approval/enrollment fields
+    (re.compile(r"^COE_(?:APPROVE|COENROLL|PROTCOL)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # FA/FB (Follow-up) clinical fields
+    (re.compile(r"^FA_(?:FUCOMPA(?:DC)?|TBALT|TBALTDIAGSP)$", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"^FB_(?:ENRCOHA(?:SP|SPO)?|FUCOMPB)$", re.I), "CLINICAL_INDICATOR", "keep"),
+    # NC (Non-Consent) clinical fields
+    (re.compile(r"^NC_(?:COLLND|NDREA|REASON)(?:SP)?", re.I), "CLINICAL_INDICATOR", "keep"),
+    # SC (Specimen Collection) processing fields (non-identifying)
+    (re.compile(r"^SC_(?:BLD(?:DRW)|CBC|GENO(?:REC(?:GOOD)?|STOR|TYP)|HHCVST|HLMNTH|ICVST|NODRW|PAX(?:CP|GENE|REC(?:GOOD)?|STOR)|PBMC(?:REC(?:GOOD)?|STOR|TOT|VIAB|VOL)|PLASMA(?:REC(?:GOOD)?|STOR)|PROCSIG|PTCPT|QTF(?:REC(?:GOOD)?|STOR)|RECGOOD|SALIVA|SLV(?:REC(?:GOOD)?|STOR)|STORALIQ|Sputum|URINE|URN(?:REC(?:GOOD)?|STOR))", re.I), "CLINICAL_SPECIMEN", "keep"),
+    # ST (Specimen Tracking) processing fields
+    (re.compile(r"^ST_(?:COMMENT|LALIQUOT|LINPRESV|LOUTPRESV|LRECON|LRECVIAL|PBMC|QUANT|REPOSCOND|shipvial)", re.I), "CLINICAL_SPECIMEN", "keep"),
+    # TBE (TB Evaluation) fields
+    (re.compile(r"^TBE_(?:ND|OTHLIV|OTHWHN|SPDAYS|TBTREAT)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # TC (Treatment Compliance) fields (non-date/non-ID)
+    (re.compile(r"^TC_(?:CARD|CHANGE(?:SP)?|CMONTH|DOSEFREQ|DOSNUM|EXTROT|EXTRPULM|MONTH|NOCARD|NOCARDSP|PHASE|WEIGHT|chestxna)", re.I), "CLINICAL_INDICATOR", "keep"),
+    # Tobacco/lifestyle indicators
+    (re.compile(r"^(?:CGRYN|CHEWING|CIGYN|SMOYN|SNUFF|OSMOYN)$", re.I), "CLINICAL_INDICATOR", "keep"),
+    (re.compile(r"^(?:Cigarettes|Clothes|Mosquito|Oinject|Oralmed|Other|Private|Removstom|Shortbreath|Silicosis|Touch|Unknown|Utensils)$", re.I), "CLINICAL_INDICATOR", "keep"),
+    # TBKNOW (TB knowledge) fields
+    (re.compile(r"^TBKNOW", re.I), "CLINICAL_INDICATOR", "keep"),
+    # EXTR (Extrapulmonary TB sites) fields
+    (re.compile(r"^EXTR", re.I), "CLINICAL_INDICATOR", "keep"),
+    # F1 (Paste Errors remnant) → keep
+    (re.compile(r"^F1$", re.I), "CLINICAL_INDICATOR", "keep"),
+    # Scan/processing artefact
+    (re.compile(r"^Remote_Cmp$", re.I), "SCAN_ARTEFACT", "keep"),
+
+    # ── SC_ signature fields (specimen collection processing sigs) → drop ──
+    # SC_PAXPROCSIG, SC_PBMCPROCSIG, SC_PLASMAPROCSIG, SC_PROCSIG,
+    # SC_QTFGITPROCSIG, SC_SLVPROCSIG, SC_URNPROCSIG
+    (re.compile(r"^SC_.*PROCSIG$", re.I), "SIGNATURE", "drop"),
 ]
 
+
 # ============================================================================
-# INDIA (IN)
+# INDIA (IN) — jurisdiction-specific patterns
 # ============================================================================
 
 _IN_BLOCKING: PatternList = [
@@ -328,11 +703,6 @@ _IN_BLOCKING: PatternList = [
     ("INDIAN_DL", re.compile(r"\b[A-Z]{2}\d{2}\s?\d{4}\d{7}\b")),
     ("INDIAN_PASSPORT", re.compile(r"\b[A-Z]\d{7}\b")),
     ("INDIAN_PHONE", re.compile(r"\b(?:\+91[\s-]?)?[6-9]\d{9}\b")),
-    # INDIAN_PIN moved to context-aware pattern below.  The bare regex
-    # \b[1-9]\d{5}\b is far too broad — it matches 6-digit clinical values
-    # (dates as DDMMYY, dose counts, specimen codes) causing false positives.
-    # PIN codes are still caught by the field-name rule for pin_code/postal/zip
-    # columns and by the context-aware regex requiring a keyword prefix.
     (
         "INDIAN_PIN",
         re.compile(
@@ -347,29 +717,34 @@ _IN_WARN: PatternList = [
 ]
 
 _IN_FIELD_RULES: FieldRuleList = [
-    # ── IS_CONTACTS / contact-count fields — must come BEFORE the phone rule ──
-    # These are household contact *counts* (integers), NOT phone contact info.
-    # suppress_small_cell caps extreme values; keep passes through.
+    # ── False-positive guards (must appear BEFORE broad patterns) ──
+    # TC_CARDLOC — where TB card is kept ("DOTS Provider", "Block PHC") — keep
+    (re.compile(r"^TC_CARDLOC$", re.I), "TB_CARD_LOCATION", "keep"),
+    # MEDF_CCBLOCK / MED_CCBLOCK — clinical "CC block" (medication block), not geographic
+    (re.compile(r"^(?:MEDF?_)?CCBLOCK$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # SexContact — binary clinical risk factor (0/1), not a household contact count
+    (re.compile(r"^SexContact$", re.I), "CLINICAL_INDICATOR", "keep"),
+
+    # Contact count must come before phone rule to avoid false-positive
     (re.compile(r"^IS_CONTACTS$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
     (re.compile(r"^IS_CONTACTS_(?:TOTAL|6YRS)$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
 
     (re.compile(r"(?:aadhaar|aadhar|uid_no)", re.I), "AADHAAR", "pseudo"),
     (re.compile(r"(?:^|[-_])pan(?:[-_]?(?:no|num|number|card))?(?:$|[-_])", re.I), "PAN", "pseudo"),
     (re.compile(r"(?:voter|epic|election)[-_]?(?:id|no|num|card)?", re.I), "EPIC_VOTER_ID", "pseudo"),
-    (re.compile(r"(?:driv|licen|dl)[-_]?(?:no|num|number)?", re.I), "INDIAN_DL", "pseudo"),
+    (re.compile(r"(?:driv|licen|(?:^|[-_])dl(?:$|[-_]))[-_]?(?:no|num|number)?", re.I), "INDIAN_DL", "pseudo"),
     (re.compile(r"(?:passport)[-_]?(?:no|num|number)?", re.I), "INDIAN_PASSPORT", "pseudo"),
-    # Phone / contact *info* — require an explicit suffix (no, num, number) or
-    # match only "mobile"/"phone" to avoid false-positives on "IS_CONTACTS".
     (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?", re.I), "PHONE", "pseudo"),
     (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "pseudo"),
     (re.compile(r"(?:pin_?code|postal|zip)", re.I), "INDIAN_PIN", "pseudo"),
-    (re.compile(r"(?:father|mother|spouse|guardian)[-_]?name", re.I), "RELATIVE_NAME", "pseudo"),
-    (re.compile(r"(?:caste|tribe|community|religion)", re.I), "SENSITIVE_CATEGORY", "pseudo"),
+    (re.compile(r"(?:father|mother|spouse|guardian)[-_]?name", re.I), "RELATIVE_NAME", "drop"),
     (re.compile(r"(?:ration[-_]?card)[-_]?(?:no|num|number)?", re.I), "RATION_CARD", "pseudo"),
 ]
 
+
 # ============================================================================
-# UNITED STATES (US)
+# UNITED STATES (US) — jurisdiction-specific patterns
 # ============================================================================
 
 _US_BLOCKING: PatternList = [
@@ -395,9 +770,148 @@ _US_FIELD_RULES: FieldRuleList = [
 
 
 # ============================================================================
-# Accessors
+# Generalization mappings — used by sanitizer for "generalize" action
 # ============================================================================
 
+MARITAL_GENERALIZATION: dict[str, str] = {
+    # Exact values from Indo-VAP dataset (compound labels)
+    "married/living together": "Married",
+    "never married": "Single",
+    "widowed": "Other",
+    "separated/divorced": "Other",
+    "not applicable (child)": "Other",
+    # Standard single-word labels (for other datasets / tests)
+    "married": "Married",
+    "single": "Single",
+    "unmarried": "Single",
+    "divorced": "Other",
+    "separated": "Other",
+    "widow": "Other",
+    "widower": "Other",
+    "living together": "Married",
+    "cohabiting": "Married",
+}
+"""Marital status → 3 broad categories: Married, Single, Other."""
+
+EDUCATION_GENERALIZATION: dict[str, str] = {
+    # Numeric years of schooling → broad bands
+    "0": "None",
+    "1": "Primary", "2": "Primary", "3": "Primary", "4": "Primary", "5": "Primary",
+    "6": "Secondary", "7": "Secondary", "8": "Secondary", "9": "Secondary", "10": "Secondary",
+    "11": "Higher", "12": "Higher",
+    # Text labels
+    "none": "None",
+    "no formal education": "None",
+    "illiterate": "None",
+    "primary": "Primary",
+    "elementary": "Primary",
+    "middle": "Secondary",
+    "secondary": "Secondary",
+    "high school": "Secondary",
+    "higher secondary": "Higher",
+    "college": "Higher",
+    "university": "Higher",
+    "graduate": "Higher",
+    "post graduate": "Higher",
+    "postgraduate": "Higher",
+    "professional": "Higher",
+    "don't know": "Unknown",
+    "refused to answer": "Unknown",
+    "unknown": "Unknown",
+}
+"""Education level → 4 broad bands: None, Primary, Secondary, Higher, Unknown."""
+
+OCCUPATION_GENERALIZATION: dict[str, str] = {
+    "employed": "Employed",
+    "unemployed": "Unemployed",
+    "self-employed": "Self-employed",
+    "self employed": "Self-employed",
+    "retired": "Not-working",
+    "student": "Not-working",
+    "homemaker": "Not-working",
+    "housewife": "Not-working",
+    "housework": "Not-working",
+    "dependent": "Not-working",
+    "disabled": "Not-working",
+    "not working": "Not-working",
+}
+"""Occupation → 4 broad categories: Employed, Self-employed, Unemployed, Not-working.
+Specific job titles (IC_JOBSP) are mapped to the category of the parent IC_JOB value
+or dropped if they contain identifying detail."""
+
+INCOME_GENERALIZATION: dict[str, str] = {
+    # Numeric codes (common CRF coding schemes for income bands)
+    "1": "Low",
+    "2": "Low-Medium",
+    "3": "Medium",
+    "4": "Medium-High",
+    "5": "High",
+    # Indo-VAP dataset exact text labels (rupee-based bands)
+    "< 3000 rupees": "Low",
+    "3000-5000 rupees": "Low-Medium",
+    "5001-10000 rupees": "Medium",
+    "> 10000 rupees": "High",
+    # Substring / keyword matching (used by sanitizer fallback)
+    "below poverty line": "Low",
+    "bpl": "Low",
+    "low": "Low",
+    "lower": "Low",
+    "low-medium": "Low-Medium",
+    "lower middle": "Low-Medium",
+    "medium": "Medium",
+    "middle": "Medium",
+    "upper middle": "Medium-High",
+    "medium-high": "Medium-High",
+    "high": "High",
+    "upper": "High",
+    "above poverty line": "Medium",
+    "apl": "Medium",
+    "no income": "Low",
+    "nil": "Low",
+    "none": "Low",
+    "don't know": "Unknown",
+    "refused": "Unknown",
+    "refused to answer": "Unknown",
+    "unknown": "Unknown",
+    "not applicable": "Unknown",
+    # Rupee keyword fallback (catches any "X rupees" variant)
+    "rupees": "Medium",
+    "rupee": "Medium",
+}
+"""Income / wages → 5 broad bands: Low, Low-Medium, Medium, Medium-High, High, Unknown.
+Exact rupee-based band labels from Indo-VAP are matched first. Numeric CRF codes
+(1–5) are mapped to their corresponding band. Substring matching catches variants."""
+
+FACILITY_GENERALIZATION: dict[str, str] = {
+    # Indo-VAP dataset exact coded values
+    "govthosp": "Government",
+    "phc": "Government",
+    "medcoll": "Government",
+    "munhosp": "Government",
+    "private": "Private",
+    "medshop": "Private",
+    "nonallo": "Other",
+    "careother": "Other",
+    # Standard text labels (for other datasets / tests)
+    "government": "Government",
+    "govt": "Government",
+    "public": "Government",
+    "chc": "Government",
+    "district hospital": "Government",
+    "sub centre": "Government",
+    "block phc": "Government",
+    "ngo": "Other",
+    "other": "Other",
+}
+"""Facility/hospital type → 3 broad categories: Government, Private, Other.
+Includes Indo-VAP coded values (Govthosp, MedColl, PHC, Medshop, Nonallo,
+CareOther, Munhosp) plus standard text labels. Specific facility names
+(IC_CLINICSP, TC_CENTERSP) are generalized to remove identifying location."""
+
+
+# ============================================================================
+# Accessors
+# ============================================================================
 
 def _normalize_jurisdiction(jurisdiction: str) -> str:
     """Normalize and validate a jurisdiction code."""
@@ -412,12 +926,10 @@ def _normalize_jurisdiction(jurisdiction: str) -> str:
 
 
 def _merge(jurisdiction_specific: PatternList, common: PatternList) -> PatternList:
-    """Merge jurisdiction-specific patterns before common patterns."""
     return [*jurisdiction_specific, *common]
 
 
 def _merge_fields(jurisdiction_specific: FieldRuleList, common: FieldRuleList) -> FieldRuleList:
-    """Merge jurisdiction-specific field rules before common field rules."""
     return [*jurisdiction_specific, *common]
 
 
@@ -443,10 +955,7 @@ def get_all_patterns(jurisdiction: str = "IN") -> PatternList:
 
 
 def get_field_rules(jurisdiction: str = "IN") -> FieldRuleList:
-    """Return field-name PHI rules for *jurisdiction* plus shared rules.
-
-    Each rule is a 3-tuple: ``(column_pattern, phi_category, action)``.
-    """
+    """Return field-name PHI rules for *jurisdiction* plus shared rules."""
     jur = _normalize_jurisdiction(jurisdiction)
     if jur == "IN":
         return _merge_fields(_IN_FIELD_RULES, _COMMON_FIELD_RULES)

@@ -1,15 +1,21 @@
 """Canonical authentication component for RePORTaLiN.
 
 This module provides config-driven local authentication for the active
-Streamlit runtime. Users are loaded from ``config/users.json`` with SHA-256
-hex digests, and access is controlled through a small role-based permission
-model.
+Streamlit runtime. Users are loaded from ``config/users.json``, and access
+is controlled through a small role-based permission model.
+
+Password storage uses **argon2id** (via ``argon2-cffi``), the winner of the
+Password Hashing Competition and the current OWASP recommendation.  A
+one-time migration path transparently upgrades legacy SHA-256 hex digests
+to argon2id on first successful login.
 
 Design rules:
 - Authentication state is stored in Streamlit session state.
 - The plaintext password must not be persisted in session state.
 - API auth should use a derived token string instead of the raw password.
 - Role aliases are resolved centrally so legacy session values remain valid.
+- Sessions expire after ``SESSION_TIMEOUT_MINUTES`` minutes of inactivity.
+- Failed logins are rate-limited with exponential back-off.
 """
 
 from __future__ import annotations
@@ -18,18 +24,32 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
+try:
+    from argon2 import PasswordHasher
+    from argon2.exceptions import VerifyMismatchError
+
+    _ph = PasswordHasher()
+    _ARGON2_AVAILABLE = True
+except ImportError:  # pragma: no cover — graceful fallback
+    _ARGON2_AVAILABLE = False
+    _ph = None  # type: ignore[assignment]
+
+_log = logging.getLogger("reportalin.auth")
+
 _USERS_FILE = Path(__file__).resolve().parents[2] / "config" / "users.json"
 """Default path to the local JSON user store."""
 
 ROLES: dict[str, dict[str, Any]] = {
-    "admin": {
-        "name": "Admin",
+    "rectifier": {
+        "name": "Rectifier",
         "permissions": [
             "view_all_data",
             "run_code",
@@ -40,8 +60,9 @@ ROLES: dict[str, dict[str, Any]] = {
             "access_analyst_tools",
             "manage_users",
             "view_audit_logs",
+            "access_phi_vault",
         ],
-        "description": "Full administrative access",
+        "description": "Sole PHI vault key holder — full administrative access plus offline PHI vault access via secure CLI",
     },
     "analyst": {
         "name": "Data Analyst",
@@ -64,8 +85,13 @@ ROLES: dict[str, dict[str, Any]] = {
 }
 """Canonical role registry for the Streamlit runtime."""
 
-_ROLE_ALIAS: dict[str, str] = {"data_scientist": "analyst"}
-"""Legacy role aliases preserved for backward compatibility."""
+_ROLE_ALIAS: dict[str, str] = {"data_scientist": "analyst", "admin": "rectifier"}
+"""Legacy role aliases preserved for backward compatibility.
+
+The ``admin`` → ``rectifier`` alias ensures that any existing session state,
+persisted config, or test fixture that still references the old ``admin`` role
+name is transparently resolved to the canonical ``rectifier`` role.
+"""
 
 
 def _resolve_role(role: str) -> str:
@@ -77,6 +103,100 @@ def _make_api_auth_token(username: str, password: str) -> str:
     """Return a Base64-encoded ``username:password`` token string."""
     raw = f"{username}:{password}".encode()
     return base64.b64encode(raw).decode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# Session timeout
+# ---------------------------------------------------------------------------
+
+SESSION_TIMEOUT_MINUTES: int = 30
+"""Maximum idle time (in minutes) before a session is forcibly logged out."""
+
+
+# ---------------------------------------------------------------------------
+# Login rate limiting
+# ---------------------------------------------------------------------------
+
+_MAX_FAILED_ATTEMPTS: int = 5
+"""Lock the account for ``_LOCKOUT_SECONDS`` after this many consecutive failures."""
+
+_LOCKOUT_SECONDS: int = 60
+"""Initial lockout duration (seconds). Doubles with each successive lockout."""
+
+# In-memory tracker: username → {"count": int, "locked_until": float}
+_login_failures: dict[str, dict[str, float]] = {}
+
+
+def _is_rate_limited(username: str) -> tuple[bool, int]:
+    """Return ``(is_locked, remaining_seconds)`` for *username*."""
+    rec = _login_failures.get(username)
+    if not rec:
+        return False, 0
+    locked_until = rec.get("locked_until", 0.0)
+    remaining = int(locked_until - time.time())
+    if remaining > 0:
+        return True, remaining
+    return False, 0
+
+
+def _record_failure(username: str) -> None:
+    """Increment the failure counter and apply exponential back-off lockout."""
+    rec = _login_failures.setdefault(username, {"count": 0, "locked_until": 0.0})
+    rec["count"] = int(rec["count"]) + 1
+    if int(rec["count"]) >= _MAX_FAILED_ATTEMPTS:
+        # Exponential back-off: 60 s, 120 s, 240 s, …
+        multiplier = 2 ** (int(rec["count"]) // _MAX_FAILED_ATTEMPTS - 1)
+        rec["locked_until"] = time.time() + _LOCKOUT_SECONDS * multiplier
+        _log.warning(
+            "Account '%s' locked for %d s after %d failed attempts",
+            username,
+            _LOCKOUT_SECONDS * multiplier,
+            int(rec["count"]),
+        )
+
+
+def _clear_failures(username: str) -> None:
+    """Reset the failure counter on successful authentication."""
+    _login_failures.pop(username, None)
+
+
+# ---------------------------------------------------------------------------
+# Password hashing helpers
+# ---------------------------------------------------------------------------
+
+def _is_argon2_hash(h: str) -> bool:
+    """Return whether *h* looks like an argon2id hash string."""
+    return h.startswith("$argon2")
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    """Verify *password* against *stored_hash* (argon2id or legacy SHA-256)."""
+    if _ARGON2_AVAILABLE and _is_argon2_hash(stored_hash):
+        try:
+            return _ph.verify(stored_hash, password)
+        except VerifyMismatchError:
+            return False
+
+    # Legacy SHA-256 path — constant-time comparison
+    candidate = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(candidate, stored_hash)
+
+
+def _hash_password(password: str) -> str:
+    """Return an argon2id hash of *password*, or SHA-256 if argon2 unavailable."""
+    if _ARGON2_AVAILABLE:
+        return _ph.hash(password)
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+def _needs_rehash(stored_hash: str) -> bool:
+    """Return whether *stored_hash* should be upgraded to argon2id."""
+    if not _ARGON2_AVAILABLE:
+        return False
+    if _is_argon2_hash(stored_hash):
+        return _ph.check_needs_rehash(stored_hash)
+    # Legacy SHA-256 → always needs rehash
+    return True
 
 
 def _load_users_from_file(path: Path) -> dict[str, dict[str, Any]]:
@@ -107,21 +227,59 @@ class AuthManager:
         self.users: dict[str, dict[str, Any]] = _load_users_from_file(self._users_file)
 
     def authenticate(self, username: str, password: str) -> tuple[bool, str | None, str | None]:
-        """Authenticate one username/password pair against the local user store."""
+        """Authenticate one username/password pair against the local user store.
+
+        Supports both argon2id and legacy SHA-256 hashes.  On a successful
+        login with a legacy hash, the stored hash is transparently upgraded
+        to argon2id (if the library is available) and ``config/users.json``
+        is rewritten atomically.
+
+        Rate limiting is enforced: after ``_MAX_FAILED_ATTEMPTS`` consecutive
+        failures the account is locked with exponential back-off.
+        """
         if not username or not password:
             return False, None, "Please enter both username and password"
 
+        # --- Rate limiting ---
+        locked, remaining = _is_rate_limited(username)
+        if locked:
+            return False, None, f"Account locked. Try again in {remaining} seconds."
+
         user = self.users.get(username)
         if not user:
+            _record_failure(username)
             return False, None, "Invalid username or password"
 
         expected = user.get("password_hash", "")
-        candidate = hashlib.sha256(password.encode("utf-8")).hexdigest()
-        if not isinstance(expected, str) or not hmac.compare_digest(candidate, expected):
+        if not isinstance(expected, str) or not _verify_password(password, expected):
+            _record_failure(username)
             return False, None, "Invalid username or password"
+
+        _clear_failures(username)
+
+        # --- Transparent rehash to argon2id ---
+        if _needs_rehash(expected):
+            new_hash = _hash_password(password)
+            user["password_hash"] = new_hash
+            self._persist_users()
+            _log.info("Upgraded password hash for '%s' to argon2id", username)
 
         role = _resolve_role(str(user.get("role", "clinician")))
         return True, role, None
+
+    def _persist_users(self) -> None:
+        """Atomically rewrite ``config/users.json`` with current user data."""
+        payload = {"users": list(self.users.values())}
+        tmp_path = self._users_file.with_suffix(".tmp")
+        try:
+            tmp_path.write_text(
+                json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            tmp_path.replace(self._users_file)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
 
     def get_user_info(self, username: str) -> dict[str, Any] | None:
         """Return non-sensitive user metadata for one user."""
@@ -165,6 +323,7 @@ def login_user(username: str, password: str) -> bool:
     st.session_state.api_auth_token = _make_api_auth_token(username, password)
     st.session_state.user_role = role
     st.session_state.login_time = datetime.now().isoformat()
+    st.session_state.last_activity = time.time()
 
     info = auth.get_user_info(username)
     if info:
@@ -175,6 +334,27 @@ def login_user(username: str, password: str) -> bool:
         st.session_state.user_email = ""
 
     st.session_state.pop("password", None)
+    return True
+
+
+def _check_session_timeout() -> bool:
+    """Return ``True`` if the session is still valid, ``False`` if expired."""
+    last = st.session_state.get("last_activity")
+    if last is None:
+        return True  # no activity tracked yet — let require_auth handle auth
+
+    elapsed_minutes = (time.time() - last) / 60.0
+    if elapsed_minutes > SESSION_TIMEOUT_MINUTES:
+        _log.info(
+            "Session expired for '%s' after %.1f min idle",
+            st.session_state.get("username", "?"),
+            elapsed_minutes,
+        )
+        logout_user()
+        return False
+
+    # Touch the activity timestamp
+    st.session_state["last_activity"] = time.time()
     return True
 
 
@@ -189,6 +369,7 @@ def logout_user() -> None:
         "user_name",
         "user_email",
         "login_time",
+        "last_activity",
     ):
         st.session_state.pop(key, None)
 
@@ -198,11 +379,21 @@ def logout_user() -> None:
 
 
 def require_auth() -> bool:
-    """Stop the Streamlit run unless the current session is authenticated."""
+    """Stop the Streamlit run unless the current session is authenticated.
+
+    Also enforces session timeout — idle sessions beyond
+    ``SESSION_TIMEOUT_MINUTES`` are automatically logged out.
+    """
     if not st.session_state.get("authenticated", False):
         st.warning("🔒 Please log in to access this page.")
         st.stop()
         return False
+
+    if not _check_session_timeout():
+        st.warning("⏰ Your session has expired due to inactivity. Please log in again.")
+        st.stop()
+        return False
+
     return True
 
 
@@ -212,7 +403,7 @@ def require_role(required_role: str) -> bool:
         return False
 
     current = _resolve_role(st.session_state.get("user_role", ""))
-    if current == "admin":
+    if current == "rectifier":
         return True
 
     target = _resolve_role(required_role)
@@ -272,7 +463,7 @@ def render_user_info() -> None:
 
     st.markdown(f"**{name}**")
     role_display = ROLES.get(role, {}).get("name", role)
-    if role in ("admin", "analyst"):
+    if role in ("rectifier", "analyst"):
         st.success(f"🔬 {role_display}")
     else:
         st.info(f"🩺 {role_display}")
@@ -295,6 +486,7 @@ def render_logout_button() -> None:
 __all__ = [
     "AuthManager",
     "ROLES",
+    "SESSION_TIMEOUT_MINUTES",
     "check_permission",
     "get_api_auth_header",
     "get_auth_manager",

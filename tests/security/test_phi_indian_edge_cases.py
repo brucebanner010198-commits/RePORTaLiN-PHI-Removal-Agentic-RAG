@@ -786,11 +786,11 @@ class TestFieldNameAwareDetection:
         )
 
     def test_sanitizer_keeps_location_fields(self, tmp_path: Path) -> None:
-        """Location fields are intentionally kept as-is for analysis.
+        """Location fields are generalized to broad categories to prevent re-identification.
 
-        Per the phi_rules.py design decision, location fields (municipality,
-        city, district, village, etc.) are NOT pseudonymized because they are
-        needed for geographic analysis of the study data.
+        Per the updated phi_rules.py policy, location fields (municipality,
+        city, district, village, etc.) are generalized to remove specific
+        location names that could identify individuals in small populations.
         """
         for field in ("IS_MUNIC", "city", "district", "village", "taluk", "panchayat"):
             record = {
@@ -800,8 +800,9 @@ class TestFieldNameAwareDetection:
             }
             content = _sanitize_record_text(tmp_path / field, record)
             parsed = json.loads(content.strip())
-            assert parsed.get(field) == "Bangalore", (
-                f"Location field {field!r} should be preserved (kept for analysis)"
+            # Specific location name must NOT survive — generalized to "Other"
+            assert parsed.get(field) != "Bangalore", (
+                f"Location field {field!r} should be generalized, not preserved as-is"
             )
 
 
@@ -915,10 +916,10 @@ class TestMixedPHI:
         ]:
             assert phi not in content, f"Mixed PHI {phi!r} leaked into clean output"
 
-        # Location fields are intentionally preserved for analysis
+        # Location fields are generalized (specific names removed)
         parsed = json.loads(content.strip())
-        assert parsed.get("IS_MUNIC") == "Chennai", (
-            "Location field IS_MUNIC should be preserved (kept for analysis)"
+        assert parsed.get("IS_MUNIC") != "Chennai", (
+            "Location field IS_MUNIC should be generalized, not preserved as-is"
         )
 
     def test_gate_blocks_evidence_chunks_with_mixed_phi(self) -> None:

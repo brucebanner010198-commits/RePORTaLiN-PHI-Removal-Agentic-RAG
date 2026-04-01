@@ -45,35 +45,72 @@ security:
 The sanitizer (`scripts/security/phi_sanitizer.py`) applies the following phases
 to dataset-derived JSONL records:
 
-1. **Phase 1 — File exclusion:** Skip non-dataset files (PDFs, dictionaries)
-   that should not be sanitized.
+1. **File exclusion:** Skip non-dataset files (PDFs, dictionaries), staff
+   roster files, system lock files, and credential files.
 
-2. **Phase 2 — Column drops:** Remove high-risk columns entirely based on
-   configurable regex patterns (e.g. `consent_.*`, `witness_.*`, `photograph`).
+2. **Column drops:** Remove high-risk columns entirely based on configurable
+   regex patterns. This includes:
+   - **Staff/personnel identifiers:** created_by, modified_by, interviewer,
+     coordinator, investigator, nurse, physician, assessor names/IDs/initials
+   - **Lab technician names/IDs:** ST_LINTTECH, ST_LOUTTECH, ST_REPOSINTECH,
+     lab_tech_name, laboratory_technician_id
+   - **Signatures/sign IDs:** IS_SIGN, IC_SIGN, ST_COLLSIG, ST_LINSIG,
+     ST_LOUTSIG, ST_REPOSINSIG, COLLSIGN
+   - **Person initials:** IS_INIT, IC_INIT, HC_INIT, TC_INITIAL, HS_INITIALS
+     (direct staff identifiers; abbreviations like TB, HIV are not affected)
+   - **Collector IDs:** ST_COLLTID, DST_COLLTID, SC_URNPROCID, COLLTNUM
+   - **System/IT timestamps:** Time_Stamp, created_at, modified_by, upload_time,
+     session_id, ip_address, audit trails
+   - **Sensitive demographics (no clinical value):** religion, caste/tribe/
+     community, language/mother tongue, hours of labour (IC_HOMEHOUR)
+   - **Place of death:** PLACE_OF_DEATH, DTHSRC, DTHSRCSP, DTHCAUSSP
+   - **Lab accession/tracking:** LBACCID, ST_LACCNUM, chestxno, ST_LOUTTRAC
+   - **Specimen timestamps:** LINTIM, LOUTTIM, COLLTIM, REPOSINTIM
+   - **Batch/scan metadata:** Batch, Verify_Wks, Suspense_File
+   - **Duplicate/redundant IDs:** SUBJID2, SUBJID_1, etc.
 
-3. **Phase 3 — Sequential tokenization:** Subject IDs are mapped to stable
-   sequential tokens (`SUBJ-0001`, `SUBJ-0002`, …) for consistent
-   cross-reference without exposing real identifiers.
+3. **Sequential tokenization:** Subject IDs → `SUBJ-0001`, `SUBJ-0002`, …
+   Family/facility IDs → `FAM-0001`, `FAM-0002`, … for consistent cross-
+   reference without exposing real identifiers.
 
-4. **Phase 4 — Field-name-aware pseudonymization (authoritative):** The
-   sanitizer matches field names against jurisdiction-specific 3-tuple rules
-   `(pattern, category, action)` from `phi_rules.py`. Actions include
-   `pseudo` (pseudonymize), `drop` (remove entirely), `jitter` (date
-   shifting), `cap` (age capping), and `mask_year` (year-only masking).
+4. **Date jittering:** All clinical dates (visit dates, enrollment, lab,
+   treatment, procedure dates) shifted by ±15 days per subject. The offset
+   is deterministic (same subject always gets the same shift). Spurious
+   midnight timestamps are stripped.
 
-5. **Phase 5 — Date jittering, age capping, DOB/mortality masking:**
-   - Date fields are shifted by a per-subject random offset (±configurable range).
-   - Ages above the configured threshold (default 89) are capped to 90+.
-   - DOB fields are masked to year-only; death/mortality flags are masked.
+5. **Age capping:** Ages > 89 → "90+" to prevent re-identification of
+   elderly participants.
 
-6. **Phase 6 — Regex + optional Presidio sweep:** Remaining string values
-   are scanned with jurisdiction-specific blocking and warn-only regex
-   patterns, followed optionally by Presidio NER when enabled.
+6. **DOB/death-date masking:** Birthdate and death date reduced to year
+   only (YYYY). Year preserves age-at-enrollment for analysis without
+   enabling exact-date re-identification.
+
+7. **Generalization:** Sensitive demographics are mapped to broad categories:
+   - **Marital status** → Married, Single, Other
+   - **Education level** → None, Primary, Secondary, Higher, Unknown
+   - **Job/occupation** → Employed, Self-employed, Unemployed, Not-working
+   - **Income/wages** → Low, Low-Medium, Medium, Medium-High, High, Unknown
+   - **Hospital/facility type** → Government, Private, Other
+   - **Location** (municipality, village, district, etc.) → generalized
+
+8. **Small-cell suppression:** Contact/household counts above threshold
+   are capped to prevent re-identification via unique demographics.
+
+9. **Pseudonymization:** Names (patient, relative), lab IDs, national IDs
+   (Aadhaar, PAN, voter ID), phone numbers → deterministic `[LABEL-HASH]`
+   pseudonyms.
+
+10. **Regex + optional Presidio sweep:** Remaining string values scanned
+    with jurisdiction-specific blocking and warn-only regex patterns,
+    followed optionally by Presidio NER.
+
+11. **Clinical keep-list:** Sex, death indicators (EE_DIED, EE_DIEDTB),
+    ration card category, TB site type, PHC indicator, visit labels, and
+    age estimation indicators are preserved unchanged as clinically essential.
 
 All rules are defined centrally in `scripts/security/phi_rules.py` as a
 single side-effect-free data module. Each jurisdiction accessor returns its
-own rules merged with shared/common patterns (jurisdiction-specific patterns
-evaluated first for higher priority).
+own rules merged with shared/common patterns.
 
 ### Online PHI Gate (query-time)
 

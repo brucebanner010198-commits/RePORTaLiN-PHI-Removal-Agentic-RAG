@@ -131,11 +131,20 @@ class TestFormatParsing:
         assert len(records) == 5
 
     def test_cleaned_output_also_created(self, tmp_path: Path) -> None:
+        """extract_single_dataset now only writes original/; cleaned output is
+        produced by the PHI sanitization step.  Verify the original exists and
+        that no cleaned/ dir is created at extraction time."""
         csv_file = TRIO_MIN / "datasets" / "test_lab_results.csv"
         extract_single_dataset(csv_file, tmp_path, "TestStudy", "2026-03-17T00:00:00+00:00")
+        original = tmp_path / "original" / "test_lab_results.jsonl"
+        assert original.exists()
+        assert len(_load_jsonl(original)) == 5
+        # cleaned/ is NOT produced by extraction — it comes from sanitization
         cleaned = tmp_path / "cleaned" / "test_lab_results.jsonl"
-        assert cleaned.exists()
-        assert len(_load_jsonl(cleaned)) == 5
+        assert not cleaned.exists(), (
+            "extract_single_dataset should not create cleaned/ output; "
+            "cleaning is handled by the PHI sanitizer"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +208,8 @@ class TestSecureTemporaryOutput:
         )
         assert result["files_created"] > 0
         assert (out_dir / "original").is_dir()
-        assert (out_dir / "cleaned").is_dir()
+        # cleaned/ is no longer created at extraction time — PHI sanitizer
+        # produces it later in the pipeline.
         assert result["_tmpdir"] is None  # caller-supplied → no auto tmpdir
 
         # Verify NO output was written to study-owned dirs
@@ -223,7 +233,8 @@ class TestSecureTemporaryOutput:
         # Must be under the system's temp root
         assert str(out_path).startswith(_tf.gettempdir()) or out_path.exists()
         assert (out_path / "original").is_dir()
-        assert (out_path / "cleaned").is_dir()
+        # cleaned/ is no longer created at extraction time — PHI sanitizer
+        # produces it later in the pipeline.
 
         # Cleanup
         tmpdir_obj.cleanup()

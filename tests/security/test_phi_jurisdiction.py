@@ -66,7 +66,7 @@ class TestPhiRulesRegistry:
         for pat, category, action in rules:
             assert hasattr(pat, "search")
             assert isinstance(category, str)
-            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "flag_review", "keep")
+            assert action in ("pseudo", "drop", "jitter", "cap", "mask_year", "tokenize", "tokenize_family", "suppress_small_cell", "generalize", "keep")
 
     def test_all_patterns_combines_blocking_and_warn(self) -> None:
         for jur in SUPPORTED_JURISDICTIONS:

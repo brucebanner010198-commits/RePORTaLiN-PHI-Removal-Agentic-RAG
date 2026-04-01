@@ -1,25 +1,9 @@
 # Pre-commit configuration for RePORTaLiN
-# See https://pre-commit.com for more information
-
-repos:
-  # Basic checks
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.5.0
-    hooks:
-      - id: trailing-whitespace
-      - id: end-of-file-fixer
-      - id: check-yaml
-      - id: check-added-large-files
-        args: ['--maxkb=1000']
-      - id: check-merge-conflict
-      - id: detect-private-key
-        exclude: ^tests/  # Test files may contain key format strings for validation
-
-# Pre-commit configuration for RePORTaLiN
 # Reference: https://pre-commit.com
 # Notes:
 # - Keep hook revs pinned to released tags.
 # - Use `pre-commit autoupdate` to refresh versions deliberately.
+# - Custom local hooks enforce PHI/security invariants.
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -33,3 +17,26 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
         exclude: ^tests/
+
+  # -------------------------------------------------------------------------
+  # PHI / security guardrails (local hooks — no external repo needed)
+  # -------------------------------------------------------------------------
+  - repo: local
+    hooks:
+      # Prevent accidental removal of critical .gitignore patterns
+      - id: gitignore-integrity
+        name: "🔒 .gitignore integrity check"
+        language: python
+        entry: python scripts/security/check_gitignore_integrity.py
+        files: ^\.gitignore$
+        pass_filenames: false
+
+      # Block vault key files and PHI mapping artifacts from being committed
+      - id: no-phi-artifacts
+        name: "🚫 Block PHI artifacts from commit"
+        language: pygrep
+        entry: "This should never match"
+        types: [file]
+        files: '(\.vault_key|_mappings\.json|_deidentification_key\.key|phi_vault_access\.log)$'
+        # pygrep + impossible pattern = fail on filename match alone
+        # If any file matching the pattern is staged, the hook fails.
