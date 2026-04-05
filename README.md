@@ -32,7 +32,7 @@ RePORTaLiN is a **single-study, privacy-first, local-first RAG system** for one 
 - **Data Extraction**: Excel to JSONL conversion with validation
 - **PDF Extraction**: Annotated PDF forms to structured JSONL
 - **De-identification**: Advanced PHI/PII detection and pseudonymization with country-specific privacy regulations
-- **Variable Registry**: Deterministic variable catalog with presence flags
+- **Variable Registry**: Provenance-aware variable catalog with rich descriptions, categorical value codes, conditional logic, and source tracking (dictionary / dataset / PDF) *(planned — not yet integrated into the local pipeline)*
 - **Chunking**: Structure-aware chunking for retrieval
 - **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific RAG, grounded retrieval, citations, and deterministic warnings
 - **Security**: Encryption by default, secure key management, and audit trails
@@ -107,7 +107,7 @@ make quickstart
 make quickstart    — Sync deps → full pipeline → launch local stack
 make local         — Launch FastAPI + Streamlit (index must exist)
 
-make pipeline      — Extract → Sanitize → Registry → Chunk
+make pipeline      — Extract → Sanitize → Bundle
 make build-index   — Chunk clean JSONL only
 
 make serve         — FastAPI only  (port 8000)
@@ -198,10 +198,9 @@ RePORTaLiN/
 │   ├── __init__.py
 │   ├── extraction/                 # Unified extraction package
 │   │   ├── load_dictionary.py     # Data dictionary processor
-│   │   ├── extract_dataset.py     # Excel to JSONL extraction
+│   │   ├── dataset_pipeline.py    # Dataset pipeline: extract, sanitize, promote
 │   │   └── extract_pdf_data.py    # Annotated PDF to JSONL extraction
 │   ├── security/                   # PHI sanitizer, PHI gate, zone guard, keyvault
-│   ├── variables/                  # Variable registry, form schemas, matcher
 │   ├── vector_db/                  # Chunking modules (clean_chunker + PDF)
 │   ├── llm/                        # Multi-provider LLM adapters
 │   ├── api/                        # FastAPI query pipeline
@@ -220,8 +219,7 @@ RePORTaLiN/
 │   │   ├── pdf_extractions/      # PDF-to-JSONL extraction output
 │   │   ├── clean/                # De-identified artifacts
 │   │   │   ├── jsonl/            # Sanitized JSONL (datasets, PDFs, dictionary)
-│   │   │   ├── audit/            # PHI audit reports
-│   │   │   └── variables/        # Variable registry + form schemas
+│   │   │   └── audit/            # PHI audit reports
 │   │   ├── chunks/               # Chunked JSONL for indexing
 │   │   ├── index/                # Search indexes (reserved)
 │   │   └── keyvault/             # Encrypted mappings (never in LLM path)
@@ -248,7 +246,7 @@ open _build/html/index.html  # macOS/Linux: xdg-open, Windows: start
 ### Pipeline Execution
 
 ```bash
-# Full pipeline (extract → sanitize → registry → chunk)
+# Full pipeline (extract → sanitize → bundle)
 make pipeline
 
 # Or run directly via Python:
@@ -256,18 +254,17 @@ uv run python main.py --pipeline
 
 # Skip specific steps
 uv run python main.py --skip-dictionary
-uv run python main.py --skip-extraction
+uv run python main.py --skip-datasets
+
+# Process datasets only (extract → sanitize → promote)
+uv run python main.py --process-datasets
 
 # Chunk existing clean JSONL only
 make build-index
 
-# De-identification (runs as part of the pipeline sanitization step)
-uv run python main.py --enable-deidentification --countries US IN ID
-uv run python main.py --enable-deidentification --countries ALL
-
 # Verbose mode (DEBUG level with detailed context — shows file:line in logs)
 uv run python main.py --verbose
-uv run python main.py -v --enable-deidentification --countries IN
+uv run python main.py -v --pipeline
 
 # Get enhanced help
 uv run python main.py --help  # Shows all available options
@@ -416,11 +413,16 @@ This ensures version consistency across:
 ### PHI Sanitization
 
 PHI sanitization runs as part of the full pipeline (`make pipeline`). It uses the
-canonical two-layer approach in `scripts/security/phi_sanitizer.py`:
+canonical multi-phase approach in `scripts/security/phi_sanitizer.py`:
 
-- **Layer 1**: Field-name-aware detection (authoritative for structured data)
-- **Layer 2**: Regex + Presidio sweep for remaining free-text PHI
+- **Phase 1**: File exclusion (skip non-dataset files)
+- **Phase 2**: Column drops (remove high-risk columns by pattern)
+- **Phase 3**: Sequential tokenization (subject IDs → stable `SUBJ-0001` tokens)
+- **Phase 4**: Field-name-aware pseudonymization (authoritative for structured data)
+- **Phase 5**: Date jittering, age capping, DOB/mortality masking
+- **Phase 6**: Regex + optional Presidio sweep for remaining free-text PHI
 
+All rules are defined centrally in `scripts/security/phi_rules.py`.
 Mapping artifacts are encrypted via AES-256-GCM and stored under `output/{STUDY}/keyvault/`.
 
 ## Troubleshooting
@@ -492,7 +494,9 @@ We welcome contributions! To contribute:
 
 ### Quick: Adding PHI Patterns
 
-Add new PHI detection patterns to `scripts/security/phi_sanitizer.py`. See the [Contributing Guide](docs/sphinx/developer_guide/contributing.rst) for details.
+Add new PHI detection patterns and field rules to `scripts/security/phi_rules.py`.
+The sanitizer (`scripts/security/phi_sanitizer.py`) consumes these rules automatically.
+See the [Contributing Guide](docs/sphinx/developer_guide/contributing.rst) for details.
 
 ## License
 
@@ -534,7 +538,7 @@ RePORTaLiN is built for one already-existing study under `data/raw/{STUDY_NAME}/
 - Extracts tabular datasets, study PDFs, and dictionary mappings
 - Sanitizes sensitive dataset output before any retrieval/indexing step
 - Writes processed artifacts under `output/{STUDY_NAME}/...`
-- Builds a variable registry and form schemas
+- Builds a provenance-aware variable registry (JSONL + rich JSON)
 - Chunks clean evidence and builds a study-scoped FAISS index
 - Serves retrieval-backed answers through API and UI
 
@@ -542,7 +546,7 @@ RePORTaLiN is built for one already-existing study under `data/raw/{STUDY_NAME}/
 
 - **Mode:** single-study only
 - **Deployment style:** local-first
-- **LLM providers:** OpenAI, Anthropic, Google, Ollama, LlamaCpp
+- **LLM providers:** OpenAI, Anthropic, Google, Ollama
 - **PHI jurisdiction support in the active runtime:** India (`IN`) and United States (`US`)
 - **Security model:** privacy-first with encrypted keyvault mappings and audit output
 
@@ -649,7 +653,7 @@ RePORTaLiN/
 │   ├── __init__.py
 │   ├── artifact_versions.py
 │   ├── extraction/
-│   │   ├── extract_dataset.py
+│   │   ├── dataset_pipeline.py
 │   │   ├── extract_pdf_data.py
 │   │   └── load_dictionary.py
 │   ├── security/
@@ -686,8 +690,10 @@ LLM_PROVIDER=
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 GOOGLE_API_KEY=
+VLLM_API_KEY=
+VLLM_BASE_URL=
+VLLM_MODEL=
 OLLAMA_BASE_URL=
-GGUF_MODEL_PATH=
 STUDY_NAME=
 PHI_JURISDICTION=
 LOG_LEVEL=

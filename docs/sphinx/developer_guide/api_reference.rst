@@ -52,7 +52,7 @@ Dictionary Loading
 Dataset Extraction
 ~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.extraction.extract_dataset
+.. automodule:: scripts.extraction.dataset_pipeline
    :members:
    :undoc-members:
    :show-inheritance:
@@ -92,10 +92,10 @@ PHI Rules
    :undoc-members:
    :show-inheritance:
 
-Zone Guard
-~~~~~~~~~~
+Secure Environment (Zone Guard)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.security.zone_guard
+.. automodule:: scripts.security.secure_env
    :members:
    :undoc-members:
    :show-inheritance:
@@ -103,34 +103,15 @@ Zone Guard
 Keyvault
 ~~~~~~~~
 
-.. automodule:: scripts.security.keyvault
+.. automodule:: scripts.security.vault
    :members:
    :undoc-members:
    :show-inheritance:
 
-Variable and Schema Modules
----------------------------
+Auth Utilities
+~~~~~~~~~~~~~~
 
-Registry Builder
-~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.variables.registry_builder
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Variable Matcher
-~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.variables.variable_matcher
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Form Schema Builder
-~~~~~~~~~~~~~~~~~~~
-
-.. automodule:: scripts.variables.form_schema_builder
+.. automodule:: scripts.security.auth_utils
    :members:
    :undoc-members:
    :show-inheritance:
@@ -191,6 +172,22 @@ Base Adapter
 ~~~~~~~~~~~~
 
 .. automodule:: scripts.llm.base_adapter
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Provider Utilities
+~~~~~~~~~~~~~~~~~~
+
+.. automodule:: scripts.llm._provider_utils
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+LLM Client
+~~~~~~~~~~
+
+.. automodule:: scripts.llm.llm_client
    :members:
    :undoc-members:
    :show-inheritance:

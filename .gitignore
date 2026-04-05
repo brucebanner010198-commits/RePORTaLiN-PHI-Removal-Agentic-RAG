@@ -282,7 +282,9 @@ docs/.vision/**
 *.md
 !README.md
 !docs/*.md
-!.github/instructions/*.md
+
+# GitHub instructions (local copilot config — not tracked)
+.github/instructions/
 
 # Temporary documentation files
 FIXES.md

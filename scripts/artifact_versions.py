@@ -18,8 +18,8 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 __all__ = [
-    "ArtifactVersionError",
     "VERSIONS",
+    "ArtifactVersionError",
     "get_version",
     "snapshot_versions",
     "validate_versions",
@@ -35,7 +35,6 @@ class ArtifactVersionError(ValueError):
 _VERSIONS: dict[str, str] = {
     # --- Data schemas ---
     "clean_jsonl_schema": "1.0.0",  # De-identified dataset JSONL record shape
-    "variable_registry_schema": "1.0.0",  # variables.jsonl record shape
     # --- Pipeline strategies ---
     "chunking_strategy": "1.0.0",  # clean chunker logic + chunk_id contract
     # --- LLM / prompt contracts ---

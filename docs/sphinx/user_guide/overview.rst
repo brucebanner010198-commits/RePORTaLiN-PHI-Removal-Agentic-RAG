@@ -17,7 +17,7 @@ under ``data/raw/{STUDY_NAME}/`` and provides:
 * **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific RAG, grounded retrieval, citations, and deterministic warnings
 * **Security**: Encryption by default, secure key management, zone guards, and audit trails
 
-The **user** provides the LLM (OpenAI, Anthropic, Google, Ollama, LlamaCpp).
+The **user** provides the LLM (OpenAI, Anthropic, Google, Ollama).
 The **system** provides extraction, sanitization, registry, chunking, vector DB,
 retrieval, grounding, and deterministic warnings for the one active study.
 

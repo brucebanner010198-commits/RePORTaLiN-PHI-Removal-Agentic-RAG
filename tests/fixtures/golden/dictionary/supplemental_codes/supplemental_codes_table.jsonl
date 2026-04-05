@@ -1,4 +1,0 @@
-{"Variable":"SEX","Code":"M","CodeLabel":"Male","Table":"Enrollment","__sheet__":"supplemental_codes","__table__":"supplemental_codes_table","__source_file__":"supplemental_codes.csv"}
-{"Variable":"SEX","Code":"F","CodeLabel":"Female","Table":"Enrollment","__sheet__":"supplemental_codes","__table__":"supplemental_codes_table","__source_file__":"supplemental_codes.csv"}
-{"Variable":"SITE","Code":"Site_A","CodeLabel":"Primary Site","Table":"Enrollment","__sheet__":"supplemental_codes","__table__":"supplemental_codes_table","__source_file__":"supplemental_codes.csv"}
-{"Variable":"SITE","Code":"Site_B","CodeLabel":"Secondary Site","Table":"Enrollment","__sheet__":"supplemental_codes","__table__":"supplemental_codes_table","__source_file__":"supplemental_codes.csv"}

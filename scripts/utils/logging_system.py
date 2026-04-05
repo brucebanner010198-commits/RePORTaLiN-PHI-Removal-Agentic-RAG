@@ -36,31 +36,31 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "setup_logging",
-    "setup_logger",
-    "reset_logging",
-    "get_logger",
-    "get_log_file_path",
-    "get_verbose_logger",
-    "cleanup_old_logs",
-    "debug",
-    "info",
-    "warning",
-    "error",
-    "critical",
-    "success",
-    "exception",
-    "step_progress",
-    "log_errors",
-    "log_time",
-    "log_execution_time",
-    "get_phi_audit_logger",
-    "phi_audit_event",
-    "SUCCESS",
     "MODULE_CATEGORY_MAP",
-    "VerboseLogger",
+    "SUCCESS",
     "CustomFormatter",
     "JSONFormatter",
+    "VerboseLogger",
+    "cleanup_old_logs",
+    "critical",
+    "debug",
+    "error",
+    "exception",
+    "get_log_file_path",
+    "get_logger",
+    "get_phi_audit_logger",
+    "get_verbose_logger",
+    "info",
+    "log_errors",
+    "log_execution_time",
+    "log_time",
+    "phi_audit_event",
+    "reset_logging",
+    "setup_logger",
+    "setup_logging",
+    "step_progress",
+    "success",
+    "warning",
 ]
 
 SUCCESS = 25
@@ -73,7 +73,7 @@ _logger_lock = threading.Lock()
 _phi_audit_logger: logging.Logger | None = None
 _phi_audit_lock = threading.Lock()
 
-_verbose_logger: VerboseLogger | None = None  # type: ignore[name-defined]
+_verbose_logger: VerboseLogger | None = None
 
 MODULE_CATEGORY_MAP = {
     "scripts.extraction.extract_dataset": "data_cleaning_and_processing",
@@ -84,6 +84,7 @@ MODULE_CATEGORY_MAP = {
     "scripts.vector_db.clean_chunker": "RAG/data_ingestion",
     "scripts.vector_db.embedder": "RAG/data_ingestion",
     "scripts.rag.evidence_retriever": "RAG/retrieval",
+    "scripts.llm": "llm_operations",
     "scripts.api.app": "api",
     "app.main": "app",
     "__main__": "main",
@@ -171,10 +172,12 @@ class VerboseLogger:
             return
         with suppress(Exception):
             indent = "  " * self._indent
-            self.log.debug(f"{indent}{prefix}{message}")
+            self.log.debug("%s%s%s", indent, prefix, message)
 
     class _ContextManager:
-        def __init__(self, vlog: "VerboseLogger", prefix: str, header: str, footer: str | None = None):
+        def __init__(
+            self, vlog: VerboseLogger, prefix: str, header: str, footer: str | None = None
+        ):
             self.vlog = vlog
             self.prefix = prefix
             self.header = header
@@ -218,17 +221,15 @@ class VerboseLogger:
             self.detail(f"{label}: {', '.join(shown)}")
 
 
-
 def _resolve_log_level(log_level: str | None) -> int:
     """Resolve a user/environment log-level string to a numeric level."""
-    configured = (log_level or os.getenv("LOG_LEVEL", "INFO")).upper().strip()
+    configured = (log_level or os.getenv("LOG_LEVEL") or "INFO").upper().strip()
     if not hasattr(logging, configured):
         raise ValueError(f"Invalid log level: {configured}")
     value = getattr(logging, configured)
     if not isinstance(value, int):
         raise ValueError(f"Invalid log level: {configured}")
     return value
-
 
 
 def _get_log_category(module_name: str) -> str:
@@ -239,7 +240,6 @@ def _get_log_category(module_name: str) -> str:
         if module_name.startswith(module_prefix + "."):
             return category
     return "main"
-
 
 
 def _get_log_directory(
@@ -257,13 +257,11 @@ def _get_log_directory(
     return log_dir
 
 
-
 def _append_log_path(msg: str, include_log_path: bool) -> str:
     """Append the current log-file path to a user-facing message when requested."""
     if include_log_path and _log_file_path:
         return f"{msg}\nFor more details, check the log file at: {_log_file_path}"
     return msg
-
 
 
 def setup_logging(
@@ -298,7 +296,9 @@ def setup_logging(
         log_dir = _get_log_directory(category, use_category=resolved_verbose)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         if resolved_verbose:
-            module_simple_name = module_name.split(".")[-1] if module_name != "__main__" else "reportalin_main"
+            module_simple_name = (
+                module_name.split(".")[-1] if module_name != "__main__" else "reportalin_main"
+            )
             log_file = log_dir / f"{module_simple_name}_{timestamp}.log"
         else:
             log_file = log_dir / f"reportalin_{timestamp}.log"
@@ -353,7 +353,6 @@ def setup_logging(
         return logger
 
 
-
 def reset_logging() -> None:
     """Reset main and PHI audit logger state. Primarily for tests."""
     global _logger, _log_file_path, _phi_audit_logger, _verbose_logger
@@ -374,7 +373,6 @@ def reset_logging() -> None:
     _verbose_logger = None
 
 
-
 def setup_logger(
     name: str = "reportalin",
     log_level: int = logging.INFO,
@@ -392,7 +390,6 @@ def setup_logger(
     )
 
 
-
 def get_logger(name: str | None = None) -> logging.Logger:
     """Return the root application logger or a child logger."""
     root = _logger if _logger is not None else setup_logging()
@@ -403,11 +400,9 @@ def get_logger(name: str | None = None) -> logging.Logger:
     return root.getChild(name)
 
 
-
 def get_log_file_path() -> str | None:
     """Return the current main log-file path if initialized."""
     return _log_file_path
-
 
 
 def get_phi_audit_logger(
@@ -434,7 +429,7 @@ def get_phi_audit_logger(
         logger.propagate = False
         logger.handlers.clear()
 
-        logs_root = log_dir or os.getenv("LOG_DIR", ".logs")
+        logs_root = log_dir or os.getenv("LOG_DIR") or ".logs"
         audit_dir = Path(logs_root) / "RePORTaLiN" / "security"
         audit_dir.mkdir(parents=True, exist_ok=True)
         audit_file = audit_dir / "phi_audit.log"
@@ -454,13 +449,14 @@ def get_phi_audit_logger(
             console = logging.StreamHandler(sys.stdout)
             console.setLevel(logging.DEBUG)
             console.setFormatter(
-                CustomFormatter("%(asctime)s [PHI-AUDIT] %(levelname)s: %(message)s", datefmt="%H:%M:%S")
+                CustomFormatter(
+                    "%(asctime)s [PHI-AUDIT] %(levelname)s: %(message)s", datefmt="%H:%M:%S"
+                )
             )
             logger.addHandler(console)
 
         _phi_audit_logger = logger
         return logger
-
 
 
 def phi_audit_event(
@@ -504,7 +500,6 @@ def phi_audit_event(
             findings or [],
             extra={"extra": extra},
         )
-
 
 
 def cleanup_old_logs(
@@ -607,35 +602,28 @@ def cleanup_old_logs(
     }
 
 
-
 def debug(msg: str, *args: Any, **kwargs: Any) -> None:
     get_logger().debug(msg, *args, **kwargs)
-
 
 
 def info(msg: str, *args: Any, **kwargs: Any) -> None:
     get_logger().info(msg, *args, **kwargs)
 
 
-
 def warning(msg: str, *args: Any, include_log_path: bool = False, **kwargs: Any) -> None:
     get_logger().warning(_append_log_path(msg, include_log_path), *args, **kwargs)
-
 
 
 def error(msg: str, *args: Any, include_log_path: bool = True, **kwargs: Any) -> None:
     get_logger().error(_append_log_path(msg, include_log_path), *args, **kwargs)
 
 
-
 def critical(msg: str, *args: Any, include_log_path: bool = True, **kwargs: Any) -> None:
     get_logger().critical(_append_log_path(msg, include_log_path), *args, **kwargs)
 
 
-
 def success(msg: str, *args: Any, **kwargs: Any) -> None:
     get_logger().log(SUCCESS, msg, *args, **kwargs)
-
 
 
 def exception(msg: str, *args: Any, include_log_path: bool = True, **kwargs: Any) -> None:
@@ -643,15 +631,14 @@ def exception(msg: str, *args: Any, include_log_path: bool = True, **kwargs: Any
     get_logger().error(_append_log_path(msg, include_log_path), *args, **kwargs)
 
 
-
 def step_progress(msg: str, *args: Any, **kwargs: Any) -> None:
     get_logger().log(SUCCESS, msg, *args, **kwargs)
 
 
-
 def log_errors(logger_name: str | None = None, reraise: bool = True):
     """Decorator that logs exceptions with stack traces and optional re-raise."""
-    def decorator(func: Callable) -> Callable:
+
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any):
             logger = get_logger(logger_name or func.__module__)
@@ -662,14 +649,16 @@ def log_errors(logger_name: str | None = None, reraise: bool = True):
                 if reraise:
                     raise
                 return None
-        return wrapper
-    return decorator
 
+        return wrapper
+
+    return decorator
 
 
 def log_time(logger_name: str | None = None, level: int = logging.INFO):
     """Decorator that logs function execution time."""
-    def decorator(func: Callable) -> Callable:
+
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any):
             logger = get_logger(logger_name or func.__module__)
@@ -681,9 +670,11 @@ def log_time(logger_name: str | None = None, level: int = logging.INFO):
                 return result
             except Exception as exc:
                 elapsed = time.time() - start_time
-                logger.error("%s failed after %.2fs: %s", func.__name__, elapsed, exc, exc_info=True)
+                logger.exception("%s failed after %.2fs: %s", func.__name__, elapsed, exc)
                 raise
+
         return wrapper
+
     return decorator
 
 
@@ -696,15 +687,13 @@ def log_execution_time(operation_name: str, logger_name: str | None = None):
         yield
         logger.info("%s completed in %.2fs", operation_name, time.time() - start_time)
     except Exception as exc:
-        logger.error(
+        logger.exception(
             "%s failed after %.2fs: %s",
             operation_name,
             time.time() - start_time,
             exc,
-            exc_info=True,
         )
         raise
-
 
 
 def get_verbose_logger() -> VerboseLogger:

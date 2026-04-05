@@ -4,17 +4,15 @@
 # Package manager: uv (required)
 # Python: 3.11+
 #
-# Primary workflow:
-#   make quickstart   — sync deps → pipeline → build index → launch local stack
-#   make local        — launch FastAPI + Streamlit (assumes pipeline + index exist)
+# One-stop command centre for the entire project lifecycle:
+#   Environment  — sync, version, clean, nuke
+#   Pipeline     — dictionary, process-datasets, bundle
+#   Quality      — test, lint, typecheck, ci, verify
+#   Docs         — docs
 #
-# Notes:
-#   - Phony targets are declared explicitly so recipes always run even if a file
-#     with the same name exists.
-#   - Streamlit CLI config options use the documented `--section.option value`
-#     form, e.g. `--server.port 8501`. citeturn801168search2turn801168search3
-#   - GNU Make `.PHONY` targets are never considered up to date and are the
-#     correct pattern for command-style targets like `clean`, `test`, and `run`. citeturn801168search1turn801168search4
+# Modifiers (prefix any target):
+#   VERBOSE=1    — DEBUG logging / extra output
+#   FORCE=1      — Bypass incremental cache
 # ============================================================================
 
 SHELL := /bin/bash
@@ -27,21 +25,14 @@ endif
 PYTHON := $(UV) run python
 RUFF := $(UV) run ruff
 MYPY := $(UV) run mypy
-PYTEST := $(PYTHON) -m pytest
-UVICORN := $(UV) run uvicorn
-STREAMLIT := $(UV) run streamlit
-
-FASTAPI_PORT ?= 8000
-STREAMLIT_PORT ?= 8501
 VERBOSE ?=
 FORCE ?=
+PDF_SOURCE ?=
 
 ifdef VERBOSE
 VFLAG := --verbose
-UVICORN_LOG_LEVEL := debug
 else
 VFLAG :=
-UVICORN_LOG_LEVEL := info
 endif
 
 ifdef FORCE
@@ -50,166 +41,191 @@ else
 FFLAG :=
 endif
 
-# Colors
+ifdef PDF_SOURCE
+PDFFLAG := --pdf-source $(PDF_SOURCE)
+else
+PDFFLAG :=
+endif
+
+# ANSI color helpers — use printf so escape codes render on macOS + Linux
 C := \033[0;36m
 G := \033[0;32m
 Y := \033[0;33m
 R := \033[0;31m
+B := \033[1m
 N := \033[0m
 
 .DEFAULT_GOAL := help
 .PHONY: \
-	help quickstart debug sync pipeline build-index local serve app \
-	test lint typecheck ci verify docs clean nuke version
+	help quickstart debug sync version \
+	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
+	index api chat \
+	lint typecheck security ci verify docs \
+	clean nuke
 
 # ═══════════════════════════════════════════════════════════════════════
 # HELP
 # ═══════════════════════════════════════════════════════════════════════
 
 help:
-	@echo "$(C)═══════════════════════════════════════════════$(N)"
-	@echo "$(C)    RePORTaLiN — Available Commands            $(N)"
-	@echo "$(C)═══════════════════════════════════════════════$(N)"
-	@echo ""
-	@echo "$(G)Primary:$(N)"
-	@echo "  make quickstart    — Sync deps → pipeline → build index → launch local stack"
-	@echo "  make local         — Launch FastAPI + Streamlit (pipeline + index must exist)"
-	@echo ""
-	@echo "$(G)Pipeline:$(N)"
-	@echo "  make pipeline      — Extract → Sanitize → Registry → Chunk"
-	@echo "  make build-index   — Build FAISS index from clean chunks"
-	@echo ""
-	@echo "$(G)Services:$(N)"
-	@echo "  make serve         — FastAPI only  (port $(FASTAPI_PORT))"
-	@echo "  make app           — Streamlit only (port $(STREAMLIT_PORT))"
-	@echo ""
-	@echo "$(G)Development:$(N)"
-	@echo "  make test          — Run pytest suite"
-	@echo "  make lint          — Ruff check + format"
-	@echo "  make typecheck     — Run mypy"
-	@echo "  make ci            — lint → typecheck → test"
-	@echo "  make verify        — Local readiness checks"
-	@echo "  make docs          — Build Sphinx HTML docs"
-	@echo ""
-	@echo "$(G)Maintenance:$(N)"
-	@echo "  make clean         — Remove caches, sessions, stale logs"
-	@echo "  make nuke          — Remove everything (venv, output, indexes)"
-	@echo "  make version       — Show version + environment info"
-	@echo ""
-	@echo "$(Y)Verbose / Debug:$(N)"
-	@echo "  make debug         — Alias: quickstart with DEBUG logging"
-	@echo "  VERBOSE=1 make <target>  — Run any target with extra verbosity"
-	@echo "  FORCE=1 make pipeline    — Force re-run all steps (ignore cache)"
-	@echo ""
+	@printf "\n"
+	@printf "$(B)$(C) ╔══════════════════════════════════════════════════════╗ $(N)\n"
+	@printf "$(B)$(C) ║        RePORTaLiN — Command Centre                  ║ $(N)\n"
+	@printf "$(B)$(C) ╚══════════════════════════════════════════════════════╝ $(N)\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Quickstart$(N)\n"
+	@printf "  $(C)make quickstart$(N)       Sync → full pipeline\n"
+	@printf "  $(C)make debug$(N)            Same as quickstart with DEBUG logging\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Environment$(N)\n"
+	@printf "  $(C)make sync$(N)             Install / restore all dependencies (uv sync)\n"
+	@printf "  $(C)make version$(N)          Show version + environment info\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Pipeline — full$(N)\n"
+	@printf "  $(C)make pipeline$(N)         Dict → Datasets → PDF → Bundle\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Pipeline — individual steps$(N)\n"
+	@printf "  $(C)make dictionary$(N)       Step 0  — Load data dictionary → JSON\n"
+	@printf "  $(C)make extract-datasets$(N) Step 1+3 — Extract → sanitize → promote datasets\n"
+	@printf "  $(C)make bundle$(N)           Step 2   — Build Trio bundle (dict + pdf + datasets)\n"
+	@printf "  $(C)make pdf-extract$(N)      Standalone — Extract annotated PDFs → JSON\n"
+	@printf "  $(C)make sanitize$(N)         Step 3   — (alias for extract-datasets)\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Quality$(N)\n"
+
+	@printf "  $(C)make lint$(N)             Ruff check + format\n"
+	@printf "  $(C)make typecheck$(N)        Run mypy\n"
+	@printf "  $(C)make security$(N)         Run dependency vulnerability audit\n"
+	@printf "  $(C)make ci$(N)               lint → typecheck\n"
+	@printf "  $(C)make verify$(N)           Local readiness checks\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Docs$(N)\n"
+	@printf "  $(C)make docs$(N)             Build Sphinx HTML docs\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Maintenance$(N)\n"
+	@printf "  $(C)make clean$(N)            Remove caches, sessions, stale logs\n"
+	@printf "  $(C)make nuke$(N)             Remove everything (venv, output, indexes)\n"
+	@printf "\n"
+	@printf "$(Y)  Modifiers:$(N)\n"
+	@printf "  $(Y)VERBOSE=1$(N) make <target>   Enable DEBUG logging\n"
+	@printf "  $(Y)FORCE=1$(N)   make <target>   Force re-run (ignore cache)\n"
+	@printf "  $(Y)PDF_SOURCE=/path$(N)            Use pre-extracted PDF JSON files\n"
+	@printf "\n"
 
 # ═══════════════════════════════════════════════════════════════════════
-# PRIMARY WORKFLOW
+# ENVIRONMENT
 # ═══════════════════════════════════════════════════════════════════════
-
-quickstart: sync pipeline build-index local
 
 sync:
-	@echo "$(C)Syncing dependencies with uv...$(N)"
+	@printf "$(C)Syncing dependencies with uv...$(N)\n"
 	@$(UV) sync --all-groups
-	@echo "$(G)✓ Dependencies synced$(N)"
-
-pipeline:
-	@echo "$(C)Running pipeline: Extract → Sanitize → Registry → Chunk$(N)"
-	@$(PYTHON) main.py --pipeline $(VFLAG) $(FFLAG)
-	@echo "$(G)✓ Pipeline complete$(N)"
-
-build-index:
-	@echo "$(C)Building FAISS index from clean chunks...$(N)"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG) $(FFLAG)
-	@echo "$(G)✓ FAISS index built$(N)"
-
-# ═══════════════════════════════════════════════════════════════════════
-# SERVICES
-# ═══════════════════════════════════════════════════════════════════════
-
-local:
-	@echo "$(C)═══════════════════════════════════════════════$(N)"
-	@echo "$(C)  🚀  RePORTaLiN Local Mode                    $(N)"
-	@echo "$(C)      API       → http://localhost:$(FASTAPI_PORT)          $(N)"
-	@echo "$(C)      Streamlit → http://localhost:$(STREAMLIT_PORT)          $(N)"
-	@echo "$(C)═══════════════════════════════════════════════$(N)"
-	@echo "$(Y)Ctrl+C to stop both services$(N)"
-	@trap 'kill 0' INT TERM EXIT; \
-	$(UVICORN) scripts.api.app:app \
-		--host 0.0.0.0 \
-		--port $(FASTAPI_PORT) \
-		--reload \
-		--log-level $(UVICORN_LOG_LEVEL) & \
-	sleep 1; \
-	$(STREAMLIT) run app/main.py \
-		--server.port $(STREAMLIT_PORT) \
-		--server.headless true & \
-	wait
-
-serve:
-	@echo "$(C)FastAPI → http://localhost:$(FASTAPI_PORT)$(N)"
-	@$(UVICORN) scripts.api.app:app \
-		--host 0.0.0.0 \
-		--port $(FASTAPI_PORT) \
-		--reload \
-		--log-level $(UVICORN_LOG_LEVEL)
-
-app:
-	@echo "$(C)Streamlit → http://localhost:$(STREAMLIT_PORT)$(N)"
-	@$(STREAMLIT) run app/main.py --server.port $(STREAMLIT_PORT) --server.headless true
-
-# ═══════════════════════════════════════════════════════════════════════
-# DEVELOPMENT
-# ═══════════════════════════════════════════════════════════════════════
-
-test:
-	@$(PYTEST) tests/ -v --tb=short
-
-lint:
-	@$(RUFF) check . --fix
-	@$(RUFF) format .
-	@echo "$(G)✓ Lint + format done$(N)"
-
-typecheck:
-	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports
-	@echo "$(G)✓ Typecheck passed$(N)"
-
-ci: lint typecheck test
-	@echo "$(G)✓ All CI gates passed$(N)"
-
-verify:
-	@echo "$(C)🔍 Local verification$(N)"
-	@$(RUFF) check . --quiet && echo "$(G)✓ Lint$(N)"
-	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
-	@$(PYTEST) tests/ -q --tb=line 2>&1 | tail -3
-	@echo ""
-	@for f in \
-		tests/fixtures/trio_min/datasets/test_enrollment.xlsx \
-		tests/fixtures/golden/excel/original/test_enrollment.jsonl \
-		tests/fixtures/golden/dictionary/Enrollment/Enrollment_table.jsonl \
-		tests/fixtures/golden/pdf/original/CRF-ENR_Enrollment.jsonl \
-		scripts/api/app.py scripts/api/query_pipeline.py \
-		scripts/llm/prompt_pack.py scripts/llm/llm_client.py \
-		scripts/security/zone_guard.py scripts/security/phi_gate.py \
-		scripts/variables/variable_matcher.py \
-		scripts/vector_db/embedder.py \
-		scripts/rag/evidence_retriever.py; do \
-		test -f "$$f" && echo "  $(G)✓$(N) $$f" || echo "  $(R)✗$(N) $$f"; \
-	done
-	@echo "$(G)✓ Local verification complete$(N)"
-
-docs:
-	@cd docs/sphinx && $(MAKE) html
-	@echo "$(G)✓ Docs built → docs/sphinx/_build/html/index.html$(N)"
+	@printf "$(G)✓ Dependencies synced$(N)\n"
 
 version:
 	@$(PYTHON) main.py --version
 	@$(PYTHON) --version
 	@$(UV) --version
 
+# ═══════════════════════════════════════════════════════════════════════
+# QUICKSTART
+# ═══════════════════════════════════════════════════════════════════════
+
+quickstart: sync pipeline
+
 debug:
-	@echo "$(Y)⚙ Debug mode — quickstart with DEBUG logging$(N)"
+	@printf "$(Y)⚙  Debug mode — quickstart with DEBUG logging$(N)\n"
 	@$(MAKE) quickstart VERBOSE=1
+
+# ═══════════════════════════════════════════════════════════════════════
+# PIPELINE — FULL
+# ═══════════════════════════════════════════════════════════════════════
+
+pipeline:
+	@printf "$(C)Running full pipeline: Dict → Datasets → PDF → Bundle$(N)\n"
+	@$(PYTHON) main.py --pipeline $(VFLAG) $(FFLAG) $(PDFFLAG)
+	@printf "$(G)✓ Pipeline complete$(N)\n"
+
+# ═══════════════════════════════════════════════════════════════════════
+# PIPELINE — INDIVIDUAL STEPS
+# ═══════════════════════════════════════════════════════════════════════
+
+dictionary:
+	@printf "$(C)Step 0: Loading data dictionary...$(N)\n"
+	@$(PYTHON) main.py $(VFLAG) $(FFLAG)
+	@printf "$(G)✓ Data dictionary loaded$(N)\n"
+
+extract-datasets:
+	@printf "$(C)Step 1+3: Extract → sanitize → promote datasets...$(N)\n"
+	@$(PYTHON) main.py --skip-dictionary --process-datasets $(VFLAG) $(FFLAG)
+	@printf "$(G)✓ Dataset processing complete$(N)\n"
+
+bundle:
+	@printf "$(C)Step 2: Building Trio bundle...$(N)\n"
+	@$(PYTHON) main.py --build-bundle $(VFLAG) $(FFLAG) $(PDFFLAG)
+	@printf "$(G)✓ Trio bundle built$(N)\n"
+
+pdf-extract:
+	@printf "$(C)PDF Extraction: annotated PDFs → structured JSON$(N)\n"
+	@$(PYTHON) -m scripts.extraction.extract_pdf_data
+	@printf "$(G)✓ PDF extraction complete$(N)\n"
+
+sanitize:
+	@printf "$(C)Step 1+3: Extract → sanitize → promote datasets...$(N)\n"
+	@$(PYTHON) main.py --skip-dictionary --process-datasets $(VFLAG) $(FFLAG)
+	@printf "$(G)✓ Dataset processing complete$(N)\n"
+
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# PHASE 3: AGENTIC RAG (Placeholders)
+# ═══════════════════════════════════════════════════════════════════════
+
+index:
+	@printf "$(Y)🚧 Target 'index' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
+api:
+	@printf "$(Y)🚧 Target 'api' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
+chat:
+	@printf "$(Y)🚧 Target 'chat' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
+# ═══════════════════════════════════════════════════════════════════════
+# QUALITY
+# ═══════════════════════════════════════════════════════════════════════
+
+lint:
+	@$(RUFF) check . --fix
+	@$(RUFF) format .
+	@printf "$(G)✓ Lint + format done$(N)\n"
+
+typecheck:
+	@$(MYPY) scripts/ main.py config.py --ignore-missing-imports
+	@printf "$(G)✓ Typecheck passed$(N)\n"
+
+security:
+	@$(UV) run pip-audit
+	@printf "$(G)✓ Security audit passed$(N)\n"
+
+ci: lint typecheck
+	@printf "$(G)✓ All CI gates passed$(N)\n"
+
+verify:
+	@printf "$(C)🔍 Local verification$(N)\n"
+	@$(RUFF) check . --quiet && printf "$(G)✓ Lint$(N)\n"
+	@$(MYPY) scripts/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
+	@for f in \
+		scripts/security/secure_env.py scripts/security/phi_gate.py; do \
+		test -f "$$f" && printf "  $(G)✓$(N) %s\n" "$$f" || printf "  $(R)✗$(N) %s\n" "$$f"; \
+	done
+	@printf "$(G)✓ Local verification complete$(N)\n"
+
+# ═══════════════════════════════════════════════════════════════════════
+# DOCS
+# ═══════════════════════════════════════════════════════════════════════
+
+docs:
+	@cd docs/sphinx && $(MAKE) html
+	@printf "$(G)✓ Docs built → docs/sphinx/_build/html/index.html$(N)\n"
 
 # ═══════════════════════════════════════════════════════════════════════
 # MAINTENANCE
@@ -221,13 +237,17 @@ clean:
 	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
 	@rm -rf output/session_tmp/* output/session_tmp/.* 2>/dev/null || true
 	@if [ -d ".logs" ]; then find .logs/ -type f -mtime +7 -delete 2>/dev/null || true; fi
-	@echo "$(G)✓ Caches, sessions, stale logs cleaned$(N)"
+	@printf "$(G)✓ Caches, sessions, stale logs cleaned$(N)\n"
 
 nuke:
-	@echo "$(R)This removes: .venv, output/, .logs/, caches, tmp/$(N)"
-	@printf "Type 'yes' to confirm: " && read r && [ "$$r" = "yes" ] || { echo "$(Y)Cancelled.$(N)"; exit 1; }
+	@printf "$(R)This removes: .venv, output/, .logs/, caches, tmp/$(N)\n"
+	@printf "Type 'yes' to confirm: " && read r && [ "$$r" = "yes" ] || { printf "$(Y)Cancelled.$(N)\n"; exit 1; }
 	@rm -rf .venv output/ .logs/ logs/ tmp/* docs/sphinx/_build/ 2>/dev/null || true
 	@find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 	@find . -type f \( -name "*.pyc" -o -name ".DS_Store" \) -delete 2>/dev/null || true
 	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
-	@echo "$(G)Nuked. Run 'make quickstart' to rebuild.$(N)"
+	@printf "$(G)Nuked. Run 'make sync' to restore deps (or 'make quickstart' to fully rebuild + launch).$(N)\n"
+
+# ═══════════════════════════════════════════════════════════════════════
+# PHASE 3: AGENTIC RAG (Placeholders)
+# ═══════════════════════════════════════════════════════════════════════

@@ -1,421 +1,201 @@
 Data Pipeline
 =============
 
-The RePORTaLiN pipeline processes clinical trial data through three main stages:
+RePORTaLiN processes clinical study data through a **6-phase pipeline**:
 
-1. Dictionary Loading
-2. Data Extraction
-3. De-identification
+1. **Extract** — Dictionary, dataset, and PDF extraction
+2. **Sanitize** — PHI de-identification with encrypted keyvault
+3. **Chunk** — Text chunking for retrieval
+4. **Index** — FAISS vector indexing
+5. **Retrieve** — Evidence retrieval from vector store
+6. **Answer** — LLM-grounded response generation
 
-This document provides detailed information about each stage.
+.. contents:: On this page
+   :local:
+   :depth: 2
 
 Pipeline Architecture
 ---------------------
 
 .. code-block:: text
 
-   ┌─────────────────────────┐
-   │  Data Dictionary        │
-   │  (Excel / CSV Files)    │
-   └──────────┬──────────────┘
-              │
-              ▼
-   ┌─────────────────────────┐
-   │  Stage 1:               │
-   │  Dictionary Extraction  │
-   │  (load_dictionary)      │
-   └──────────┬──────────────┘
-              │
-              ▼
-   ┌─────────────────────┐      ┌─────────────────┐
-   │  Annotated PDFs     │      │  Excel Datasets │
-   └──────────┬──────────┘      └────────┬────────┘
-              │                          │
-              └──────────┬───────────────┘
-                         ▼
-              ┌─────────────────────┐
-              │  Stage 2:           │
-              │  Extract Data       │
-              │  (extract_data)     │
-              └──────────┬──────────┘
-                         │
-                         ▼
-              ┌─────────────────────┐
-              │  Stage 3:           │
-              │  De-identify        │
-              │  (deidentify)       │
-              └──────────┬──────────┘
-                         │
-                         ▼
-              ┌─────────────────────┐
-              │  Output:            │
-              │  Clean, De-ID Data  │
-              └─────────────────────┘
-
-Stage 1: Dictionary and Mapping Extraction
--------------------------------------------
-
-Purpose
-~~~~~~~
-
-Discover, parse, and normalise all data dictionary and mapping files for the
-selected study.  Outputs are structured JSONL artifacts used by later pipeline
-stages (variable registry, form schemas, answer grounding).
-
-Input
-~~~~~
-
-All supported tabular files found under the study's dictionary directory:
-
-* **Source path:** ``data/raw/{STUDY_NAME}/data_dictionary/``
-* **Supported formats:** ``.xlsx``, ``.xls``, ``.csv``
-
-The loader discovers files automatically — no manual file list is needed.
-
-Process
-~~~~~~~
-
-1. Auto-discover every supported file in the dictionary directory
-2. For each Excel file: read every sheet, detect multi-table boundaries,
-   extract each table with deduplicated column headers
-3. For each CSV file: read rows, deduplicate column names
-4. Inject provenance metadata (``__sheet__``, ``__table__``, ``__source_file__``)
-5. Write one JSONL file per detected table into a sheet-named subdirectory
-6. Fail clearly if the dictionary directory is missing or contains no
-   supported files
-
-Output
-~~~~~~
-
-* **Output root:** ``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``
-* One subdirectory per sheet / CSV stem (e.g. ``Codelists/``, ``tblENROL/``)
-* One JSONL file per table (e.g. ``Codelists_table_1.jsonl``)
-* Every record includes ``__sheet__``, ``__table__``, ``__source_file__``
-  for provenance
-
-The outputs preserve:
-
-* Variable names, labels/descriptions, types
-* Code lists and mappings
-* Form/table associations
-* Notes and collection instructions
-* Study design clues and structural references
-
-All outputs are **deterministic** — repeated runs produce identical files.
-
-Example Usage
-~~~~~~~~~~~~~
-
-.. code-block:: python
-
-   from scripts.load_dictionary import load_study_dictionary
-
-   # Process all dictionary files for the active study (uses config defaults)
-   success = load_study_dictionary()
-
-   # Or specify paths explicitly
-   success = load_study_dictionary(
-       dictionary_dir="data/raw/Indo-VAP/data_dictionary",
-       json_output_dir="output/Indo-VAP/trio_bundle/data_dictionary_mappings",
-   )
-
-Configuration Options
-~~~~~~~~~~~~~~~~~~~~~
-
-* ``config.DATA_DICTIONARY_DIR``: Source directory
-  (``data/raw/{STUDY_NAME}/data_dictionary/``)
-* ``config.DICTIONARY_JSON_OUTPUT_DIR``: Output directory
-  (``output/{STUDY_NAME}/trio_bundle/data_dictionary_mappings/``)
-
-Stage 2: Data Extraction
--------------------------
-
-Purpose
-~~~~~~~
-
-Extract structured data from PDF case report forms and Excel datasets using LLM-based extraction.
-
-Input
-~~~~~
-
-* Annotated PDF forms
-* Excel datasets
-* Data dictionary from Stage 1
-
-Process
-~~~~~~~
-
-1. Read PDF files and parse content
-2. Chunk documents for processing
-3. Use LLM to extract structured data
-4. Validate against data dictionary
-5. Merge data from multiple sources
-6. Handle missing or invalid data
-
-Output
-~~~~~~
-
-* Extracted data in structured format
-* Validation reports
-* Error logs for problematic records
-
-Example Usage
-~~~~~~~~~~~~~
-
-.. code-block:: python
-
-   from scripts.extract_dataset import extract_datasets_to_session_tmp
-
-   # Extract datasets to secure OS-managed temp dir
-   result = extract_datasets_to_session_tmp(
-       datasets_dir="data/raw/Indo-VAP/datasets",
-   )
-
-   # Review extraction results
-   print(f"Extracted {result['total_records']} records")
-
-Configuration Options
-~~~~~~~~~~~~~~~~~~~~~
-
-* ``INPUT_PATH``: Path to source PDF/Excel files
-* ``LLM_PROVIDER``: LLM provider for extraction
-* ``LLM_MODEL``: Specific model to use
-* ``EXTRACTION_BATCH_SIZE``: Number of records per batch
-
-Extraction Strategies
-~~~~~~~~~~~~~~~~~~~~~
-
-**PDF Extraction**
-
-* Text-based extraction for searchable PDFs
-* OCR for scanned documents
-* LLM-based field identification
-
-**Excel Extraction**
-
-* Direct column mapping
-* Fuzzy matching for field names
-* Data type conversion
-
-**Validation**
-
-* Required field checks
-* Data type validation
-* Range and constraint validation
-* Cross-field validation rules
-
-Stage 3: De-identification
----------------------------
-
-Purpose
-~~~~~~~
-
-Remove or pseudonymize personally identifiable information (PII) to comply with privacy regulations.
-
-Input
-~~~~~
-
-* Extracted data from Stage 2
-* De-identification rules
-* Compliance region configuration
-
-Process
-~~~~~~~
-
-1. Identify PII fields from data dictionary
-2. Apply de-identification transformations:
-
-   * Date shifting
-   * Name removal/pseudonymization
-   * Location generalization
-   * Identifier hashing
-   * Free-text redaction
-
-3. Generate de-identification report
-4. Validate de-identified data
-
-Output
-~~~~~~
-
-* Clean dataset JSONL (no PHI)
-* Encrypted mapping artifacts (keyvault)
-* PHI audit report
-
-Example Usage
-~~~~~~~~~~~~~
-
-PHI sanitization runs as part of the main pipeline:
-
-.. code-block:: python
-
-   from scripts.security.phi_sanitizer import sanitize_raw_jsonl
-
-   # Sanitize raw dataset JSONL
-   result = sanitize_raw_jsonl()
-
-Configuration Options
-~~~~~~~~~~~~~~~~~~~~~
-
-* PHI sanitization is mandatory and runs automatically in the pipeline
-* ``COMPLIANCE_REGION``: "USA" (HIPAA), "EU" (GDPR), "Singapore" (PDPA)
-* ``DATE_SHIFT_DAYS``: Days to shift dates (random offset)
-* ``HASH_SALT``: Salt for identifier hashing
-
-De-identification Methods
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-**Direct Identifiers**
-
-* Names: Removed or replaced with pseudonyms
-* IDs: Hashed with secure salt
-* Contact info: Removed
-
-**Quasi-Identifiers**
-
-* Dates: Shifted by random offset
-* Ages: Binned (e.g., <18, 18-64, 65+)
-* Locations: Generalized (e.g., ZIP to region)
-
-**Free Text**
-
-* NER-based PII detection
-* Pattern matching for IDs
-* Redaction or replacement
-
-Running the Full Pipeline
---------------------------
-
-Automated Execution
-~~~~~~~~~~~~~~~~~~~
-
-Run all three stages in sequence:
+   data/raw/{STUDY}/
+   +-- data_dictionary/     --+
+   +-- datasets/            --+-- Phase 1: Extract
+   +-- pdfs/                --+
+            |
+            v
+   output/{STUDY}/trio_bundle/
+   +-- data_dictionary_mappings/  --+
+   +-- datasets/                  --+-- Phase 2: Sanitize
+   +-- pdf_variables/             --+
+            |
+            v
+   output/{STUDY}/keyvault/         (AES-256-GCM encrypted)
+            |
+            v
+   output/{STUDY}/chunks/           Phase 3: Chunk
+            |
+            v
+   output/{STUDY}/index/            Phase 4: Index (FAISS)
+            |
+            v
+   API: POST /query                 Phase 5 + 6: Retrieve -> Answer
+
+Running the Pipeline
+--------------------
+
+Full pipeline:
 
 .. code-block:: bash
 
-   python main.py
+   make pipeline
 
-Or use the Makefile:
-
-.. code-block:: bash
-
-   make all
-
-Manual Step-by-Step
-~~~~~~~~~~~~~~~~~~~~
-
-Run each stage individually:
+Individual phases:
 
 .. code-block:: bash
 
-   # Stage 1: Load dictionary
-   python scripts/load_dictionary.py
+   make extract-dictionary
+   make extract-datasets
+   make extract-pdf
+   make sanitize
+   make chunk
+   make index
 
-   # Stage 2: Extract data
-   python main.py --extract-datasets
+Quick start (first 3 phases only):
 
-   # Stage 3: PHI sanitization (runs as part of full pipeline)
-   python main.py --pipeline
+.. code-block:: bash
 
-Pipeline Monitoring
--------------------
+   make quickstart
 
-Logging
-~~~~~~~
+Phase 1: Extract
+-----------------
 
-All pipeline operations are logged to:
+Dictionary Extraction
+~~~~~~~~~~~~~~~~~~~~~
 
-* Console output (configurable)
-* Log files in ``logs/`` directory
-* Structured logs with timestamps and levels
+Discovers and parses all data dictionary and mapping files.
 
-Progress Tracking
-~~~~~~~~~~~~~~~~~
+- **Input:** ``data/raw/{STUDY}/data_dictionary/`` (``.xlsx``, ``.xls``, ``.csv``)
+- **Output:** ``output/{STUDY}/trio_bundle/data_dictionary_mappings/``
+- **Process:** Auto-discover files, read every sheet, detect multi-table
+  boundaries, inject provenance metadata (``__sheet__``, ``__table__``,
+  ``__source_file__``), write one JSONL per table
+- **Command:** ``make extract-dictionary``
 
-Monitor pipeline progress:
+Dataset Extraction
+~~~~~~~~~~~~~~~~~~
 
-.. code-block:: python
+Extracts structured data from Excel/CSV datasets into JSONL.
 
-   from scripts.utils.logging_system import get_logger
+- **Input:** ``data/raw/{STUDY}/datasets/``
+- **Output:** ``output/{STUDY}/trio_bundle/datasets/``
+- **Process:** Temporary extraction to OS-managed ``$TMPDIR`` (auto-cleaned),
+  then sanitization moves clean output to trio_bundle
+- **Command:** ``make extract-datasets``
 
-   logger = get_logger(__name__)
-   logger.info("Starting extraction...")
+See :doc:`../developer_guide/data_extraction_datasets` for details.
 
-Error Handling
+PDF Extraction
 ~~~~~~~~~~~~~~
 
-The pipeline includes comprehensive error handling:
+Extracts variable definitions from annotated CRF PDF forms using
+``pypdf`` / ``pdfplumber`` (no LLM involved).
 
-* Graceful failures with detailed error messages
-* Partial results saved on error
-* Recovery from interrupted execution
+- **Input:** ``data/raw/{STUDY}/pdfs/``
+- **Output:** ``output/{STUDY}/trio_bundle/pdf_variables/``
+- **Process:** Text extraction, form-field parsing, variable identification,
+  deduplication, clean-PDF-variable normalization
+- **Command:** ``make extract-pdf``
 
-Performance Optimization
-------------------------
+See :doc:`../developer_guide/data_extraction_pdfs` for details.
 
-Batch Processing
-~~~~~~~~~~~~~~~~
+Phase 2: Sanitize
+------------------
 
-Process records in batches for efficiency:
+PHI de-identification is **mandatory** and runs automatically.
 
-.. code-block:: python
+- **Input:** Raw extracted data from Phase 1
+- **Output:** Clean data in ``output/{STUDY}/trio_bundle/``, encrypted
+  mappings in ``output/{STUDY}/keyvault/``
+- **Process:**
 
-   EXTRACTION_BATCH_SIZE = 100  # Records per batch
+  1. Field-name-aware detection (authoritative for structured data)
+  2. Regex + Presidio NER sweep (for free-text PHI)
+  3. Apply field actions: ``drop``, ``pseudo``, ``tokenize``, ``jitter``,
+     ``mask_year``, ``cap``, ``generalize``
+  4. Date jitter: +/-15 days on event dates
+  5. Age capping: ages > 89 become ``"90+"``
+  6. Write encrypted keyvault (AES-256-GCM)
 
-Parallel Processing
-~~~~~~~~~~~~~~~~~~~
+- **Command:** ``make sanitize``
+- **Jurisdiction:** Controlled by ``PHI_JURISDICTION`` (``IN`` for DPDPA,
+  ``US`` for HIPAA Safe Harbor)
 
-Use multiprocessing for CPU-bound tasks:
+See :doc:`../developer_guide/security` for the security architecture.
 
-.. code-block:: python
-
-   NUM_WORKERS = 4  # Parallel workers
-
-Caching
-~~~~~~~
-
-Cache intermediate results:
-
-* LLM responses
-* Parsed PDF content
-* Validation results
-
-Best Practices
---------------
-
-1. **Validate inputs**: Check data dictionary and source files before processing
-2. **Monitor logs**: Review logs for errors and warnings
-3. **Test on subset**: Run on small dataset first
-4. **Backup data**: Keep original data secure
-5. **Document changes**: Track pipeline configuration changes
-6. **Review de-identification**: Manually verify PII removal
-
-Troubleshooting
+Phase 3: Chunk
 ---------------
 
-Common Issues
-~~~~~~~~~~~~~
+Splits clean evidence into retrieval-sized chunks.
 
-**Extraction Errors**
+- **Input:** Clean trio_bundle data
+- **Output:** ``output/{STUDY}/chunks/``
+- **Config:** ``CHUNK_SIZE=1024``, ``CHUNK_OVERLAP=150``
+- **Zone guard:** ``assert_not_raw()`` enforced — raw data hard-fails
+- **Command:** ``make chunk``
 
-* Check PDF readability
-* Verify LLM API connectivity
-* Review data dictionary mapping
+Phase 4: Index
+---------------
 
-**Validation Failures**
+Builds a FAISS vector index from chunks using sentence-transformer embeddings.
 
-* Check field types in dictionary
-* Review validation rules
-* Inspect source data quality
+- **Input:** Chunked evidence
+- **Output:** ``output/{STUDY}/index/``
+- **Config:** ``EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2``,
+  ``EMBEDDING_BATCH_SIZE=64``
+- **Zone guard:** ``assert_not_raw()`` + ``assert_output_zone()``
+- **Command:** ``make index``
 
-**De-identification Issues**
+Phase 5 + 6: Retrieve and Answer
+----------------------------------
 
-* Verify compliance region configuration
-* Check date shift configuration
-* Review PII detection patterns
+These phases run at query time via the API, not as batch pipeline steps.
+
+1. **PHI gate** — scan user question for PHI
+2. **Retrieve** — FAISS similarity search (top-k = ``DEFAULT_SEARCH_LIMIT``)
+3. **PHI gate** — scan retrieved evidence for PHI
+4. **LLM answer** — grounded response with variable attribution
+5. **Validate** — check answer for grounding
+
+See :doc:`../developer_guide/api_reference` for API documentation.
+
+Security Invariants
+-------------------
+
+These hold at every pipeline boundary:
+
+1. Raw data never reaches the LLM
+2. Only clean evidence sent to LLM
+3. Keyvault never readable at runtime
+4. Two PHI gates fire before every LLM call
+5. Logs never contain raw PHI
+6. Indexer/retriever hard-fail on raw data
+
+Step Cache
+----------
+
+Each pipeline step is cached. Re-running a step with unchanged inputs
+is a no-op. To force re-execution:
+
+.. code-block:: bash
+
+   make clean    # Remove all outputs
+   make pipeline # Full re-run
 
 Next Steps
 ----------
 
-* See :doc:`configuration` for detailed configuration options
-* See :doc:`../developer_guide/api_reference` for API documentation
-* See :doc:`faq` for frequently asked questions
+- :doc:`configuration` for environment and config settings
+- :doc:`../developer_guide/security` for security architecture
+- :doc:`../developer_guide/operations` for operational runbook

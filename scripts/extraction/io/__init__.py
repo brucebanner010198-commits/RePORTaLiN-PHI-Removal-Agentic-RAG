@@ -9,55 +9,69 @@ same junk-file filtering logic.
 
 Modules in this package:
 
-``atomic_writes``
-    Atomic file-write helpers for JSONL, JSON, plain text, and
+``file_io``
+    Atomic file-write helpers for JSONL, JSON, and
     ``pandas.DataFrame``-to-JSONL conversion.
 
-``discovery``
+``file_discovery``
     File-discovery helpers that skip hidden files, OS junk, and Excel
     lock files, then return a sorted, deterministic list of paths.
+
+``jsonl_reader``
+    JSONL line-parsing helper shared across the pipeline.
 
 Example usage::
 
     from scripts.extraction.io import (
         atomic_write_jsonl,
         atomic_write_json,
-        atomic_write_text,
         atomic_write_dataframe_jsonl,
         discover_files,
-        load_jsonl,
     )
 """
 
-from scripts.extraction.io.atomic_writes import (
+from scripts.extraction.io.clinical_dates import (
+    ParsedDate,
+    is_dmy_variable,
+    jitter_date,
+    mask_to_year,
+    parse_date,
+    value_looks_like_date,
+)
+from scripts.extraction.io.file_discovery import (
+    DEFAULT_JUNK_FILENAMES,
+    SUPPORTED_TABULAR_EXTENSIONS,
+    discover_files,
+)
+from scripts.extraction.io.file_io import (
     ATOMIC_WRITE_SUFFIX,
     FILE_ENCODING,
     JSONL_EXT,
     atomic_write_dataframe_jsonl,
     atomic_write_json,
     atomic_write_jsonl,
-    atomic_write_text,
-    load_jsonl,
 )
-from scripts.extraction.io.discovery import (
-    DEFAULT_JUNK_FILENAMES,
-    SUPPORTED_TABULAR_EXTENSIONS,
-    discover_files,
+from scripts.extraction.io.jsonl_reader import (
+    JSONLParseError,
+    load_json_object_line,
 )
 
 __all__ = [
-    # Atomic write helpers
-    "atomic_write_jsonl",
-    "atomic_write_json",
-    "atomic_write_text",
-    "atomic_write_dataframe_jsonl",
-    "load_jsonl",
-    # Constants
     "ATOMIC_WRITE_SUFFIX",
+    "DEFAULT_JUNK_FILENAMES",
     "FILE_ENCODING",
     "JSONL_EXT",
-    # Discovery
-    "discover_files",
-    "DEFAULT_JUNK_FILENAMES",
     "SUPPORTED_TABULAR_EXTENSIONS",
+    "JSONLParseError",
+    "ParsedDate",
+    "atomic_write_dataframe_jsonl",
+    "atomic_write_json",
+    "atomic_write_jsonl",
+    "discover_files",
+    "is_dmy_variable",
+    "jitter_date",
+    "load_json_object_line",
+    "mask_to_year",
+    "parse_date",
+    "value_looks_like_date",
 ]

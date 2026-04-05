@@ -24,15 +24,11 @@ retrieval, and grounded citations.
    │   data/raw/{STUDY_NAME}/                                           │
    │        │                                                           │
    │        ├── data_dictionary/ ──→ extraction.load_dictionary         │
-   │        ├── datasets/        ──→ extraction.extract_dataset         │
+   │        ├── datasets/        ──→ extraction.dataset_pipeline         │
    │        └── annotated_pdfs/  ──→ extraction.extract_pdf_data        │
    │                                   │                                │
    │                                   ▼                                │
    │                        security.phi_sanitizer                      │
-   │                                   │                                │
-   │                                   ▼                                │
-   │                    variables.registry_builder                      │
-   │                    variables.form_schema_builder                   │
    │                                   │                                │
    │                                   ▼                                │
    │                      vector_db.clean_chunker                       │
@@ -108,7 +104,7 @@ into JSONL artifacts for downstream schema and registry generation.
 Dataset Extraction
 ~~~~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/extraction/extract_dataset.py``
+**Location:** ``scripts/extraction/dataset_pipeline.py``
 
 **Purpose:** Extract structured row data from tabular study source files into a
 sensitive temporary JSONL workspace for downstream sanitization.
@@ -157,8 +153,11 @@ retrieval, indexing, or LLM-facing use.
 
 **Architecture:**
 
-* **Layer 1 — field-name-aware sanitization** for structured dataset fields
-* **Layer 2 — regex + optional Presidio sweep** for remaining free-text PHI
+* **Phase 1–2** — File exclusion and column drops for high-risk data
+* **Phase 3** — Sequential tokenization (subject IDs → ``SUBJ-0001``)
+* **Phase 4** — Field-name-aware pseudonymization for structured fields
+* **Phase 5** — Date jittering, age capping, DOB/mortality masking
+* **Phase 6** — Regex + optional Presidio sweep for remaining free-text
 * **Keyvault** for encrypted mapping storage
 * **Audit output** for counts, hashes, and run metadata
 
@@ -169,39 +168,6 @@ retrieval, indexing, or LLM-facing use.
 * write clean dataset outputs into the study clean zone
 * write encrypted mappings to ``output/{STUDY_NAME}/keyvault/``
 * write audit reports to ``output/{STUDY_NAME}/clean/audit/``
-
-Variable and Schema Layer
--------------------------
-
-Registry Builder
-~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/registry_builder.py``
-
-**Purpose:** Build a deterministic variable registry from dictionary, dataset,
-and PDF-derived evidence.
-
-**Responsibilities:**
-
-* merge evidence across sources
-* mark presence across dictionary/dataset/PDF surfaces
-* support downstream variable validation and warning generation
-
-Variable Matcher
-~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/variable_matcher.py``
-
-**Purpose:** Match user-requested variables against the registry and return
-validated variable usage information.
-
-Form Schema Builder
-~~~~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/form_schema_builder.py``
-
-**Purpose:** Fuse dictionary information with PDF structure into form-level schema
-artifacts for downstream use.
 
 Supporting Services
 -------------------
@@ -323,7 +289,7 @@ End-to-End Runtime Flow
 
    data/raw/{STUDY_NAME}/data_dictionary/ ──┐
                                             ├──→ load_dictionary ───────┐
-   data/raw/{STUDY_NAME}/datasets/ ─────────┼──→ extract_dataset ───────┤
+   data/raw/{STUDY_NAME}/datasets/ ─────────┼──→ dataset_pipeline ───────┤
                                             │                           │
    data/raw/{STUDY_NAME}/annotated_pdfs/ ───┴──→ extract_pdf_data ──────┤
                                                                         │
@@ -350,7 +316,7 @@ Security Boundaries
 Zone Enforcement
 ~~~~~~~~~~~~~~~~
 
-**Primary location:** ``scripts/security/zone_guard.py``
+**Primary location:** ``scripts/security/secure_env.py``
 
 The zone guard enforces the runtime boundary model:
 
@@ -374,7 +340,7 @@ before any LLM call is made.
 Keyvault
 ~~~~~~~~
 
-**Primary location:** ``scripts/security/keyvault.py``
+**Primary location:** ``scripts/security/vault.py``
 
 Sensitive mappings are encrypted in the keyvault. The canonical keyvault path
 uses AES-GCM authenticated encryption for mapping storage.
@@ -465,7 +431,7 @@ Resource Notes
 * CPU, memory, and disk requirements depend mostly on study size, PDF volume,
   chunk count, embedding model choice, and provider selection.
 * Hosted-provider workflows require working provider credentials and network access.
-* Local ``llamacpp`` workflows require a valid GGUF model path and suitable host resources.
+* Local ``ollama`` workflows require a running Ollama server and suitable host resources.
 
 Out-of-Scope / Deferred Areas
 -----------------------------

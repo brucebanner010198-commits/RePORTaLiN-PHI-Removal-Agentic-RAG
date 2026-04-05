@@ -1,7 +1,13 @@
 Configuration
 =============
 
-RePORTaLiN configuration is managed through the `config.py` file and environment variables.
+RePORTaLiN configuration is managed through ``config.py`` (centralized path
+and environment config), ``config/config.yaml`` (runtime LLM settings), and
+environment variables.
+
+.. contents:: On this page
+   :local:
+   :depth: 2
 
 Configuration Files
 -------------------
@@ -9,222 +15,151 @@ Configuration Files
 config.py
 ~~~~~~~~~
 
-The main configuration file contains all pipeline settings:
+The centralized configuration module. All paths, constants, and environment
+variable access are defined here. Modules import from ``config`` — never
+read env vars directly.
 
-.. code-block:: python
+config/config.yaml
+~~~~~~~~~~~~~~~~~~
 
-   from config import Config
+Runtime LLM and embedding settings. The LLM provider defaults to ``null`` and
+must be set explicitly (no silent fallback).
 
-   config = Config()
+.. code-block:: yaml
+
+   llm:
+     provider: null  # openai | anthropic | google | ollama
 
 Environment Variables
 ~~~~~~~~~~~~~~~~~~~~~
 
-Sensitive information should be stored in a `.env` file (not committed to version control):
+Environment variables override config.py defaults:
 
 .. code-block:: bash
 
-   # .env file
-   OPENAI_API_KEY=your_api_key_here
-   ANTHROPIC_API_KEY=your_api_key_here
-   LLM_PROVIDER=openai
-
-Configuration Options
----------------------
+   export LLM_PROVIDER=openai
+   export OPENAI_API_KEY=sk-...
+   export STUDY_NAME=Indo-VAP
+   export PHI_JURISDICTION=IN
 
 Path Configuration
-~~~~~~~~~~~~~~~~~~
+------------------
 
-Configure input/output paths for the pipeline:
+All paths are derived from ``BASE_DIR`` in ``config.py``:
 
-* ``INPUT_PATH``: Directory containing source data files
-* ``OUTPUT_PATH``: Directory for processed output files
-* ``LOG_PATH``: Directory for log files
-* ``DICT_PATH``: Directory containing data dictionary files
+.. list-table::
+   :header-rows: 1
 
-Example:
-
-.. code-block:: python
-
-   INPUT_PATH = "data/raw/Indo-VAP/datasets"
-   OUTPUT_PATH = "output"
-   LOG_PATH = "logs"
-   DICT_PATH = "data/raw/Indo-VAP/data_dictionary"
+   * - Variable
+     - Default
+     - Description
+   * - ``DATA_DIR``
+     - ``data/``
+     - Root data directory
+   * - ``RAW_DATA_DIR``
+     - ``data/raw/``
+     - Raw study data (PHI zone)
+   * - ``OUTPUT_DIR``
+     - ``output/``
+     - Pipeline outputs
+   * - ``TRIO_BUNDLE_DIR``
+     - ``output/{STUDY}/trio_bundle/``
+     - Clean evidence (clean zone)
+   * - ``STUDY_KEYVAULT_DIR``
+     - ``output/{STUDY}/keyvault/``
+     - Encrypted mappings
+   * - ``STUDY_INDEX_DIR``
+     - ``output/{STUDY}/index/``
+     - FAISS index
+   * - ``STUDY_CHUNKS_DIR``
+     - ``output/{STUDY}/chunks/``
+     - Chunked evidence
 
 LLM Configuration
-~~~~~~~~~~~~~~~~~
+-----------------
 
-Configure the language model provider and settings:
+.. list-table::
+   :header-rows: 1
 
-* ``LLM_PROVIDER``: Provider name ("openai", "anthropic", etc.)
-* ``LLM_MODEL``: Specific model to use
-* ``LLM_TEMPERATURE``: Sampling temperature (0.0-1.0)
-* ``LLM_MAX_TOKENS``: Maximum tokens in response
+   * - Variable
+     - Default
+     - Description
+   * - ``LLM_PROVIDER``
+     - (empty)
+     - Required: openai, anthropic, google, ollama
+   * - ``OPENAI_API_KEY``
+     - (none)
+     - OpenAI API key
+   * - ``ANTHROPIC_API_KEY``
+     - (none)
+     - Anthropic API key
+   * - ``GOOGLE_API_KEY``
+     - (none)
+     - Google API key
+   * - ``OLLAMA_BASE_URL``
+     - ``http://localhost:11434``
+     - Ollama server URL
 
-Example:
+Embedding Configuration
+-----------------------
 
-.. code-block:: python
+.. list-table::
+   :header-rows: 1
 
-   LLM_PROVIDER = "openai"
-   LLM_MODEL = "gpt-4"
-   LLM_TEMPERATURE = 0.0
-   LLM_MAX_TOKENS = 4096
+   * - Variable
+     - Default
+     - Description
+   * - ``EMBEDDING_MODEL``
+     - ``sentence-transformers/all-MiniLM-L6-v2``
+     - Sentence transformer model
+   * - ``EMBEDDING_BATCH_SIZE``
+     - ``64``
+     - Batch size for embedding
+   * - ``CHUNK_SIZE``
+     - ``1024``
+     - Chunk size in characters
+   * - ``CHUNK_OVERLAP``
+     - ``150``
+     - Overlap between chunks
+   * - ``DEFAULT_SEARCH_LIMIT``
+     - ``10``
+     - Top-k retrieval limit
 
-Chunking Configuration
-~~~~~~~~~~~~~~~~~~~~~~
-
-Configure text chunking settings for the FAISS-backed retrieval pipeline:
-
-* ``CHUNK_SIZE``: Size of text chunks for downstream processing
-* ``CHUNK_OVERLAP``: Overlap between chunks
-
-Example:
-
-.. code-block:: python
-
-   CHUNK_SIZE = 512
-   CHUNK_OVERLAP = 64
-
-.. note::
-
-   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
-   See ``config.py`` for ``EMBEDDING_MODEL`` and ``EMBEDDING_BATCH_SIZE``
-   settings that control the embedding and indexing pipeline.
-
-De-identification Configuration
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Configure PII removal and privacy settings:
-
-* ``DEIDENTIFY_ENABLED``: Enable/disable de-identification
-* ``COMPLIANCE_REGION``: Regulatory region ("USA", "EU", "Singapore")
-* ``DATE_SHIFT_DAYS``: Number of days to shift dates
-* ``HASH_SALT``: Salt for identifier hashing
-
-Example:
-
-.. code-block:: python
-
-   DEIDENTIFY_ENABLED = True
-   COMPLIANCE_REGION = "USA"
-   DATE_SHIFT_DAYS = 365
-   HASH_SALT = "secure_random_salt"
-
-Logging Configuration
-~~~~~~~~~~~~~~~~~~~~~
-
-Configure logging behavior:
-
-* ``LOG_LEVEL``: Logging level ("DEBUG", "INFO", "WARNING", "ERROR")
-* ``LOG_FORMAT``: Format string for log messages
-* ``LOG_TO_FILE``: Enable file logging
-* ``LOG_TO_CONSOLE``: Enable console logging
-
-Example:
-
-.. code-block:: python
-
-   LOG_LEVEL = "INFO"
-   LOG_TO_FILE = True
-   LOG_TO_CONSOLE = True
-
-Advanced Configuration
+Security Configuration
 ----------------------
 
-Custom Validators
-~~~~~~~~~~~~~~~~~
+.. list-table::
+   :header-rows: 1
 
-Add custom validation rules for specific fields:
+   * - Variable
+     - Default
+     - Description
+   * - ``PHI_JURISDICTION``
+     - ``IN``
+     - Jurisdiction code (IN or US)
+   * - ``PHI_PRESIDIO_ENABLED``
+     - ``True``
+     - Enable Presidio NER scanning
+   * - ``PHI_PRESIDIO_THRESHOLD``
+     - ``0.6``
+     - Presidio confidence threshold
 
-.. code-block:: python
+See :doc:`../developer_guide/security_jurisdictions` for jurisdiction details.
 
-   from scripts.load_dictionary import add_custom_validator
+Study Detection
+---------------
 
-   def validate_tb_status(value):
-       valid_statuses = ["active", "latent", "treated", "negative"]
-       return value.lower() in valid_statuses
-
-   add_custom_validator("tb_status", validate_tb_status)
-
-Custom PHI Detection Patterns
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-PHI detection rules are managed centrally in
-``scripts/security/phi_rules.py``, which provides a jurisdiction-aware
-registry of field-name patterns, regex patterns, and Presidio entity types
-for each supported jurisdiction (e.g. ``IN``, ``US``).
-
-The sanitizer (``scripts/security/phi_sanitizer.py``) uses a two-layer approach:
-
-* **Layer 1** — Field-name-aware detection (authoritative for structured data)
-* **Layer 2** — Regex + Presidio sweep (for remaining free-text PHI)
-
-To add a new jurisdiction or custom patterns, see :doc:`/phi_jurisdiction`.
-
-Environment-Specific Configuration
------------------------------------
-
-Development Environment
-~~~~~~~~~~~~~~~~~~~~~~~
+``config.py`` auto-detects the study name by scanning ``data/raw/`` for
+directories containing a ``datasets/`` subdirectory. Override with:
 
 .. code-block:: bash
 
-   # .env.development
-   LOG_LEVEL=DEBUG
-   LLM_PROVIDER=openai
-   DEIDENTIFY_ENABLED=False
-
-Production Environment
-~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: bash
-
-   # .env.production
-   LOG_LEVEL=WARNING
-   LLM_PROVIDER=openai
-   DEIDENTIFY_ENABLED=True
-   COMPLIANCE_REGION=USA
-
-Testing Environment
-~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: bash
-
-   # .env.test
-   LOG_LEVEL=DEBUG
-   LLM_PROVIDER=mock
-   INPUT_PATH=tests/fixtures
-   OUTPUT_PATH=tests/output
+   export STUDY_NAME=Indo-VAP
 
 Best Practices
 --------------
 
-1. **Never commit `.env` files**: Add `.env` to `.gitignore`
-2. **Use environment-specific configs**: Maintain separate configs for dev/test/prod
-3. **Document custom settings**: Add comments explaining non-obvious settings
-4. **Validate on startup**: Check that required settings are present
-5. **Use secure secrets**: Store API keys and sensitive data securely
-
-Troubleshooting
----------------
-
-Common Configuration Issues
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-**Missing API Keys**
-
-Error: "LLM_API_KEY not found in environment"
-
-Solution: Add your API key to the `.env` file
-
-**Invalid Paths**
-
-Error: "Input directory not found"
-
-Solution: Ensure all paths in `config.py` exist and are accessible
-
-**Chunk Output Issues**
-
-Error: "No chunked output produced"
-
-Solution: Run ``make pipeline`` and check ``CHUNK_SIZE`` / ``CHUNK_OVERLAP`` values
+1. **Never commit API keys** — use environment variables
+2. **LLM provider must be explicit** — no default provider
+3. **Use** ``config.py`` **for all path references** — never hardcode paths
+4. **Security updates:** ``uv lock --upgrade && uv sync --all-groups``

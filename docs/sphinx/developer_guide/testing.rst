@@ -110,11 +110,11 @@ Unit Test Example
 
 .. code-block:: python
 
-   # tests/unit/test_extract_dataset.py
+   # tests/unit/test_dataset_pipeline.py
 
    import pytest
    from unittest.mock import Mock, patch
-   from scripts.extract_dataset import clean_record_for_json
+   from scripts.dataset_pipeline import clean_record_for_json
 
 
    def test_extract_field_from_text_success():
@@ -161,7 +161,7 @@ Integration Test Example
    import pytest
    import pandas as pd
    from scripts.load_dictionary import load_data_dictionary
-   from scripts.extract_dataset import extract_datasets_to_session_tmp
+   from scripts.extraction.dataset_pipeline import extract_datasets_to_session_tmp
 
 
    @pytest.fixture
@@ -277,7 +277,7 @@ Use mocks to isolate tests from external services:
    from unittest.mock import Mock, patch, MagicMock
 
 
-   @patch('scripts.extraction.extract_dataset.process_excel_file')
+   @patch('scripts.extraction.dataset_pipeline.extract_single_dataset')
    def test_extract_with_llm_mock(mock_llm):
        """Test extraction with mocked LLM."""
        # Configure mock

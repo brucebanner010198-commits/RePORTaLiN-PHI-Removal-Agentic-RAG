@@ -83,26 +83,20 @@ Making Changes
 
    .. code-block:: bash
 
-      pytest tests/
+      make test          # or: uv run pytest tests/
 
 5. **Check code quality:**
 
    .. code-block:: bash
 
-      # Format code
-      black scripts/
+      make lint          # or: uv run ruff check .
+      make typecheck     # or: uv run mypy scripts/
 
-      # Check linting
-      flake8 scripts/
-
-      # Type checking
-      mypy scripts/
-
-6. **Verify no errors:**
+6. **Run all quality checks at once:**
 
    .. code-block:: bash
 
-      python -m py_compile scripts/**/*.py
+      make ci            # lint + typecheck + test
 
 Committing Changes
 ~~~~~~~~~~~~~~~~~~
@@ -163,9 +157,9 @@ Python Style Guide
 
 Follow **PEP 8** with these specifics:
 
-* Line length: 88 characters (Black default)
+* Line length: 88 characters (ruff default)
 * Indentation: 4 spaces
-* Imports: Organized with ``isort``
+* Linting and formatting: ``ruff`` (not black/flake8/isort)
 * Quotes: Double quotes for strings
 
 Example:
@@ -283,16 +277,18 @@ Example Test:
 
 .. code-block:: python
 
-   # tests/test_extract_dataset.py
+   # tests/test_dataset_pipeline.py
 
    import pytest
-   from scripts.extract_dataset import process_excel_file
+   from scripts.extraction.dataset_pipeline import extract_single_dataset
 
 
-   def test_process_excel_file_success(tmp_path):
-       """Test successful Excel extraction."""
+   def test_extract_single_dataset_success(tmp_path):
+       """Test successful dataset extraction."""
        xlsx = Path("tests/fixtures/trio_min/datasets/test_enrollment.xlsx")
-       success, count, err = process_excel_file(xlsx, str(tmp_path))
+       success, count, err = extract_single_dataset(
+           xlsx, tmp_path, "test_study", "2024-01-01T00:00:00+00:00"
+       )
 
        assert success
        assert count > 0
@@ -322,19 +318,21 @@ Running Tests
 .. code-block:: bash
 
    # Run all tests
-   pytest
+   make test
+   # Or directly:
+   uv run pytest tests/
 
    # Run with coverage
-   pytest --cov=scripts --cov-report=html
+   uv run pytest --cov=scripts --cov-report=html
 
    # Run specific test file
-   pytest tests/test_dataset_extraction.py
+   uv run pytest tests/test_dataset_extraction.py
 
    # Run specific test
-   pytest tests/test_dataset_extraction.py::test_extract_excel_success
+   uv run pytest tests/test_dataset_extraction.py::test_extract_excel_success
 
    # Run with verbose output
-   pytest -v
+   uv run pytest -v
 
 Documentation Standards
 -----------------------
@@ -354,13 +352,14 @@ Building Documentation Locally
 
 .. code-block:: bash
 
-   # Build HTML docs
-   cd docs/sphinx
-   make html
+   # Build HTML docs (from repo root)
+   make docs
+
+   # Or from the Sphinx directory
+   cd docs/sphinx && make html
 
    # View docs
-   open _build/html/index.html  # macOS
-   # Or: xdg-open _build/html/index.html  # Linux
+   open docs/sphinx/_build/html/index.html  # macOS
 
 Documentation Guidelines
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -456,7 +455,7 @@ Adding LLM Provider Support
 Adding PHI Detection Pattern
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-1. Add pattern to ``scripts/security/phi_sanitizer.py``
+1. Add pattern or field rule to ``scripts/security/phi_rules.py``
 2. Add test cases
 3. Document in user guide
 

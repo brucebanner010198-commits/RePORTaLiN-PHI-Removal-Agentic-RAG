@@ -1,0 +1,963 @@
+plan_id: trio-bundle-hardening
+objective: |
+  Apply 12 improvements to scripts/intake/trio_bundle.py plus associated
+  updates to __init__.py and main.py in a single pass with zero regressions.
+  Changes span zone-guard enforcement, manifest integrity (hash, version,
+  _type discriminator), duplicate detection, error strictness, logging,
+  return-type widening, and a new load_trio_bundle_manifest() reader.
+created_at: "2026-04-03T00:00:00Z"
+created_by: gem-planner
+status: pending_approval
+research_confidence: high
+
+plan_metrics:
+  wave_1_task_count: 7
+  total_dependencies: 14
+  risk_score: medium
+
+tldr: |
+  17 binding edits across 3 files, sequenced into 5 waves.
+
+  Wave 1 (7 independent leaf edits — no cross-dependencies):
+    A  Fix record_index blank-line bug in _collect_leg
+    L  Widen hash truncation [:16] → [:32] in _hash_record
+    F  Add manifest_version to header dict
+    E  Add _type discriminator to header and records
+    H  Promote PDF zero-records from warning → TrioBundleError
+    J  Add built_at + pipeline_version to header
+    B  Add zone-guard imports & assert calls in build_initial_trio_bundle
+
+  Wave 2 (4 edits that depend on Wave 1 outputs):
+    I  Add per-leg logging after _collect_leg (depends on A)
+    C  Add manifest_hash to header (depends on L — hash width)
+    G  Add duplicate detection after sort
+    K  Widen return type → tuple[Path, TrioBundleManifest]; add dataset_record_count
+
+  Wave 3 (1 new function depending on C+E+F):
+    D  Add load_trio_bundle_manifest() function
+
+  Wave 4 (2 associated-file updates depending on D+K):
+    13  Update __init__.py exports
+    14  Update main.py to handle new return type
+
+  Wave 5 (quality gates):
+    15  ruff check
+    16  mypy --strict
+    17  pytest (full suite)
+
+  Edit ordering within trio_bundle.py is bottom-up: edits to lower
+  line numbers happen last within each wave, so earlier edits never
+  shift the line numbers of later targets.
+
+open_questions: []
+
+pre_mortem:
+  overall_risk_level: medium
+  critical_failure_modes:
+    - scenario: |
+        Line-number drift — editing a function near the top shifts line
+        numbers for all code below, causing subsequent edits to target
+        wrong lines.
+      likelihood: high
+      impact: high
+      mitigation: |
+        Within each wave, apply edits bottom-up (highest line number first).
+        Use multi_replace_string_in_file for independent edits in the same
+        wave so they are resolved in a single atomic pass.
+    - scenario: |
+        _collect_leg blank-line fix (A) changes record_index semantics;
+        existing tests that assert specific indices break.
+      likelihood: medium
+      impact: medium
+      mitigation: |
+        The current code already `continue`s on blank lines but does NOT
+        decrement the enumerate counter. The fix introduces a separate
+        counter so blank lines don't inflate indices. Tests compare on
+        content hashes, not raw indices — regression unlikely. Run tests
+        immediately after Wave 1.
+    - scenario: |
+        Return-type change (K) breaks main.py caller that expects Path.
+      likelihood: high
+      impact: medium
+      mitigation: |
+        Wave 4 explicitly patches main.py to destructure the tuple.
+        No other callers exist (verified via grep).
+    - scenario: |
+        load_trio_bundle_manifest (D) validates manifest_hash but the
+        production manifest was written before C was applied — stale
+        manifest on disk fails integrity check.
+      likelihood: low
+      impact: low
+      mitigation: |
+        load function accepts strict=True (default) with a non-strict
+        fallback that warns instead of raising. Regenerating the bundle
+        (make pipeline) overwrites the stale file.
+  assumptions:
+    - trio_bundle.py is ~270 lines and the only file that defines
+      build_initial_trio_bundle, TrioBundleManifest, TrioBundleRecord.
+    - main.py is the only caller of build_initial_trio_bundle.
+    - __init__.py re-exports a narrow public surface from trio_bundle.
+    - secure_env.py already exposes assert_not_raw and assert_output_zone.
+    - __version__.__version__ is importable and follows SemVer.
+
+implementation_specification:
+  code_structure: |
+    All 12 improvements land in the existing trio_bundle.py module.
+    No new files created. One new public function (load_trio_bundle_manifest)
+    is added below the existing build function. Return-type change is the
+    only API-breaking edit (pure additive — callers can ignore second element).
+  affected_areas:
+    - scripts/intake/trio_bundle.py (12 edits)
+    - scripts/intake/__init__.py (export additions)
+    - main.py (handle new return type)
+  component_details:
+    - component: _hash_record
+      responsibility: Deterministic SHA-256 of a single JSONL record
+      interfaces:
+        - "_hash_record(record: dict) -> str  # now returns 32-char hex"
+    - component: _collect_leg
+      responsibility: Read JSONL files from a leg directory, return TrioBundleRecord list
+      interfaces:
+        - "_collect_leg(leg_name, leg_dir) -> list[TrioBundleRecord]"
+        - "Fixed: record_index counts only non-blank lines"
+    - component: build_initial_trio_bundle
+      responsibility: Assemble and write the manifest
+      interfaces:
+        - "build_initial_trio_bundle(...) -> tuple[Path, TrioBundleManifest]"
+        - "Header gains: manifest_version, manifest_hash, _type, built_at, pipeline_version"
+        - "Zone guards called on input/output dirs"
+    - component: load_trio_bundle_manifest
+      responsibility: Read and validate an existing manifest.jsonl
+      interfaces:
+        - "load_trio_bundle_manifest(manifest_path, *, strict=True) -> TrioBundleManifest"
+  dependencies:
+    - component: build_initial_trio_bundle
+      relationship: calls _collect_leg, _hash_record, _atomic_write_jsonl_lines
+    - component: load_trio_bundle_manifest
+      relationship: calls load_json_object_line, validates header fields
+    - component: main.py run_bundle
+      relationship: calls build_initial_trio_bundle, destructures tuple
+  integration_points:
+    - "main.py Step 2 — must handle tuple return"
+    - "__init__.py — must export load_trio_bundle_manifest + TrioBundleManifest"
+    - "secure_env.py — already exists, only imported"
+
+contracts:
+  - from_task: w1-L
+    to_task: w2-C
+    interface: "_hash_record returns 32-char hex digest"
+    format: "str (64-char SHA-256 truncated to 32)"
+  - from_task: w1-A
+    to_task: w2-I
+    interface: "_collect_leg produces correct record_index values"
+    format: "list[TrioBundleRecord] with 0-based non-blank indices"
+  - from_task: w1-E
+    to_task: w3-D
+    interface: "Header dict contains _type='header', records contain _type='record'"
+    format: "str literal in JSON"
+  - from_task: w1-F
+    to_task: w3-D
+    interface: "Header dict contains manifest_version='1.0'"
+    format: "str"
+  - from_task: w2-C
+    to_task: w3-D
+    interface: "Header dict contains manifest_hash (64-char SHA-256)"
+    format: "str hex digest"
+  - from_task: w2-K
+    to_task: w4-14
+    interface: "build_initial_trio_bundle returns tuple[Path, TrioBundleManifest]"
+    format: "2-tuple"
+  - from_task: w3-D
+    to_task: w4-13
+    interface: "load_trio_bundle_manifest is a public function"
+    format: "callable"
+
+# =========================================================================
+# TASKS
+# =========================================================================
+
+tasks:
+
+  # -----------------------------------------------------------------------
+  # WAVE 1 — Independent leaf edits (no cross-dependencies)
+  # -----------------------------------------------------------------------
+
+  - id: w1-A
+    title: "Fix record_index blank-line bug in _collect_leg"
+    description: |
+      In _collect_leg(), the enumerate counter starts at 1 and blank lines
+      are skipped via `continue`, but record_index = idx - 1 still
+      increments past blanks. Introduce a separate counter that only
+      increments on non-blank lines so record_index is truly sequential.
+
+      Target: _collect_leg() function body (~lines 146–172).
+      Edit: replace `for idx, line in enumerate(fh, start=1)` with a
+      manual counter `record_idx = 0` before the loop, `record_idx += 1`
+      after appending, and use `record_idx` (not idx-1) for record_index.
+      Keep `idx` for load_json_object_line's line_number arg (1-based file line).
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "_collect_leg function, lines ~146–172"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Independent bug fix — no interaction with other functions"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 12
+        focus_area: "_collect_leg() loop body"
+        verification:
+          - "Blank lines in JSONL no longer inflate record_index"
+          - "line_number passed to load_json_object_line still reflects true file line"
+        acceptance_criteria:
+          - "record_index is 0-based sequential with no gaps from blank lines"
+          - "load_json_object_line receives 1-based file line number"
+        failure_modes:
+          - scenario: "Tests assert old inflated indices"
+            likelihood: low
+            impact: medium
+            mitigation: "Run full suite after edit — content hashes, not indices, are primary keys"
+        tech_stack:
+          - python
+        test_coverage: "existing trio_bundle tests"
+
+  - id: w1-L
+    title: "Widen hash truncation from [:16] to [:32]"
+    description: |
+      In _hash_record(), change the SHA-256 hex truncation from
+      `[:16]` to `[:32]` for 128-bit collision resistance.
+
+      Target: _hash_record() function body (~line 130).
+      Edit: single character change `[:16]` → `[:32]`.
+      Also update the TrioBundleRecord docstring for record_hash
+      from "first 16 chars" to "first 32 chars".
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "_hash_record function (~line 130) and TrioBundleRecord docstring"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Self-contained one-line change + docstring"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 4
+        focus_area: "_hash_record() return statement + docstring"
+        verification:
+          - "record_hash values are 32 hex chars"
+        acceptance_criteria:
+          - "_hash_record returns 32-char hex string"
+          - "TrioBundleRecord docstring updated"
+        failure_modes:
+          - scenario: "Tests compare exact 16-char hashes"
+            likelihood: medium
+            impact: low
+            mitigation: "Tests should compare hash length or content, not hardcoded values"
+        tech_stack:
+          - python
+        test_coverage: "existing trio_bundle tests"
+
+  - id: w1-F
+    title: "Add manifest_version to header"
+    description: |
+      Add `"manifest_version": "1.0"` to the header dict in
+      build_initial_trio_bundle(), right after study_name.
+
+      Target: build_initial_trio_bundle(), header dict literal (~lines 258–265).
+      Edit: insert one key-value pair into the header dict.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with:
+      - w1-E
+      - w1-J
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "header dict in build_initial_trio_bundle"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Additive key in header dict — no interaction with other header keys"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 3
+        focus_area: "header dict literal"
+        verification:
+          - "manifest.jsonl header line contains manifest_version='1.0'"
+        acceptance_criteria:
+          - "Header dict includes manifest_version key with value '1.0'"
+        failure_modes:
+          - scenario: "Dict key ordering changes break downstream readers"
+            likelihood: low
+            impact: low
+            mitigation: "JSONL uses sort_keys=True — ordering is alphabetical"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w1-E
+    title: "Add _type discriminator to header and records"
+    description: |
+      Add `"_type": "header"` to the header dict and `"_type": "record"`
+      to each record dict emitted by TrioBundleRecord.to_dict().
+
+      Target 1: header dict in build_initial_trio_bundle (~lines 258–265).
+      Target 2: TrioBundleRecord.to_dict() method (~line 97).
+
+      For to_dict(): override to inject _type into the returned dict.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with:
+      - w1-F
+      - w1-J
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "TrioBundleRecord.to_dict() and header dict"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Two insertion points (to_dict + header) but isolated"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 8
+        focus_area: "TrioBundleRecord.to_dict() + header dict"
+        verification:
+          - "Header JSON has _type='header'"
+          - "Every record JSON has _type='record'"
+        acceptance_criteria:
+          - "to_dict() returns dict with _type='record'"
+          - "Header dict includes _type='header'"
+        failure_modes:
+          - scenario: "_type key collides with existing record content keys"
+            likelihood: low
+            impact: low
+            mitigation: "Prefix underscore convention prevents collision with clinical fields"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w1-H
+    title: "Promote PDF zero-records from warning to TrioBundleError"
+    description: |
+      In build_initial_trio_bundle(), change the `logger.warning()`
+      for empty PDF records to `raise TrioBundleError(...)`.
+
+      Target: build_initial_trio_bundle(), after pdf_records collection (~line 240).
+      Edit: replace `logger.warning(...)` with `raise TrioBundleError(...)`.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "PDF zero-records check in build_initial_trio_bundle"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Self-contained one-line severity change"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 4
+        focus_area: "pdf_records empty check"
+        verification:
+          - "Empty PDF dir raises TrioBundleError, not just logs warning"
+        acceptance_criteria:
+          - "TrioBundleError raised when pdf_records is empty"
+          - "Error message includes the pdf_dir path"
+        failure_modes:
+          - scenario: "Tests that rely on warning-only behavior break"
+            likelihood: medium
+            impact: medium
+            mitigation: "Tests should be updated to expect TrioBundleError or provide PDF data"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w1-J
+    title: "Add built_at + pipeline_version to header"
+    description: |
+      Import `datetime` and `__version__` at module top. Add
+      `"built_at": datetime.datetime.now(datetime.UTC).isoformat()`
+      and `"pipeline_version": __version__` to the header dict.
+
+      Target 1: imports section (~line 24).
+      Target 2: header dict in build_initial_trio_bundle (~lines 258–265).
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with:
+      - w1-E
+      - w1-F
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "imports + header dict"
+      - path: __version__.py
+        description: "Source of __version__ string"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Two insertion points (import + header dict) but isolated"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 8
+        focus_area: "imports section + header dict"
+        verification:
+          - "Header contains built_at ISO timestamp"
+          - "Header contains pipeline_version matching __version__"
+        acceptance_criteria:
+          - "built_at is a valid ISO 8601 UTC timestamp"
+          - "pipeline_version matches __version__.__version__"
+        failure_modes:
+          - scenario: "datetime.UTC not available (Python <3.11)"
+            likelihood: low
+            impact: low
+            mitigation: "Project requires Python 3.13+ per pyproject.toml"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w1-B
+    title: "Add zone-guard imports and assertion calls"
+    description: |
+      Import assert_not_raw and assert_output_zone from
+      scripts.security.secure_env. Call assert_not_raw on both input
+      directories (dictionary_dir, pdf_dir) and assert_output_zone on
+      output_dir at the top of build_initial_trio_bundle(), before any
+      filesystem reads.
+
+      Target 1: imports section (~line 32).
+      Target 2: build_initial_trio_bundle(), after Path conversions (~line 222).
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "imports + build_initial_trio_bundle entry"
+      - path: scripts/security/secure_env.py
+        description: "assert_not_raw, assert_output_zone definitions"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Import + 3 assertion calls — isolated from other edits"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 10
+        focus_area: "imports + function entry guard"
+        verification:
+          - "assert_not_raw called on dictionary_dir and pdf_dir"
+          - "assert_output_zone called on output_dir"
+          - "ZoneViolationError raised for raw-zone inputs"
+        acceptance_criteria:
+          - "Passing data/raw/ as dictionary_dir raises ZoneViolationError"
+          - "Zone guards fire before any .is_dir() or .rglob() calls"
+        failure_modes:
+          - scenario: "Zone guard rejects valid output/ paths"
+            likelihood: low
+            impact: high
+            mitigation: "assert_output_zone checks for output/ prefix — trio_bundle dirs are under output/"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  # -----------------------------------------------------------------------
+  # WAVE 2 — Depend on Wave 1
+  # -----------------------------------------------------------------------
+
+  - id: w2-I
+    title: "Add per-leg logging after _collect_leg calls"
+    description: |
+      After each _collect_leg() call in build_initial_trio_bundle(),
+      add a logger.info() line reporting leg name and record count.
+
+      Target: build_initial_trio_bundle(), after dict_records and
+      pdf_records assignments (~lines 237–240).
+      Add: `logger.info("Trio leg %s: %d records", "dictionary", len(dict_records))`
+      and same for pdf_records.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    priority: low
+    status: pending
+    dependencies:
+      - w1-A
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "_collect_leg call sites in build_initial_trio_bundle"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Depends on A because logging should reflect corrected record indices"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 6
+        focus_area: "After _collect_leg calls"
+        verification:
+          - "Log output shows per-leg record count"
+        acceptance_criteria:
+          - "logger.info emitted for dictionary and pdf legs with correct count"
+        failure_modes: []
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w2-C
+    title: "Add manifest_hash to header (SHA-256 of concatenated record hashes)"
+    description: |
+      After the records sort, compute manifest_hash as SHA-256 of all
+      record_hash values concatenated in sorted order. Add to header dict.
+
+      Depends on L because record_hash is now 32 chars, and manifest_hash
+      is computed over those hashes.
+
+      Target: build_initial_trio_bundle(), between sort and header dict
+      construction (~lines 252–258).
+      Add: compute hash, insert into header dict.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w1-L
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "After records sort, before header dict"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Depends on L — hash width affects manifest_hash input"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 10
+        focus_area: "Between sort and header dict"
+        verification:
+          - "manifest_hash is full 64-char SHA-256 hex digest"
+          - "Hash is computed over sorted record_hash values"
+        acceptance_criteria:
+          - "Header contains manifest_hash key"
+          - "manifest_hash is deterministic across identical inputs"
+          - "manifest_hash is a 64-char lowercase hex string"
+        failure_modes:
+          - scenario: "Record order changes across runs produce different manifest_hash"
+            likelihood: low
+            impact: medium
+            mitigation: "Records are sorted before hash computation — deterministic"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w2-G
+    title: "Add duplicate detection after sort"
+    description: |
+      After the sort in build_initial_trio_bundle(), scan adjacent records
+      for duplicates (same source_leg + source_file + record_hash) and
+      raise TrioBundleError if found.
+
+      Target: build_initial_trio_bundle(), immediately after the sort
+      (~line 253). Insert a loop before manifest_hash computation.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with:
+      - w2-C
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "After records sort in build_initial_trio_bundle"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Must happen after sort (Wave 1 doesn't touch sort) and before hash"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 15
+        focus_area: "After sort, before manifest_hash"
+        verification:
+          - "Duplicate records raise TrioBundleError"
+          - "Non-duplicate records pass silently"
+        acceptance_criteria:
+          - "Adjacent records with same (source_leg, source_file, record_hash) raise error"
+          - "Error message identifies the duplicate record"
+        failure_modes:
+          - scenario: "Legitimate records with same hash but different content"
+            likelihood: low
+            impact: low
+            mitigation: "32-char hash collision at 128 bits is astronomically unlikely for clinical data"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w2-K
+    title: "Change return type to tuple[Path, TrioBundleManifest]; add dataset_record_count"
+    description: |
+      1. Add dataset_record_count field to TrioBundleManifest dataclass.
+      2. Populate dataset_record_count in the manifest construction.
+      3. Change build_initial_trio_bundle return type annotation and
+         return statement to `return (manifest_path, manifest)`.
+      4. Update docstring to document tuple return.
+
+      Target 1: TrioBundleManifest dataclass (~line 100).
+      Target 2: manifest construction (~line 248).
+      Target 3: return statement (~line 270).
+      Target 4: function docstring (~line 196).
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "TrioBundleManifest, build_initial_trio_bundle return"
+      - path: main.py
+        description: "Caller that must handle new return type"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "API-breaking change — must coordinate with main.py in Wave 4"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 15
+        focus_area: "TrioBundleManifest + return statement"
+        verification:
+          - "Function returns 2-tuple (Path, TrioBundleManifest)"
+          - "TrioBundleManifest has dataset_record_count field"
+        acceptance_criteria:
+          - "Return type annotation is tuple[Path, TrioBundleManifest]"
+          - "Return value is (manifest_path, manifest)"
+          - "dataset_record_count populated from len(dataset_records)"
+        failure_modes:
+          - scenario: "main.py expectation of Path return breaks"
+            likelihood: high
+            impact: medium
+            mitigation: "Wave 4 task w4-14 patches main.py to destructure tuple"
+        tech_stack:
+          - python
+        test_coverage: null
+        requires_review: true
+        review_depth: standard
+        review_security_sensitive: false
+
+  # -----------------------------------------------------------------------
+  # WAVE 3 — New function depending on C+E+F
+  # -----------------------------------------------------------------------
+
+  - id: w3-D
+    title: "Add load_trio_bundle_manifest() function"
+    description: |
+      Add a new public function below build_initial_trio_bundle() that
+      reads an existing manifest.jsonl and returns a TrioBundleManifest.
+
+      The function should:
+      1. Read first line as header, validate _type='header',
+         manifest_version, and manifest_hash.
+      2. Read remaining lines as records, validate _type='record'.
+      3. Recompute manifest_hash from record hashes and compare.
+      4. Accept `strict=True` kwarg; when False, log warnings instead
+         of raising on hash mismatch.
+      5. Return populated TrioBundleManifest.
+
+      Target: after build_initial_trio_bundle() in trio_bundle.py,
+      approximately line ~275 (after all Wave 1+2 edits are in place).
+
+      Add to __all__ list at module top.
+    wave: 3
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w2-C
+      - w1-E
+      - w1-F
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "Full module — new function appended"
+      - path: scripts/extraction/io/jsonl_reader.py
+        description: "load_json_object_line for parsing"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Validates fields introduced by C (manifest_hash), E (_type), F (manifest_version)"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: medium
+        estimated_files: 1
+        estimated_lines: 80
+        focus_area: "New function at module bottom + __all__ update"
+        verification:
+          - "Function reads valid manifest and returns TrioBundleManifest"
+          - "Invalid manifest_hash raises TrioBundleError (strict=True)"
+          - "Invalid manifest_hash warns (strict=False)"
+          - "Missing _type or manifest_version raises TrioBundleError"
+        acceptance_criteria:
+          - "load_trio_bundle_manifest(path) returns TrioBundleManifest"
+          - "Header _type, manifest_version, manifest_hash validated"
+          - "Record _type validated"
+          - "manifest_hash recomputed and compared"
+          - "strict=False downgrades hash errors to warnings"
+          - "Function added to __all__"
+        failure_modes:
+          - scenario: "Stale manifest on disk lacks new header fields"
+            likelihood: medium
+            impact: low
+            mitigation: "strict=False mode allows graceful degradation; re-running build regenerates"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  # -----------------------------------------------------------------------
+  # WAVE 4 — Associated file updates
+  # -----------------------------------------------------------------------
+
+  - id: w4-13
+    title: "Update __init__.py exports"
+    description: |
+      Add load_trio_bundle_manifest and TrioBundleManifest to the imports
+      and __all__ list in scripts/intake/__init__.py.
+
+      Target: scripts/intake/__init__.py (entire file, ~20 lines).
+    wave: 4
+    agent: gem-implementer
+    prototype: false
+    priority: medium
+    status: pending
+    dependencies:
+      - w3-D
+      - w2-K
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/__init__.py
+        description: "Current exports: TrioBundleError, build_initial_trio_bundle"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Must export new public function and widened type"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 6
+        focus_area: "Import line + __all__ list"
+        verification:
+          - "from scripts.intake import load_trio_bundle_manifest works"
+          - "from scripts.intake import TrioBundleManifest works"
+        acceptance_criteria:
+          - "__init__.py exports load_trio_bundle_manifest"
+          - "__init__.py exports TrioBundleManifest"
+        failure_modes: []
+        tech_stack:
+          - python
+        test_coverage: null
+
+  - id: w4-14
+    title: "Update main.py to handle new return type"
+    description: |
+      In main.py's run_bundle() inner function, change:
+        `manifest_path = build_initial_trio_bundle(...)`
+      to:
+        `manifest_path, manifest = build_initial_trio_bundle(...)`
+
+      Optionally log manifest.dictionary_record_count and
+      manifest.pdf_record_count for visibility.
+
+      Target: main.py, run_bundle() function (~lines 410–425).
+    wave: 4
+    agent: gem-implementer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w2-K
+    conflicts_with: []
+    context_files:
+      - path: main.py
+        description: "run_bundle() inner function, build_initial_trio_bundle call site"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Must match new tuple return type from build_initial_trio_bundle"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 8
+        focus_area: "run_bundle() function"
+        verification:
+          - "main.py runs without TypeError"
+          - "manifest_path is still a Path"
+        acceptance_criteria:
+          - "Destructured return: manifest_path, manifest = build_initial_trio_bundle(...)"
+          - "Log line includes manifest record counts"
+          - "run_step still receives valid return value"
+        failure_modes:
+          - scenario: "run_step checks return type and rejects tuple"
+            likelihood: low
+            impact: low
+            mitigation: "run_step checks for False or dict with errors — tuple passes"
+        tech_stack:
+          - python
+        test_coverage: null
+
+  # -----------------------------------------------------------------------
+  # WAVE 5 — Quality gates
+  # -----------------------------------------------------------------------
+
+  - id: w5-15
+    title: "Lint check (ruff)"
+    description: |
+      Run `uv run ruff check scripts/intake/trio_bundle.py scripts/intake/__init__.py main.py`
+      and fix any violations before proceeding.
+    wave: 5
+    agent: gem-reviewer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w4-13
+      - w4-14
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "Primary edit target"
+      - path: scripts/intake/__init__.py
+        description: "Export update"
+      - path: main.py
+        description: "Caller update"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Gate: no new lint violations"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 3
+        estimated_lines: 10
+        focus_area: "ruff check on all 3 files"
+        verification:
+          - "ruff check exits 0"
+        acceptance_criteria:
+          - "Zero new ruff violations in trio_bundle.py, __init__.py, main.py"
+        failure_modes: []
+        requires_review: true
+        review_depth: lightweight
+        review_security_sensitive: false
+
+  - id: w5-16
+    title: "Type check (mypy)"
+    description: |
+      Run `uv run mypy scripts/intake/trio_bundle.py scripts/intake/__init__.py main.py`
+      and fix any type errors.
+    wave: 5
+    agent: gem-reviewer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w4-13
+      - w4-14
+    conflicts_with:
+      - w5-15
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "Primary edit target"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Gate: no new type errors"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 3
+        estimated_lines: 10
+        focus_area: "mypy on all 3 files"
+        verification:
+          - "mypy exits 0 or only pre-existing errors"
+        acceptance_criteria:
+          - "Zero new mypy errors from edited code"
+        failure_modes: []
+        requires_review: true
+        review_depth: lightweight
+        review_security_sensitive: false
+
+  - id: w5-17
+    title: "Full test suite"
+    description: |
+      Run `uv run pytest tests/ -q --tb=short` to confirm zero regressions.
+      If any trio_bundle-specific tests fail, fix in-place before marking complete.
+    wave: 5
+    agent: gem-reviewer
+    prototype: false
+    priority: high
+    status: pending
+    dependencies:
+      - w5-15
+      - w5-16
+    conflicts_with: []
+    context_files:
+      - path: scripts/intake/trio_bundle.py
+        description: "Module under test"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Final gate — full regression check"
+        timestamp: "2026-04-03T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 0
+        focus_area: "pytest full suite"
+        verification:
+          - "All tests pass"
+        acceptance_criteria:
+          - "pytest exits 0 with no new failures"
+          - "Pre-existing skip/xfail markers unchanged"
+        failure_modes:
+          - scenario: "Hash-length change breaks golden-data assertions"
+            likelihood: medium
+            impact: low
+            mitigation: "Update golden data if hashes are fixture-based"
+        requires_review: true
+        review_depth: standard
+        review_security_sensitive: false

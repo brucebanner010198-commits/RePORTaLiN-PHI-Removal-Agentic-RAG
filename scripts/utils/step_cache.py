@@ -36,17 +36,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "is_step_fresh",
-    "save_step_manifest",
+    "MANIFEST_VERSION",
     "hash_directory",
     "hash_file",
-    "MANIFEST_VERSION",
+    "is_step_fresh",
+    "save_step_manifest",
 ]
 
 logger = logging.getLogger(__name__)
@@ -110,18 +109,23 @@ def hash_directory(
         return {}
 
     hashes: dict[str, str] = {}
-    for root, dirs, files in os.walk(directory):
-        # Prune hidden and pycache directories in-place
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+    for fpath in directory.rglob("*"):
+        if not fpath.is_file():
+            continue
 
-        for fname in sorted(files):
-            if fname.startswith(".") or fname.endswith(".pyc"):
-                continue
-            fpath = Path(root) / fname
-            if extensions and fpath.suffix not in extensions:
-                continue
-            rel = str(fpath.relative_to(directory))
-            hashes[rel] = hash_file(fpath)
+        # Check path parts relative to ensure we skip hidden dirs and pycache
+        rel = str(fpath.relative_to(directory))
+        parts = Path(rel).parts
+        if any(p.startswith(".") or p == "__pycache__" for p in parts):
+            continue
+
+        if fpath.name.startswith(".") or fpath.name.endswith(".pyc"):
+            continue
+
+        if extensions and fpath.suffix not in extensions:
+            continue
+
+        hashes[rel] = hash_file(fpath)
 
     return dict(sorted(hashes.items()))
 
@@ -170,9 +174,26 @@ def save_step_manifest(
     if extra_metadata:
         payload["extra"] = extra_metadata
 
-    with open(mpath, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2, ensure_ascii=False, sort_keys=True)
-        fh.write("\n")
+    import contextlib
+    import os
+    import tempfile
+
+    # Atomic write to avoid partial manifest files on crash/interruption
+    mpath_dir = os.path.dirname(mpath)
+    os.makedirs(mpath_dir, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=mpath_dir, delete=False, encoding="utf-8") as tmp:
+        json.dump(payload, tmp, indent=2, ensure_ascii=False, sort_keys=True)
+        tmp.write("\n")
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_name = tmp.name
+
+    try:
+        os.replace(tmp_name, mpath)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.remove(tmp_name)
+        raise
 
     logger.debug("Step cache manifest saved: %s", mpath)
     return mpath

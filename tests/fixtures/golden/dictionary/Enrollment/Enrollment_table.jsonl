@@ -1,5 +1,0 @@
-{"Variable":"SUBJID","Label":"Subject Identifier","Type":"char","Table":"Enrollment","__sheet__":"Enrollment","__table__":"Enrollment_table","__source_file__":"RePORT_DEB_to_Tables_mapping.xlsx"}
-{"Variable":"AGE","Label":"Age at Enrollment","Type":"num","Table":"Enrollment","__sheet__":"Enrollment","__table__":"Enrollment_table","__source_file__":"RePORT_DEB_to_Tables_mapping.xlsx"}
-{"Variable":"SEX","Label":"Sex","Type":"char","Table":"Enrollment","__sheet__":"Enrollment","__table__":"Enrollment_table","__source_file__":"RePORT_DEB_to_Tables_mapping.xlsx"}
-{"Variable":"ENROLLDT","Label":"Enrollment Date","Type":"date","Table":"Enrollment","__sheet__":"Enrollment","__table__":"Enrollment_table","__source_file__":"RePORT_DEB_to_Tables_mapping.xlsx"}
-{"Variable":"SITE","Label":"Study Site","Type":"char","Table":"Enrollment","__sheet__":"Enrollment","__table__":"Enrollment_table","__source_file__":"RePORT_DEB_to_Tables_mapping.xlsx"}

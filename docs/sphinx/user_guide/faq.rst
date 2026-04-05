@@ -84,7 +84,7 @@ Or run individual stages:
 .. code-block:: bash
 
    python scripts/load_dictionary.py
-   python main.py --extract-datasets
+   python main.py --process-datasets
 
 Can I run only part of the pipeline?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -93,9 +93,9 @@ Yes! Each stage can be run independently. Use the Makefile for convenience:
 
 .. code-block:: bash
 
-   make load-dict    # Load dictionary only
-   make extract      # Extract data only
-   make pipeline     # Full pipeline (extract → sanitize → index)
+   make dictionary    # Load dictionary only
+   make extract-datasets  # Extract + sanitize datasets
+   make pipeline      # Full pipeline (extract → sanitize → index)
 
 How long does processing take?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -149,7 +149,7 @@ Yes! The pipeline includes:
 
 .. code-block:: python
 
-   from scripts.extract_dataset import extract_datasets_to_session_tmp
+   from scripts.extraction.dataset_pipeline import extract_datasets_to_session_tmp
 
    result = extract_datasets_to_session_tmp()
    print(f"Extracted {result['total_records']} records")
@@ -189,11 +189,15 @@ Quasi-identifiers:
 Can I customize PHI detection patterns?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes! Add custom patterns in ``scripts/security/phi_sanitizer.py``.
-The sanitizer uses a two-layer approach:
+Yes! Add custom patterns and field rules in ``scripts/security/phi_rules.py``.
+The sanitizer (``scripts/security/phi_sanitizer.py``) consumes these rules
+automatically using a multi-phase approach:
 
-* **Layer 1** — Field-name-aware detection (authoritative for structured data)
-* **Layer 2** — Regex + Presidio sweep (for remaining free-text PHI)
+* **Phase 1–2** — File exclusion and column drops
+* **Phase 3** — Sequential tokenization (subject IDs)
+* **Phase 4** — Field-name-aware pseudonymization (authoritative for structured data)
+* **Phase 5** — Date jittering, age capping, DOB/mortality masking
+* **Phase 6** — Regex + optional Presidio sweep (for remaining free-text PHI)
 
 Is de-identification reversible?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
