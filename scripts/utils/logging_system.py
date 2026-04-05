@@ -638,7 +638,7 @@ def step_progress(msg: str, *args: Any, **kwargs: Any) -> None:
 def log_errors(logger_name: str | None = None, reraise: bool = True):
     """Decorator that logs exceptions with stack traces and optional re-raise."""
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any):
             logger = get_logger(logger_name or func.__module__)
@@ -658,7 +658,7 @@ def log_errors(logger_name: str | None = None, reraise: bool = True):
 def log_time(logger_name: str | None = None, level: int = logging.INFO):
     """Decorator that logs function execution time."""
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any):
             logger = get_logger(logger_name or func.__module__)
