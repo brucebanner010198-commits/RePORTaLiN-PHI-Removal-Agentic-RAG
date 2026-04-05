@@ -283,15 +283,14 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
                 try:
                     tqdm.write(f"--- Sheet: '{sheet_name}' ---")
                     if preserve_na:
-                        sheet_df = pd.read_excel(
-                            xls,
+                        sheet_df = xls.parse(
                             sheet_name=sheet_name,
                             header=None,
                             keep_default_na=False,
                             na_values=[""],
                         )
                     else:
-                        sheet_df = pd.read_excel(xls, sheet_name=sheet_name, header=None)
+                        sheet_df = xls.parse(sheet_name=sheet_name, header=None)
                     all_tables = _split_sheet_into_tables(sheet_df)
 
                     if not all_tables:
