@@ -144,8 +144,12 @@ def cmd_decode(args: argparse.Namespace) -> None:
     except FileNotFoundError:
         print(f"ERROR: Artifact '{args.artifact}' not found.", file=sys.stderr)
         _audit(
-            logger, "decode_failed", operator=operator,
-            reason=args.reason, artifact=args.artifact, detail="not_found",
+            logger,
+            "decode_failed",
+            operator=operator,
+            reason=args.reason,
+            artifact=args.artifact,
+            detail="not_found",
         )
         sys.exit(1)
 
@@ -173,8 +177,12 @@ def cmd_reverse(args: argparse.Namespace) -> None:
 
     vault = Keyvault(vault_dir)
     _audit(
-        logger, "reverse_lookup", operator=operator,
-        reason=args.reason, artifact="phi_mapping", detail=f"token={args.token}",
+        logger,
+        "reverse_lookup",
+        operator=operator,
+        reason=args.reason,
+        artifact="phi_mapping",
+        detail=f"token={args.token}",
     )
 
     try:
@@ -199,8 +207,11 @@ def cmd_reverse(args: argparse.Namespace) -> None:
             print(f"   Reason: {args.reason}")
             print(f"   Operator: {operator}")
             _audit(
-                logger, "reverse_lookup_result", operator=operator,
-                reason=args.reason, detail=f"token={token} → found in {mapping_key}",
+                logger,
+                "reverse_lookup_result",
+                operator=operator,
+                reason=args.reason,
+                detail=f"token={token} → found in {mapping_key}",
             )
             found = True
             break
@@ -208,8 +219,11 @@ def cmd_reverse(args: argparse.Namespace) -> None:
     if not found:
         print(f"\n❌ Token '{token}' not found in any mapping.", file=sys.stderr)
         _audit(
-            logger, "reverse_lookup_miss", operator=operator,
-            reason=args.reason, detail=f"token={token} → not found",
+            logger,
+            "reverse_lookup_miss",
+            operator=operator,
+            reason=args.reason,
+            detail=f"token={token} → not found",
         )
         sys.exit(1)
 
@@ -255,7 +269,12 @@ def cmd_export_key(args: argparse.Namespace) -> None:
     from scripts.security.vault import Keyvault
 
     vault = Keyvault(vault_dir)
-    _audit(logger, "export_key", operator=operator, reason=args.reason or "key export for external storage")
+    _audit(
+        logger,
+        "export_key",
+        operator=operator,
+        reason=args.reason or "key export for external storage",
+    )
 
     print("\n🔑 Vault key (hex-encoded, 64 chars):")
     print(f"   {vault.key_hex}")

@@ -64,6 +64,7 @@ _BLOCKING_PATTERNS: list[tuple[str, re.Pattern[str]]] = get_blocking_patterns(_D
 _WARN_PATTERNS: list[tuple[str, re.Pattern[str]]] = get_warn_patterns(_DEFAULT_JURISDICTION)
 _PHI_PATTERNS: list[tuple[str, re.Pattern[str]]] = get_all_patterns(_DEFAULT_JURISDICTION)
 
+
 # ---------------------------------------------------------------------------
 # Optional Presidio support
 # ---------------------------------------------------------------------------

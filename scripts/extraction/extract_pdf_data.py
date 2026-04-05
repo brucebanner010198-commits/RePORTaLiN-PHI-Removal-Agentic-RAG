@@ -88,6 +88,7 @@ def load_variables_json(path: Path) -> dict[str, Any]:
     with path.open(encoding=FILE_ENCODING) as fh:
         return json.load(fh)  # type: ignore[no-any-return]
 
+
 RESULT_FILES_FOUND: str = "files_found"
 RESULT_FILES_CREATED: str = "files_created"
 RESULT_FILES_SKIPPED: str = "files_skipped"
@@ -148,7 +149,7 @@ PDF_EXTRACTION_SYSTEM_PROMPT: str = (
     "\n"
     "2. For categorical variables (e.g. checkboxes, yes or no), extract ALL response options and their codes/labels directly from the FORM.\n"
     "\n"
-    "3. Capture conditional logic: if a field only appears when another field has a specific value, note this in \"depends_on\" and \"condition\".\n"
+    '3. Capture conditional logic: if a field only appears when another field has a specific value, note this in "depends_on" and "condition".\n'
     "\n"
     "4. Be thorough: capture every single field on the form.\n"
     "\n"
@@ -243,8 +244,7 @@ def _resolve_pdf_provider() -> tuple[str, Any, str, dict[str, Any]]:
     if not api_key:
         env_var = "ANTHROPIC_API_KEY" if provider == "anthropic" else "GOOGLE_API_KEY"
         raise ValueError(
-            f"No API key found for {provider} provider.\n\n"
-            f"  Set {env_var} in your .env file."
+            f"No API key found for {provider} provider.\n\n  Set {env_var} in your .env file."
         )
 
     if not model:
@@ -273,13 +273,22 @@ def _extract_via_anthropic(client: Any, pdf_path: Path, model: str) -> str:
         max_tokens=config.PDF_EXTRACTION_MAX_TOKENS,
         temperature=0.0,
         system=PDF_EXTRACTION_SYSTEM_PROMPT,
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": pdf_data}},
-                {"type": "text", "text": PDF_EXTRACTION_USER_PROMPT},
-            ],
-        }],
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "document",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "application/pdf",
+                            "data": pdf_data,
+                        },
+                    },
+                    {"type": "text", "text": PDF_EXTRACTION_USER_PROMPT},
+                ],
+            }
+        ],
     ) as stream:
         for text in stream.text_stream:
             full_response += text
@@ -287,9 +296,12 @@ def _extract_via_anthropic(client: Any, pdf_path: Path, model: str) -> str:
     final_msg = stream.get_final_message()
     usage = getattr(final_msg, "usage", None)
     if usage:
-        log.debug("PDF tokens for %s: in=%s, out=%s", pdf_path.name,
-                  f"{getattr(usage, 'input_tokens', 0):,}",
-                  f"{getattr(usage, 'output_tokens', 0):,}")
+        log.debug(
+            "PDF tokens for %s: in=%s, out=%s",
+            pdf_path.name,
+            f"{getattr(usage, 'input_tokens', 0):,}",
+            f"{getattr(usage, 'output_tokens', 0):,}",
+        )
     if getattr(final_msg, "stop_reason", "") == "max_tokens":
         log.warning("Max tokens reached for %s — extraction may be truncated", pdf_path.name)
     return full_response
@@ -312,9 +324,12 @@ def _extract_via_google(client: Any, types_mod: Any, pdf_path: Path, model: str)
     )
     usage = getattr(response, "usage_metadata", None)
     if usage:
-        log.debug("PDF tokens for %s: in=%s, out=%s", pdf_path.name,
-                  f"{getattr(usage, 'prompt_token_count', 0):,}",
-                  f"{getattr(usage, 'candidates_token_count', 0):,}")
+        log.debug(
+            "PDF tokens for %s: in=%s, out=%s",
+            pdf_path.name,
+            f"{getattr(usage, 'prompt_token_count', 0):,}",
+            f"{getattr(usage, 'candidates_token_count', 0):,}",
+        )
     text = getattr(response, "text", None)
     if not text:
         parts: list[str] = []
@@ -391,6 +406,7 @@ def check_json_integrity(file_path: Path) -> bool:
 
 
 # --- Validation & cleaning ---
+
 
 def validate_depends_on(json_files: list[Path]) -> list[tuple[str, str, str]]:
     """Check for broken depends_on references across variable JSONs."""
@@ -611,7 +627,8 @@ def extract_pdfs_to_jsonl(
 
     # Discover PDFs (ignore hidden/system junk files)
     pdf_files = sorted(
-        p for p in src_dir.glob(PDF_PATTERN)
+        p
+        for p in src_dir.glob(PDF_PATTERN)
         if not p.name.startswith(".") and not p.name.startswith("~")
     )
     if not pdf_files:
@@ -650,14 +667,20 @@ def extract_pdfs_to_jsonl(
 
             if not force and json_out.exists() and check_json_integrity(json_out):
                 files_skipped += 1
-                print(f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} (valid output exists)")
+                print(
+                    f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} (valid output exists)"
+                )
                 continue
 
             print(f"  → [{idx}/{len(pdf_files)}] Extracting {pdf_path.name}")
 
             success, count, error_msg = process_single_pdf(
-                pdf_path, dest_dir, client, model,
-                provider=provider, **extras,
+                pdf_path,
+                dest_dir,
+                client,
+                model,
+                provider=provider,
+                **extras,
             )
 
             if success:
@@ -708,8 +731,14 @@ def extract_pdfs_to_jsonl(
     log.info(
         "[PDF EXTRACTION] study=%s files=%d created=%d "
         "skipped=%d vars=%d deduped=%d errors=%d elapsed=%.1fs",
-        str(config.STUDY_NAME), len(pdf_files), files_created, files_skipped,
-        total_vars, duplicates_removed, len(errors), elapsed,
+        str(config.STUDY_NAME),
+        len(pdf_files),
+        files_created,
+        files_skipped,
+        total_vars,
+        duplicates_removed,
+        len(errors),
+        elapsed,
     )
 
     return {
@@ -737,16 +766,26 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(
             description="Extract annotated study PDFs using LLM document understanding"
         )
-        parser.add_argument("--pdf-dir", type=Path, default=None,
-                            help=f"PDF source directory (default: {config.ANNOTATED_PDFS_DIR})")
-        parser.add_argument("--output-dir", type=Path, default=None,
-                            help="Output directory for JSON files")
-        parser.add_argument("--force", action="store_true",
-                            help="Force reprocessing of all files")
-        parser.add_argument("--clean-only", action="store_true",
-                            help="Run dedup + validation on existing JSONs (no LLM extraction)")
-        parser.add_argument("--dry-run", action="store_true",
-                            help="Report what would change without writing files (use with --clean-only)")
+        parser.add_argument(
+            "--pdf-dir",
+            type=Path,
+            default=None,
+            help=f"PDF source directory (default: {config.ANNOTATED_PDFS_DIR})",
+        )
+        parser.add_argument(
+            "--output-dir", type=Path, default=None, help="Output directory for JSON files"
+        )
+        parser.add_argument("--force", action="store_true", help="Force reprocessing of all files")
+        parser.add_argument(
+            "--clean-only",
+            action="store_true",
+            help="Run dedup + validation on existing JSONs (no LLM extraction)",
+        )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Report what would change without writing files (use with --clean-only)",
+        )
         args = parser.parse_args()
 
         if args.clean_only:
@@ -757,7 +796,9 @@ if __name__ == "__main__":
             sys.exit(1 if result.get("error") else 0)
 
         result = extract_pdfs_to_jsonl(
-            pdf_dir=args.pdf_dir, output_dir=args.output_dir, force=args.force,
+            pdf_dir=args.pdf_dir,
+            output_dir=args.output_dir,
+            force=args.force,
         )
 
         sys.exit(1 if result[RESULT_ERRORS] else 0)

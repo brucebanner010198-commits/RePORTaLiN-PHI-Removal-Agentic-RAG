@@ -81,9 +81,7 @@ def detect_study_name() -> str:
         candidates = [
             p.name
             for p in RAW_DATA_DIR.iterdir()
-            if p.is_dir()
-            and not p.name.startswith(".")
-            and p.name not in exclude
+            if p.is_dir() and not p.name.startswith(".") and p.name not in exclude
         ]
 
         for candidate in sorted(candidates):
@@ -215,9 +213,7 @@ def validate_config():
 
     # Ensure the dictionary directory contains at least one file
     if DATA_DICTIONARY_DIR.is_dir() and not any(DATA_DICTIONARY_DIR.iterdir()):
-        raise FileNotFoundError(
-            f"Dictionary directory is empty: {DATA_DICTIONARY_DIR}"
-        )
+        raise FileNotFoundError(f"Dictionary directory is empty: {DATA_DICTIONARY_DIR}")
 
     # --- LOG FINAL STATE ---
     logger.info(

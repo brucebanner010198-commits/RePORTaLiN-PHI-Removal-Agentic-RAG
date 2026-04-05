@@ -109,7 +109,7 @@ def hash_directory(
         return {}
 
     hashes: dict[str, str] = {}
-    for fpath in directory.rglob('*'):
+    for fpath in directory.rglob("*"):
         if not fpath.is_file():
             continue
 

@@ -201,9 +201,7 @@ def _process_and_save_tables(
         table_df.dropna(how="all", axis=1, inplace=True)
         table_df.dropna(how="all", inplace=True)
         if table_df.empty:
-            log.debug(
-                f"Table {i + 1} from sheet '{sheet_name}' is empty after cleanup. Skipping."
-            )
+            log.debug(f"Table {i + 1} from sheet '{sheet_name}' is empty after cleanup. Skipping.")
             continue
 
         # Promote first row to column headers
@@ -270,9 +268,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
 
     try:
         with pd.ExcelFile(excel_path) as xls:
-            log.debug(
-                f"Excel file loaded. Found {len(xls.sheet_names)} sheets: {xls.sheet_names}"
-            )
+            log.debug(f"Excel file loaded. Found {len(xls.sheet_names)} sheets: {xls.sheet_names}")
             success = True
 
             for sheet_name in tqdm(
@@ -295,9 +291,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
                             na_values=[""],
                         )
                     else:
-                        sheet_df = pd.read_excel(
-                            xls, sheet_name=sheet_name, header=None
-                        )
+                        sheet_df = pd.read_excel(xls, sheet_name=sheet_name, header=None)
                     all_tables = _split_sheet_into_tables(sheet_df)
 
                     if not all_tables:
@@ -413,9 +407,9 @@ def load_study_dictionary(
 ) -> bool:
     """Load and process all study data dictionary files to JSONL format."""
     if dictionary_dir is None:
-        dictionary_dir = config.DATA_DICTIONARY_DIR
+        dictionary_dir = str(config.DATA_DICTIONARY_DIR)
 
-    output_dir = json_output_dir or config.DICTIONARY_JSON_OUTPUT_DIR
+    output_dir = json_output_dir or str(config.DICTIONARY_JSON_OUTPUT_DIR)
 
     log.info(f"Dictionary source: '{dictionary_dir}'")
     log.info(f"Output target:     '{output_dir}' (trio bundle)")

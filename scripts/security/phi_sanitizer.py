@@ -124,18 +124,20 @@ _presidio_analyzer: Any = _init_presidio()
 # We protect these by skipping redaction entirely for underscore-prefixed dict
 # keys (pipeline internal) and known provenance field names.
 
-_METADATA_PASSTHROUGH_KEYS: frozenset[str] = frozenset({
-    "_provenance",
-    "_metadata",
-    "extraction_utc",
-    "source_file",
-    "sheet_name",
-    "row_index",
-    "study_name",
-    "sensitive",
-    "pipeline_version",
-    "source_type",
-})
+_METADATA_PASSTHROUGH_KEYS: frozenset[str] = frozenset(
+    {
+        "_provenance",
+        "_metadata",
+        "extraction_utc",
+        "source_file",
+        "sheet_name",
+        "row_index",
+        "study_name",
+        "sensitive",
+        "pipeline_version",
+        "source_type",
+    }
+)
 """Field names that are pipeline metadata — never contain PHI and must not be
 redacted.  Includes both top-level underscore-prefixed keys and inner fields
 of the ``_provenance`` dict."""
@@ -201,7 +203,9 @@ def _jitter_date(value: str, jitter_days: int, *, field_name: str | None = None)
     return _pseudo(value.strip(), "DATE_UNPARSED", "fallback")
 
 
-def _cap_age(value: str | int | float, threshold: int = AGE_CAP_THRESHOLD, label: str = AGE_CAP_LABEL) -> str | int | float:
+def _cap_age(
+    value: str | int | float, threshold: int = AGE_CAP_THRESHOLD, label: str = AGE_CAP_LABEL
+) -> str | int | float:
     """Cap numeric age values above *threshold* to *label*."""
     try:
         num = float(value)
@@ -456,7 +460,12 @@ def _sanitize_record(
         # --- Layer 0: Column drop ---
         if _should_drop_column(key, drops):
             dropped_columns.append(key)
-            all_findings.append({"category": "DROPPED_COLUMN", "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12]})
+            all_findings.append(
+                {
+                    "category": "DROPPED_COLUMN",
+                    "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12],
+                }
+            )
             continue
 
         # --- Metadata passthrough ---
@@ -474,9 +483,15 @@ def _sanitize_record(
         # Recurse into nested dicts (non-metadata)
         if isinstance(val, dict):
             inner, findings, inner_dropped = _sanitize_record(
-                cast(dict[str, Any], val), salt, presidio=presidio, field_rules=rules, phi_patterns=patterns,
-                drop_patterns=drops, subject_tokenizer=subject_tokenizer,
-                family_tokenizer=family_tokenizer, jitter_days=jitter_days,
+                cast(dict[str, Any], val),
+                salt,
+                presidio=presidio,
+                field_rules=rules,
+                phi_patterns=patterns,
+                drop_patterns=drops,
+                subject_tokenizer=subject_tokenizer,
+                family_tokenizer=family_tokenizer,
+                jitter_days=jitter_days,
             )
             sanitized[key] = inner
             all_findings.extend(findings)
@@ -495,7 +510,12 @@ def _sanitize_record(
                     str_val = str(val).strip()
                     if str_val:
                         token = subject_tokenizer.tokenize(str_val)
-                        all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                        all_findings.append(
+                            {
+                                "category": phi_cat,
+                                "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
+                            }
+                        )
                         sanitized[key] = token
                     else:
                         sanitized[key] = val
@@ -511,7 +531,12 @@ def _sanitize_record(
                     str_val = str(val).strip()
                     if str_val:
                         token = family_tokenizer.tokenize(str_val)
-                        all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                        all_findings.append(
+                            {
+                                "category": phi_cat,
+                                "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
+                            }
+                        )
                         sanitized[key] = token
                     else:
                         sanitized[key] = val
@@ -526,14 +551,24 @@ def _sanitize_record(
                 if isinstance(val, int | float):
                     capped = min(int(val), _SMALL_CELL_THRESHOLD)
                     if capped != int(val):
-                        all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
+                        all_findings.append(
+                            {
+                                "category": phi_cat,
+                                "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12],
+                            }
+                        )
                     sanitized[key] = capped
                 elif isinstance(val, str) and val.strip():
                     try:
                         num = int(float(val))
                         capped = min(num, _SMALL_CELL_THRESHOLD)
                         if capped != num:
-                            all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12]})
+                            all_findings.append(
+                                {
+                                    "category": phi_cat,
+                                    "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12],
+                                }
+                            )
                         sanitized[key] = capped
                     except (ValueError, TypeError):
                         sanitized[key] = val
@@ -547,11 +582,21 @@ def _sanitize_record(
                 str_val = str(val).strip() if val is not None else ""
                 if str_val and jitter_days is not None:
                     jittered = _jitter_date(str_val, jitter_days, field_name=key)
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                    all_findings.append(
+                        {
+                            "category": phi_cat,
+                            "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
+                        }
+                    )
                     sanitized[key] = jittered
                 elif str_val:
                     # No jitter available (no subject ID) — pseudonymize as fallback
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                    all_findings.append(
+                        {
+                            "category": phi_cat,
+                            "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
+                        }
+                    )
                     sanitized[key] = _pseudo(str_val, phi_cat, salt)
                 else:
                     sanitized[key] = val
@@ -561,21 +606,36 @@ def _sanitize_record(
             if action == "cap":
                 age_capped = _cap_age(val)
                 if age_capped != val:
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
+                    all_findings.append(
+                        {
+                            "category": phi_cat,
+                            "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12],
+                        }
+                    )
                 sanitized[key] = age_capped
                 continue
 
             # --- Layer 4: Drop (DOB, death dates, timestamps, etc.) ---
             if action == "drop":
                 dropped_columns.append(key)
-                all_findings.append({"category": f"DROPPED_{phi_cat}", "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12]})
+                all_findings.append(
+                    {
+                        "category": f"DROPPED_{phi_cat}",
+                        "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12],
+                    }
+                )
                 continue
 
             # --- Layer 5b: Generalize (sensitive demographics → broad categories) ---
             if action == "generalize":
                 generalized = _generalize_value(val, phi_cat)
                 if generalized != val:
-                    all_findings.append({"category": f"GENERALIZED_{phi_cat}", "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
+                    all_findings.append(
+                        {
+                            "category": f"GENERALIZED_{phi_cat}",
+                            "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12],
+                        }
+                    )
                 sanitized[key] = generalized
                 continue
 
@@ -584,7 +644,12 @@ def _sanitize_record(
                 # Stringify non-string values (int/float IDs, coded values)
                 str_val = str(val).strip() if val is not None else ""
                 if str_val:
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12]})
+                    all_findings.append(
+                        {
+                            "category": phi_cat,
+                            "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
+                        }
+                    )
                     sanitized[key] = _pseudo(str_val, phi_cat, salt)
                 else:
                     sanitized[key] = val

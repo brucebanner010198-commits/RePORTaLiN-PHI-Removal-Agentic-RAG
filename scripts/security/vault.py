@@ -173,12 +173,14 @@ class Keyvault:
             name,
             self.vault_dir,
             len(ciphertext),
-            extra={"extra": {
-                "event": "keyvault_save",
-                "artifact": name,
-                "vault_dir": str(self.vault_dir),
-                "ciphertext_bytes": len(ciphertext),
-            }},
+            extra={
+                "extra": {
+                    "event": "keyvault_save",
+                    "artifact": name,
+                    "vault_dir": str(self.vault_dir),
+                    "ciphertext_bytes": len(ciphertext),
+                }
+            },
         )
         return out
 
@@ -195,12 +197,14 @@ class Keyvault:
                 "keyvault LOAD FAILED (not found): artifact=%s vault=%s",
                 name,
                 self.vault_dir,
-                extra={"extra": {
-                    "event": "keyvault_load_failed",
-                    "artifact": name,
-                    "vault_dir": str(self.vault_dir),
-                    "reason": "not_found",
-                }},
+                extra={
+                    "extra": {
+                        "event": "keyvault_load_failed",
+                        "artifact": name,
+                        "vault_dir": str(self.vault_dir),
+                        "reason": "not_found",
+                    }
+                },
             )
             raise FileNotFoundError(f"Keyvault artifact not found: {path}")
 
@@ -216,12 +220,14 @@ class Keyvault:
                 "keyvault LOAD FAILED (auth): artifact=%s vault=%s",
                 name,
                 self.vault_dir,
-                extra={"extra": {
-                    "event": "keyvault_load_failed",
-                    "artifact": name,
-                    "vault_dir": str(self.vault_dir),
-                    "reason": "authentication_failed",
-                }},
+                extra={
+                    "extra": {
+                        "event": "keyvault_load_failed",
+                        "artifact": name,
+                        "vault_dir": str(self.vault_dir),
+                        "reason": "authentication_failed",
+                    }
+                },
             )
             raise KeyvaultError(f"Failed to authenticate encrypted artifact: {path}") from exc
 
@@ -236,11 +242,13 @@ class Keyvault:
             "keyvault LOAD: artifact=%s vault=%s",
             name,
             self.vault_dir,
-            extra={"extra": {
-                "event": "keyvault_load",
-                "artifact": name,
-                "vault_dir": str(self.vault_dir),
-            }},
+            extra={
+                "extra": {
+                    "event": "keyvault_load",
+                    "artifact": name,
+                    "vault_dir": str(self.vault_dir),
+                }
+            },
         )
         return cast(dict[str, Any], payload)
 
@@ -322,10 +330,12 @@ class Keyvault:
             "keyvault ROTATE: %d artifacts re-encrypted in %s",
             len(artifacts),
             self.vault_dir,
-            extra={"extra": {
-                "event": "keyvault_rotate",
-                "vault_dir": str(self.vault_dir),
-                "artifacts_rotated": len(artifacts),
-            }},
+            extra={
+                "extra": {
+                    "event": "keyvault_rotate",
+                    "vault_dir": str(self.vault_dir),
+                    "artifacts_rotated": len(artifacts),
+                }
+            },
         )
         return new_key

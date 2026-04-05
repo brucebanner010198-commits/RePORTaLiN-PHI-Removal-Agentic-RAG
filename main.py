@@ -160,9 +160,7 @@ def run_step(step_name: str, func: Callable[[], Any]) -> Any:
         elif isinstance(result, dict):
             result_dict = cast(dict[str, Any], result)
             if result_dict.get("errors"):
-                log.error(
-                    f"{step_name} completed with {len(result_dict['errors'])} errors."
-                )
+                log.error(f"{step_name} completed with {len(result_dict['errors'])} errors.")
                 sys.exit(1)
 
         log.success(f"{step_name} completed successfully.")
@@ -324,7 +322,7 @@ For detailed documentation, see the Sphinx docs or README.md
 
     args = parser.parse_args()
 
-    if getattr(args, 'build_index', False):
+    if getattr(args, "build_index", False):
         log.warning("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
         print("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
         return
@@ -381,7 +379,9 @@ For detailed documentation, see the Sphinx docs or README.md
     force = args.force
 
     if args.build_index:
-        log.warning("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
+        log.warning(
+            "🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet."
+        )
         print("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
 
     # ── Step 0: Dictionary Loading ──
@@ -404,8 +404,8 @@ For detailed documentation, see the Sphinx docs or README.md
             run_step(
                 "Step 0: Loading Data Dictionary",
                 lambda: load_study_dictionary(
-                    dictionary_dir=config.DATA_DICTIONARY_DIR,
-                    json_output_dir=config.DICTIONARY_JSON_OUTPUT_DIR,
+                    dictionary_dir=str(config.DATA_DICTIONARY_DIR),
+                    json_output_dir=str(config.DICTIONARY_JSON_OUTPUT_DIR),
                 ),
             )
             save_step_manifest("dictionary", dict_output_dir, input_hashes)
@@ -550,9 +550,7 @@ For detailed documentation, see the Sphinx docs or README.md
                     "No annotated PDFs found in %s — study forms will not be included in bundle",
                     annotated_pdfs_dir,
                 )
-                print(
-                    "  ⚠ No annotated PDFs found — study forms will not be included in bundle"
-                )
+                print("  ⚠ No annotated PDFs found — study forms will not be included in bundle")
 
     # ── Step 2: Trio Bundle (dictionary + PDF (optional) + cleaned datasets) ──
     if args.build_bundle:
@@ -578,8 +576,7 @@ For detailed documentation, see the Sphinx docs or README.md
                 pdf_required=False,
             )
             log.info(
-                "Trio bundle manifest written to %s "
-                "(dict=%d, pdf=%d, dataset=%d records)",
+                "Trio bundle manifest written to %s (dict=%d, pdf=%d, dataset=%d records)",
                 manifest_path,
                 _manifest.dictionary_record_count,
                 _manifest.pdf_record_count,
@@ -593,10 +590,7 @@ For detailed documentation, see the Sphinx docs or README.md
                 for k, v in hash_directory(Path(config.DICTIONARY_JSON_OUTPUT_DIR)).items()
             },
             **{f"pdf/{k}": v for k, v in hash_directory(Path(config.PDF_EXTRACTIONS_DIR)).items()},
-            **{
-                f"ds/{k}": v
-                for k, v in hash_directory(Path(config.TRIO_DATASETS_DIR)).items()
-            },
+            **{f"ds/{k}": v for k, v in hash_directory(Path(config.TRIO_DATASETS_DIR)).items()},
         }
         bundle_output_dir = Path(config.TRIO_BUNDLE_DIR)
 

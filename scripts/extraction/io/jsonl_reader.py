@@ -18,9 +18,7 @@ class JSONLParseError(ValueError):
     """Raised when a JSONL line is malformed or not a JSON object."""
 
 
-def load_json_object_line(
-    line: str, *, source_path: Path, line_number: int
-) -> dict[str, Any]:
+def load_json_object_line(line: str, *, source_path: Path, line_number: int) -> dict[str, Any]:
     """Parse one JSONL line and require a top-level JSON object.
 
     Args:
@@ -41,7 +39,5 @@ def load_json_object_line(
             f"Malformed JSON in {source_path} at line {line_number}: {exc}"
         ) from exc
     if not isinstance(payload, dict):
-        raise JSONLParseError(
-            f"Non-object JSON record in {source_path} at line {line_number}"
-        )
+        raise JSONLParseError(f"Non-object JSON record in {source_path} at line {line_number}")
     return cast(dict[str, Any], payload)

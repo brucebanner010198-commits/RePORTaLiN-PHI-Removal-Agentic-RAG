@@ -165,13 +165,9 @@ def _collect_leg(
                 with json_path.open("r", encoding="utf-8") as fh:
                     raw = json.load(fh)
             except (json.JSONDecodeError, OSError) as exc:
-                raise TrioBundleError(
-                    f"Failed to read PDF JSON file {json_path}: {exc}"
-                ) from exc
+                raise TrioBundleError(f"Failed to read PDF JSON file {json_path}: {exc}") from exc
             if not isinstance(raw, dict):
-                raise TrioBundleError(
-                    f"PDF JSON file {json_path} does not contain a JSON object"
-                )
+                raise TrioBundleError(f"PDF JSON file {json_path} does not contain a JSON object")
             content: dict[str, Any] = cast(dict[str, Any], raw)
             records.append(
                 TrioBundleRecord(
@@ -254,8 +250,7 @@ def _check_duplicates(records: list[TrioBundleRecord]) -> None:
                 )
             else:
                 logger.warning(
-                    "Hash collision across provenance: hash=%s "
-                    "(%s:%s:%d vs %s:%s:%d)",
+                    "Hash collision across provenance: hash=%s (%s:%s:%d vs %s:%s:%d)",
                     rec.record_hash,
                     prev.source_leg,
                     prev.source_file,
@@ -470,17 +465,14 @@ def load_trio_bundle_manifest(manifest_path: str | Path) -> TrioBundleManifest:
         try:
             data_raw: Any = json.loads(raw_line)
         except json.JSONDecodeError as exc:
-            raise TrioBundleError(
-                f"Invalid JSON on manifest line {idx}: {exc}"
-            ) from exc
+            raise TrioBundleError(f"Invalid JSON on manifest line {idx}: {exc}") from exc
 
         if not isinstance(data_raw, dict):
             raise TrioBundleError(f"Manifest line {idx} is not a JSON object")
         data: dict[str, Any] = cast(dict[str, Any], data_raw)
         if data.get("_type") != "record":
             raise TrioBundleError(
-                f"Manifest line {idx}: expected _type='record', "
-                f"got {data.get('_type')!r}"
+                f"Manifest line {idx}: expected _type='record', got {data.get('_type')!r}"
             )
 
         for required_field in ("source_leg", "source_file", "record_index", "record_hash"):

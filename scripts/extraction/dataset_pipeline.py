@@ -297,7 +297,12 @@ def clean_record_for_json(record: dict[str, Any]) -> dict[str, Any]:
                 else:
                     cleaned[key] = ts.isoformat()
             elif isinstance(value, datetime):
-                if value.hour == 0 and value.minute == 0 and value.second == 0 and value.microsecond == 0:
+                if (
+                    value.hour == 0
+                    and value.minute == 0
+                    and value.second == 0
+                    and value.microsecond == 0
+                ):
                     cleaned[key] = value.strftime("%Y-%m-%d")
                 else:
                     cleaned[key] = value.isoformat()
@@ -368,9 +373,6 @@ def is_dataframe_empty(df: pd.DataFrame) -> bool:
     return len(df.columns) == 0 and len(df) == 0
 
 
-
-
-
 # ============================================================================
 # JSONL conversion
 # ============================================================================
@@ -402,9 +404,6 @@ def _atomic_write_jsonl_records(output_path: Path, records: list[dict[str, Any]]
 # ============================================================================
 # JSONL conversion
 # ============================================================================
-
-
-
 
 
 # ============================================================================
@@ -544,8 +543,7 @@ def extract_single_dataset(
         total_records += count_orig
 
         tqdm.write(
-            f"  ✓ {file_path.name} [{sheet_name}] → {count_orig} records "
-            f"({len(df.columns)} cols)",
+            f"  ✓ {file_path.name} [{sheet_name}] → {count_orig} records ({len(df.columns)} cols)",
             file=sys.stderr,
         )
 
@@ -616,9 +614,7 @@ def write_sensitivity_marker(output_dir: Path) -> Path:
     fd = None
     tmp_path: str | None = None
     try:
-        fd, tmp_path = tempfile.mkstemp(
-            dir=output_dir, prefix=".marker_", suffix=".tmp"
-        )
+        fd, tmp_path = tempfile.mkstemp(dir=output_dir, prefix=".marker_", suffix=".tmp")
         os.write(fd, SENSITIVE_MARKER_CONTENT.encode(FILE_ENCODING))
         os.fsync(fd)
         os.close(fd)
@@ -934,7 +930,9 @@ if __name__ == "__main__":
         description="DEBUG: extract datasets to tmp/dataset_extractions/",
     )
     _parser.add_argument(
-        "-v", "--verbose", action="store_true",
+        "-v",
+        "--verbose",
+        action="store_true",
         help="Enable verbose/debug logging (default: simple INFO)",
     )
     _args = _parser.parse_args()
@@ -985,14 +983,14 @@ if __name__ == "__main__":
             total_lines = 0
             print(f"\n  {ORIGINAL_OUTPUT_DIR}/ ({len(files)} files):")
             print(f"  {'File':<45s} {'Records':>8s}  {'Size':>10s}")
-            print(f"  {'─'*45} {'─'*8}  {'─'*10}")
+            print(f"  {'─' * 45} {'─' * 8}  {'─' * 10}")
             for f in files:
                 with open(f, encoding=FILE_ENCODING) as fh:
                     lines = sum(1 for _ in fh)
                 total_lines += lines
                 size_kb = f.stat().st_size / 1024
                 print(f"  {f.name:<45s} {lines:>8,}  {size_kb:>8.1f} KB")
-            print(f"  {'─'*45} {'─'*8}  {'─'*10}")
+            print(f"  {'─' * 45} {'─' * 8}  {'─' * 10}")
             print(f"  {'TOTAL':<45s} {total_lines:>8,}")
 
         # ── Verify no cleaned/ dir was created ──
