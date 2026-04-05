@@ -84,6 +84,7 @@ MODULE_CATEGORY_MAP = {
     "scripts.vector_db.clean_chunker": "RAG/data_ingestion",
     "scripts.vector_db.embedder": "RAG/data_ingestion",
     "scripts.rag.evidence_retriever": "RAG/retrieval",
+    "scripts.llm": "llm_operations",
     "scripts.api.app": "api",
     "app.main": "app",
     "__main__": "main",
@@ -171,7 +172,7 @@ class VerboseLogger:
             return
         with suppress(Exception):
             indent = "  " * self._indent
-            self.log.debug(f"{indent}{prefix}{message}")
+            self.log.debug("%s%s%s", indent, prefix, message)
 
     class _ContextManager:
         def __init__(self, vlog: VerboseLogger, prefix: str, header: str, footer: str | None = None):
@@ -681,7 +682,7 @@ def log_time(logger_name: str | None = None, level: int = logging.INFO):
                 return result
             except Exception as exc:
                 elapsed = time.time() - start_time
-                logger.error("%s failed after %.2fs: %s", func.__name__, elapsed, exc, exc_info=True)
+                logger.exception("%s failed after %.2fs: %s", func.__name__, elapsed, exc)
                 raise
         return wrapper
     return decorator
@@ -696,12 +697,11 @@ def log_execution_time(operation_name: str, logger_name: str | None = None):
         yield
         logger.info("%s completed in %.2fs", operation_name, time.time() - start_time)
     except Exception as exc:
-        logger.error(
+        logger.exception(
             "%s failed after %.2fs: %s",
             operation_name,
             time.time() - start_time,
             exc,
-            exc_info=True,
         )
         raise
 

@@ -1,6 +1,7 @@
 # config.py
 import logging
 import os
+from pathlib import Path
 from typing import overload
 
 # ----------------------------------------------------------------------------
@@ -51,17 +52,17 @@ logger = logging.getLogger(LOG_NAME)
 # BASE PATHS
 # ----------------------------------------------------------------------------
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
-DATA_DIR = os.path.join(BASE_DIR, "data")
-RAW_DATA_DIR = os.path.join(DATA_DIR, "raw")
+BASE_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+DATA_DIR = BASE_DIR / "data"
+RAW_DATA_DIR = DATA_DIR / "raw"
 
-OUTPUT_DIR = os.path.join(BASE_DIR, "output")
-LOGS_DIR = os.path.join(BASE_DIR, ".logs")
-TMP_DIR = os.path.join(BASE_DIR, "tmp")
+OUTPUT_DIR = BASE_DIR / "output"
+LOGS_DIR = BASE_DIR / ".logs"
+TMP_DIR = BASE_DIR / "tmp"
 
 # Fallback path for dataset extractions (legacy / manual sanitize path)
 # Used only when no secure temp workspace was created in the current session.
-DATASET_EXTRACTIONS_DIR = os.path.join(TMP_DIR, "dataset_extractions")
+DATASET_EXTRACTIONS_DIR = TMP_DIR / "dataset_extractions"
 
 
 # ----------------------------------------------------------------------------
@@ -70,7 +71,7 @@ DATASET_EXTRACTIONS_DIR = os.path.join(TMP_DIR, "dataset_extractions")
 
 
 def detect_study_name() -> str:
-    if not os.path.exists(RAW_DATA_DIR):
+    if not RAW_DATA_DIR.exists():
         logger.warning("RAW_DATA_DIR missing → using default: %s", DEFAULT_DATASET_NAME)
         return DEFAULT_DATASET_NAME
 
@@ -78,15 +79,15 @@ def detect_study_name() -> str:
         exclude = {".backup", ".DS_Store", "output"}
 
         candidates = [
-            d
-            for d in os.listdir(RAW_DATA_DIR)
-            if os.path.isdir(os.path.join(RAW_DATA_DIR, d))
-            and not d.startswith(".")
-            and d not in exclude
+            p.name
+            for p in RAW_DATA_DIR.iterdir()
+            if p.is_dir()
+            and not p.name.startswith(".")
+            and p.name not in exclude
         ]
 
         for candidate in sorted(candidates):
-            if os.path.isdir(os.path.join(RAW_DATA_DIR, candidate, "datasets")):
+            if (RAW_DATA_DIR / candidate / "datasets").is_dir():
                 return candidate
 
         logger.warning("No valid study found → using default: %s", DEFAULT_DATASET_NAME)
@@ -105,26 +106,27 @@ STUDY_NAME = _get_env("STUDY_NAME", detect_study_name())
 # STUDY PATHS
 # ----------------------------------------------------------------------------
 
-STUDY_DATA_DIR = os.path.join(RAW_DATA_DIR, STUDY_NAME)
-STUDY_OUTPUT_DIR = os.path.join(OUTPUT_DIR, STUDY_NAME)
+STUDY_DATA_DIR = RAW_DATA_DIR / STUDY_NAME
+STUDY_OUTPUT_DIR = OUTPUT_DIR / STUDY_NAME
 
 # Raw study subdirectories (under data/raw/<study>/)
-DATASETS_DIR = os.path.join(STUDY_DATA_DIR, "datasets")
-ANNOTATED_PDFS_DIR = os.path.join(STUDY_DATA_DIR, "annotated_pdfs")
-DATA_DICTIONARY_DIR = os.path.join(STUDY_DATA_DIR, "data_dictionary")
+DATASETS_DIR = STUDY_DATA_DIR / "datasets"
+ANNOTATED_PDFS_DIR = STUDY_DATA_DIR / "annotated_pdfs"
+DATA_DICTIONARY_DIR = STUDY_DATA_DIR / "data_dictionary"
 
 # Trio bundle is the single consolidated clean-output tree.
 # Everything that was formerly split across clean/jsonl/* now lives here.
-TRIO_BUNDLE_DIR = os.path.join(STUDY_OUTPUT_DIR, "trio_bundle")
-TRIO_DATASETS_DIR = os.path.join(TRIO_BUNDLE_DIR, "datasets")
+TRIO_BUNDLE_DIR = STUDY_OUTPUT_DIR / "trio_bundle"
+TRIO_DATASETS_DIR = TRIO_BUNDLE_DIR / "datasets"
 
 # Convenience aliases (point into the trio bundle)
-DICTIONARY_JSON_OUTPUT_DIR = os.path.join(TRIO_BUNDLE_DIR, "data_dictionary_mappings")
-PDF_EXTRACTIONS_DIR = os.path.join(TRIO_BUNDLE_DIR, "pdf_extractions")
+DICTIONARY_JSON_OUTPUT_DIR = TRIO_BUNDLE_DIR / "data_dictionary_mappings"
+PDF_EXTRACTIONS_DIR = TRIO_BUNDLE_DIR / "pdf_extractions"
 
-STUDY_AUDIT_DIR = os.path.join(STUDY_OUTPUT_DIR, "audit")
+STUDY_AUDIT_DIR = STUDY_OUTPUT_DIR / "audit"
 
-STUDY_KEYVAULT_DIR = os.path.join(STUDY_OUTPUT_DIR, "keyvault")
+STUDY_KEYVAULT_DIR = STUDY_OUTPUT_DIR / "keyvault"
+VECTOR_DB_DIR = STUDY_OUTPUT_DIR / "vector_db"
 
 
 # ----------------------------------------------------------------------------
@@ -163,6 +165,7 @@ DATASET_EXTRACTION_SUBDIR: str = "original"
 PHI_JURISDICTION = _get_env("PHI_JURISDICTION", "IN").upper()
 PHI_PRESIDIO_ENABLED = _get_env_bool("PHI_PRESIDIO_ENABLED", True)
 PHI_PRESIDIO_THRESHOLD = float(_get_env("PHI_PRESIDIO_THRESHOLD", "0.6"))
+LLM_PROVIDER = _get_env("LLM_PROVIDER", None)
 
 
 # ----------------------------------------------------------------------------
@@ -180,8 +183,9 @@ def ensure_directories():
         PDF_EXTRACTIONS_DIR,
         TRIO_DATASETS_DIR,
         STUDY_AUDIT_DIR,
+        VECTOR_DB_DIR,
     ]:
-        os.makedirs(path, exist_ok=True)
+        path.mkdir(parents=True, exist_ok=True)
 
 
 # ----------------------------------------------------------------------------
@@ -199,18 +203,18 @@ def validate_config():
     ]
 
     for path in required_paths:
-        if not os.path.exists(path):
+        if not path.exists():
             raise FileNotFoundError(f"Missing required path: {path}")
 
     # PDF source is optional — the pipeline handles its absence gracefully
-    if not os.path.exists(ANNOTATED_PDFS_DIR):
+    if not ANNOTATED_PDFS_DIR.exists():
         logger.warning(
             "Annotated PDFs directory not found: %s — PDF extraction will be skipped",
             ANNOTATED_PDFS_DIR,
         )
 
     # Ensure the dictionary directory contains at least one file
-    if os.path.isdir(DATA_DICTIONARY_DIR) and not os.listdir(DATA_DICTIONARY_DIR):
+    if DATA_DICTIONARY_DIR.is_dir() and not any(DATA_DICTIONARY_DIR.iterdir()):
         raise FileNotFoundError(
             f"Dictionary directory is empty: {DATA_DICTIONARY_DIR}"
         )

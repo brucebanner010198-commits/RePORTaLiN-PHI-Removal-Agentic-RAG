@@ -1,0 +1,171 @@
+plan_id: foundation-pipeline-hardening
+objective: "Harden foundation modules (config, utils, orchestrators) and prepare for Phase 3 via DAG-based execution"
+created_at: "2026-04-05T00:00:00Z"
+created_by: "gem-planner"
+status: "approved"
+research_confidence: "high"
+
+plan_metrics:
+  wave_1_task_count: 1
+  total_dependencies: 5
+  risk_score: "high"
+
+tldr: |
+  Hardens remaining foundation modules: config, logging, step caching, dedup, main, and Makefile.
+  Migrates legacy os.path ops to pathlib.Path in config.py, which introduces a high risk of breaking downstream string-based path consumers.
+  Prepares entry points for Phase 3 (Vector DB & LLM integration).
+
+open_questions:
+  - "Will downstream dependencies that strongly type-check for `str` break when `config.py` exports `pathlib.Path`?"
+
+pre_mortem:
+  overall_risk_level: "high"
+  critical_failure_modes:
+    - scenario: "config.py path updates break downstream legacy extraction scripts that rely on strings"
+      likelihood: "high"
+      impact: "critical"
+      mitigation: "Include a pre-commit static typecheck (mypy) to catch `str` vs `Path` inconsistencies and test a full dataset pipeline execution post Wave 1."
+    - scenario: "Lazy logging refactor in dedup.py misaligns parameter count with string interpolation"
+      likelihood: "medium"
+      impact: "low"
+      mitigation: "Enforce ruff rule UP031/G004 and run dedup unit tests specifically."
+    - scenario: "step_cache.py pathlib migration changes hidden directory pruning behaviors"
+      likelihood: "medium"
+      impact: "medium"
+      mitigation: "Ensure `rglob` or `.iterdir()` correctly ignores paths starting with '.' just like `os.walk` was doing."
+  assumptions:
+    - "Downstream scripts predominantly use `os.path.join` natively, which tolerates `os.PathLike` objects in Python 3.6+, mitigating some breakages."
+
+implementation_specification:
+  code_structure: "In-place modifications across root files and scripts/ directory."
+  affected_areas:
+    - "config.py"
+    - "scripts/utils/logging_system.py"
+    - "scripts/utils/step_cache.py"
+    - "scripts/extraction/dedup.py"
+    - "main.py"
+    - "Makefile"
+  component_details:
+    - component: "config"
+      responsibility: "Central type-safe pathlib.Path configuration and LLM/VectorDB constants definition."
+      interfaces:
+        - "VECTOR_DB_DIR (Path), LLM_PROVIDER (str | None)"
+    - component: "step_cache"
+      responsibility: "Determine cache freshness using modern pathlib traversal while ignoring hidden files."
+      interfaces: []
+  dependencies:
+    - component: "main"
+      relationship: "Calls config properties directly, must accept Paths."
+  integration_points:
+    - "Makefile build rules"
+
+contracts:
+  - from_task: "T1-config"
+    to_task: "T3-cache"
+    interface: "Config exports pathlib.Path for caching directories."
+    format: "pathlib.Path"
+  - from_task: "T1-config"
+    to_task: "T5-main"
+    interface: "VECTOR_DB_DIR availability."
+    format: "pathlib.Path properties"
+
+tasks:
+  - id: "T1-config"
+    title: "Harden config.py (H-1, H-2)"
+    description: |
+      Migrate all path resolutions in `config.py` from `os.path` to `pathlib.Path`.
+      Strictly type-annotate return types as `Path`.
+      Add `VECTOR_DB_DIR` resolving to `STUDY_OUTPUT_DIR / "vector_db"`.
+      Add `LLM_PROVIDER` environment variable read (default None).
+    wave: 1
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["H-1", "H-2"]
+    priority: "high"
+    status: "pending"
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "config.py"
+        description: "Target file for pathlib migration"
+
+  - id: "T2-logging"
+    title: "Enhance logging telemetry (L-2)"
+    description: |
+      Add `"scripts.llm": "llm_operations"` map to `MODULE_CATEGORY_MAP` inside `logging_system.py`.
+    wave: 2
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["L-2"]
+    priority: "low"
+    status: "pending"
+    dependencies: ["T1-config"]
+    conflicts_with: []
+    context_files:
+      - path: "scripts/utils/logging_system.py"
+        description: "Telemetry configuration mapping"
+
+  - id: "T3-cache"
+    title: "Modernize step cache traversal (L-3)"
+    description: |
+      Refactor cache validation loops to replace `os.walk` with `pathlib` traversal techniques, taking care to preserve the explicit ignoring/pruning of hidden directories/files.
+    wave: 2
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["L-3"]
+    priority: "medium"
+    status: "pending"
+    dependencies: ["T1-config"]
+    conflicts_with: []
+    context_files:
+      - path: "scripts/utils/step_cache.py"
+        description: "Step checkpointing and validation logic"
+
+  - id: "T4-dedup"
+    title: "Optimize dedup.py type hints and logging (M-3, L-1)"
+    description: |
+      Add `if TYPE_CHECKING: import pandas as pd` and explicit return type annotations `-> "pd.DataFrame"` to `clean_duplicate_columns`.
+      Convert all interior loops doing eager f-strings for logging to lazy `%s` evaluation.
+    wave: 2
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["M-3", "L-1"]
+    priority: "medium"
+    status: "pending"
+    dependencies: ["T1-config"]
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dedup.py"
+        description: "Extraction deduplication logic"
+
+  - id: "T5-main"
+    title: "Update CLI routing in main.py (M-1)"
+    description: |
+      Add `--build-index` terminal argparse switch and basic routing integration referencing the phase 3 execution boundary.
+    wave: 3
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["M-1"]
+    priority: "medium"
+    status: "pending"
+    dependencies: ["T1-config", "T2-logging", "T3-cache", "T4-dedup"]
+    conflicts_with: []
+    context_files:
+      - path: "main.py"
+        description: "Main orchestrator"
+
+  - id: "T6-makefile"
+    title: "Add Phase 3 targets to Makefile (M-2)"
+    description: |
+      Add `.PHONY` placeholder steps for `index`, `api`, and `chat` targets to the Makefile setup routines.
+    wave: 4
+    agent: "gem-implementer"
+    prototype: false
+    covers: ["M-2"]
+    priority: "low"
+    status: "pending"
+    dependencies: ["T5-main"]
+    conflicts_with: []
+    context_files:
+      - path: "Makefile"
+        description: "Project build configurations"

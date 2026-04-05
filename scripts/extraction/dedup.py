@@ -25,7 +25,10 @@ Usage:
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 import config
 from scripts.utils import logging_system as log
@@ -45,7 +48,7 @@ __all__ = [
 # ============================================================================
 
 
-def clean_duplicate_columns(df: Any) -> Any:
+def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Remove duplicate columns ending with numeric suffixes from a DataFrame.
 
     Implements intelligent duplicate detection:
@@ -78,8 +81,8 @@ def clean_duplicate_columns(df: Any) -> Any:
                     if df[col].isna().all():
                         columns_to_remove.append(col)
                         removal_reasons[col] = "entirely null"
-                        log.debug(f"Marking '{col}' for removal (entirely null)")
-                        vlog.detail(f"Marking '{col}' for removal (entirely null)")
+                        log.debug("Marking '%s' for removal (entirely null)", col)
+                        vlog.detail("Marking '%s' for removal (entirely null)", col)
                     else:
                         base_col = df[base_name]
                         dup_col = df[col]
@@ -90,38 +93,23 @@ def clean_duplicate_columns(df: Any) -> Any:
                         if all_match:
                             columns_to_remove.append(col)
                             removal_reasons[col] = f"100% identical to '{base_name}'"
-                            log.debug(
-                                f"Marking '{col}' for removal "
-                                f"(100% identical to '{base_name}')"
-                            )
-                            vlog.detail(
-                                f"Marking '{col}' for removal "
-                                f"(100% identical to '{base_name}')"
-                            )
+                            log.debug("Marking '%s' for removal (100%% identical to '%s')", col, base_name)
+                            vlog.detail("Marking '%s' for removal (100%% identical to '%s')", col, base_name)
                         else:
                             columns_to_keep.append(col)
                             match_count = (both_na | both_equal).sum()
                             match_pct = (
                                 (match_count / len(df) * 100) if len(df) > 0 else 0
                             )
-                            log.debug(
-                                f"Keeping '{col}' "
-                                f"({match_pct:.1f}% similar to '{base_name}', not 100%)"
-                            )
-                            vlog.detail(
-                                f"Keeping '{col}' "
-                                f"({match_pct:.1f}% similar to '{base_name}')"
-                            )
+                            log.debug("Keeping '%s' (%.1f%% similar to '%s', not 100%%)", col, match_pct, base_name)
+                            vlog.detail("Keeping '%s' (%.1f%% similar to '%s')", col, match_pct, base_name)
                 except Exception as e:
                     columns_to_keep.append(col)
-                    log.warning(
-                        f"Could not compare '{col}' with '{base_name}': {e}. "
-                        "Keeping column for safety."
-                    )
-                    vlog.detail(f"Keeping '{col}' (comparison failed: {e})")
+                    log.warning("Could not compare '%s' with '%s': %s. Keeping column for safety.", col, base_name, e)
+                    vlog.detail("Keeping '%s' (comparison failed: %s)", col, e)
             else:
                 columns_to_keep.append(col)
-                log.debug(f"Keeping '{col}' (base column '{base_name}' not found)")
+                log.debug("Keeping '%s' (base column '%s' not found)", col, base_name)
         else:
             columns_to_keep.append(col)
 
@@ -133,11 +121,8 @@ def clean_duplicate_columns(df: Any) -> Any:
             f"    → Removing {len(columns_to_remove)} duplicate column(s): "
             f"{', '.join(columns_to_remove)}"
         )
-        log.info(
-            f"Removed {len(columns_to_remove)} duplicate columns: "
-            f"{', '.join(removal_summary)}"
-        )
-        vlog.detail(f"Duplicate columns removed: {', '.join(removal_summary)}")
+        log.info("Removed %d duplicate columns: %s", len(columns_to_remove), ", ".join(removal_summary))
+        vlog.detail("Duplicate columns removed: %s", ", ".join(removal_summary))
     else:
         log.debug("No duplicate columns found to remove")
         vlog.detail("No duplicate columns found")
@@ -340,7 +325,7 @@ def clean_cross_form_duplicates(
                 removal_log.append(
                     f"{abbr} removed from {filename} (canonical in {winner})"
                 )
-                for _sec_name, sec_data in data.get("sections", {}).items():
+                for sec_data in data.get("sections", {}).values():
                     sec_vars = sec_data.get("variables", [])
                     if abbr in sec_vars:
                         sec_vars.remove(abbr)

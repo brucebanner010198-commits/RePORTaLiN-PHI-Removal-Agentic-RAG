@@ -15,6 +15,15 @@ Current implementation status of RePORTaLiN components.
 Implemented and Verified
 ------------------------
 
+Phase 3 Agentic RAG PREP
+------------------------
+The foundational modules (`config.py`, `main.py`, `Makefile`, `dedup.py`, `logging_system.py`) and typing bounds have been hardened for strict boundaries.
+* ``VECTOR_DB_DIR``, ``LLM_PROVIDER`` configs structured.
+* CLI ``--build-index`` and Makefile targets added.
+* Migration to `pathlib` strict enforcement.
+
+
+
 Extraction, Sanitization, and Registry
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -59,6 +59,7 @@ N := \033[0m
 .PHONY: \
 	help quickstart debug sync version \
 	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
+	index api chat \
 	lint typecheck security ci verify docs \
 	clean nuke
 
@@ -174,6 +175,20 @@ sanitize:
 	@printf "$(G)✓ Dataset processing complete$(N)\n"
 
 
+
+# ═══════════════════════════════════════════════════════════════════════
+# PHASE 3: AGENTIC RAG (Placeholders)
+# ═══════════════════════════════════════════════════════════════════════
+
+index:
+	@printf "$(Y)🚧 Target 'index' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
+api:
+	@printf "$(Y)🚧 Target 'api' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
+chat:
+	@printf "$(Y)🚧 Target 'chat' is a placeholder for Agentic RAG Phase 3$(N)\n"
+
 # ═══════════════════════════════════════════════════════════════════════
 # QUALITY
 # ═══════════════════════════════════════════════════════════════════════
@@ -232,3 +247,7 @@ nuke:
 	@find . -type f \( -name "*.pyc" -o -name ".DS_Store" \) -delete 2>/dev/null || true
 	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
 	@printf "$(G)Nuked. Run 'make sync' to restore deps (or 'make quickstart' to fully rebuild + launch).$(N)\n"
+
+# ═══════════════════════════════════════════════════════════════════════
+# PHASE 3: AGENTIC RAG (Placeholders)
+# ═══════════════════════════════════════════════════════════════════════

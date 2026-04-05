@@ -36,7 +36,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -110,18 +109,23 @@ def hash_directory(
         return {}
 
     hashes: dict[str, str] = {}
-    for root, dirs, files in os.walk(directory):
-        # Prune hidden and pycache directories in-place
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+    for fpath in directory.rglob('*'):
+        if not fpath.is_file():
+            continue
 
-        for fname in sorted(files):
-            if fname.startswith(".") or fname.endswith(".pyc"):
-                continue
-            fpath = Path(root) / fname
-            if extensions and fpath.suffix not in extensions:
-                continue
-            rel = str(fpath.relative_to(directory))
-            hashes[rel] = hash_file(fpath)
+        # Check path parts relative to ensure we skip hidden dirs and pycache
+        rel = str(fpath.relative_to(directory))
+        parts = Path(rel).parts
+        if any(p.startswith(".") or p == "__pycache__" for p in parts):
+            continue
+
+        if fpath.name.startswith(".") or fpath.name.endswith(".pyc"):
+            continue
+
+        if extensions and fpath.suffix not in extensions:
+            continue
+
+        hashes[rel] = hash_file(fpath)
 
     return dict(sorted(hashes.items()))
 

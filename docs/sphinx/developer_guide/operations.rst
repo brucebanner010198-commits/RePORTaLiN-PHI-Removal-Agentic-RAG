@@ -174,3 +174,14 @@ Known Limitations
 
 - Single-study mode only — one study directory under ``data/raw/``
 - LLM provider must be explicitly configured (no default)
+
+
+Agentic RAG & UI (Phase 3)
+--------------------------
+
+.. code-block:: bash
+
+    make index   # Build the FAISS vector database from the Trio Bundle using main.py --build-index
+    make api     # Start the FastAPI backend on 0.0.0.0:8000
+    make chat    # Start the Streamlit Research Assistant UI on :8501
+

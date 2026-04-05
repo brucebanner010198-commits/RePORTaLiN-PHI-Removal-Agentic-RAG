@@ -286,6 +286,11 @@ For detailed documentation, see the Sphinx docs or README.md
         help="Force re-run all steps even if outputs exist and inputs are unchanged. "
         "Bypasses the incremental cache.",
     )
+    parser.add_argument(
+        "--build-index",
+        action="store_true",
+        help="Build vector DB (Agentic RAG phase 3)",
+    )
 
     # Dataset processing + Bundle
     parser.add_argument(
@@ -297,6 +302,11 @@ For detailed documentation, see the Sphinx docs or README.md
         "--process-datasets",
         action="store_true",
         help="Extract raw datasets, sanitize PHI, and promote to trio_bundle/datasets/ (unified pipeline)",
+    )
+    parser.add_argument(
+        "--build-index",
+        action="store_true",
+        help="Build vector DB (Agentic RAG phase 3)",
     )
     parser.add_argument(
         "--pipeline",
@@ -313,6 +323,11 @@ For detailed documentation, see the Sphinx docs or README.md
     )
 
     args = parser.parse_args()
+
+    if getattr(args, 'build_index', False):
+        log.warning("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
+        print("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
+        return
 
     # --build-bundle: dictionary + bundle only, NO dataset processing.
     if args.build_bundle:
@@ -364,6 +379,10 @@ For detailed documentation, see the Sphinx docs or README.md
     print("=" * 70 + "\n")
 
     force = args.force
+
+    if args.build_index:
+        log.warning("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
+        print("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
 
     # ── Step 0: Dictionary Loading ──
     if not args.skip_dictionary:
