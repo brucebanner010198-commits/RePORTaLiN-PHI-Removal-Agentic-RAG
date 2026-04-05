@@ -39,6 +39,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
+import contextlib
+import os
 import re
 import secrets
 import shutil
@@ -861,7 +864,19 @@ def sanitize_raw_jsonl(
             records_processed += 1
             out_lines.append(json.dumps(record, ensure_ascii=False))
 
-        dst.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        mpath_dir = dst.parent
+        mpath_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=mpath_dir, delete=False, encoding="utf-8") as tmp:
+            tmp.write("\n".join(out_lines) + "\n")
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp_name = tmp.name
+        try:
+            os.replace(tmp_name, dst)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_name)
+            raise
         output_hashes[dst.name] = _sha256_file(dst)
 
     # Store full forward mappings + salt in keyvault (AES-256-GCM encrypted).
@@ -910,7 +925,18 @@ def sanitize_raw_jsonl(
         },
     }
     audit_path = audit_dir / "phi_report.json"
-    audit_path.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=audit_dir, delete=False, encoding="utf-8") as tmp:
+        tmp.write(json.dumps(audit, indent=2, ensure_ascii=False))
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_name = tmp.name
+    try:
+        os.replace(tmp_name, audit_path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.remove(tmp_name)
+        raise
 
     log.success(
         "PHI sanitizer complete: %d files (%d excluded), %d records, %d redactions, "

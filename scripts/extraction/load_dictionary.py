@@ -36,6 +36,7 @@ from scripts.extraction.io import (
     discover_files,
 )
 from scripts.extraction.io.file_discovery import SUPPORTED_TABULAR_EXTENSIONS
+from scripts.security.secure_env import assert_not_raw
 from scripts.utils import logging_system as log
 
 # Constants for table processing
@@ -281,7 +282,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
                 bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
             ):
                 try:
-                    tqdm.write(f"--- Sheet: '{sheet_name}' ---")
+                    log.debug("--- Sheet: '%s' ---", sheet_name)
                     if preserve_na:
                         sheet_df = xls.parse(
                             sheet_name=sheet_name,
@@ -294,9 +295,9 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
                     all_tables = _split_sheet_into_tables(sheet_df)
 
                     if not all_tables:
-                        tqdm.write(f"INFO: No tables found in '{sheet_name}'")
+                        log.info("No tables found in '%s'", sheet_name)
                     else:
-                        tqdm.write(f"INFO: Found {len(all_tables)} table(s) in '{sheet_name}'")
+                        log.info("Found %d table(s) in '%s'", len(all_tables), sheet_name)
                         result = _process_and_save_tables(
                             all_tables,
                             str(sheet_name),
@@ -306,7 +307,7 @@ def process_excel_file(excel_path: str, output_dir: str, preserve_na: bool = Tru
                         if not result:
                             success = False
                 except Exception as e:
-                    tqdm.write(f"ERROR: Error on sheet '{sheet_name}': {e}")
+                    log.error("Error on sheet '%s': %s", sheet_name, e)
                     log.error(f"Error processing sheet '{sheet_name}': {e}")
                     success = False
     except Exception as e:
@@ -405,6 +406,8 @@ def load_study_dictionary(
     preserve_na: bool = True,
 ) -> bool:
     """Load and process all study data dictionary files to JSONL format."""
+    if json_output_dir:
+        assert_not_raw(json_output_dir)
     if dictionary_dir is None:
         dictionary_dir = str(config.DATA_DICTIONARY_DIR)
 

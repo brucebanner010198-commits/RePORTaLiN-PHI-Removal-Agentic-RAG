@@ -174,9 +174,26 @@ def save_step_manifest(
     if extra_metadata:
         payload["extra"] = extra_metadata
 
-    with open(mpath, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2, ensure_ascii=False, sort_keys=True)
-        fh.write("\n")
+    import contextlib
+    import os
+    import tempfile
+
+    # Atomic write to avoid partial manifest files on crash/interruption
+    mpath_dir = os.path.dirname(mpath)
+    os.makedirs(mpath_dir, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=mpath_dir, delete=False, encoding="utf-8") as tmp:
+        json.dump(payload, tmp, indent=2, ensure_ascii=False, sort_keys=True)
+        tmp.write("\n")
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_name = tmp.name
+
+    try:
+        os.replace(tmp_name, mpath)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.remove(tmp_name)
+        raise
 
     logger.debug("Step cache manifest saved: %s", mpath)
     return mpath

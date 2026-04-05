@@ -342,10 +342,6 @@ def clean_cross_form_duplicates(
 
     # ── Phase 4: Log summary ──
     if total_removals:
-        print(
-            f"    → Removed {total_removals} cross-form duplicate variable(s) "
-            f"from {len(modified_files)} form(s)"
-        )
         log.info(
             "Removed %d cross-form duplicate variables across %d forms: %s",
             total_removals,

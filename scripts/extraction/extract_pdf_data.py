@@ -438,10 +438,10 @@ def clean_existing_jsons(
     src = Path(json_dir) if json_dir else Path(config.PDF_EXTRACTIONS_DIR)
     json_files = discover_variable_jsons(src)
     if not json_files:
-        print(f"No *_variables.json files found in {src}")
+        log.warning("No *_variables.json files found in %s", src)
         return {"error": f"No JSON files found in {src}"}
 
-    print(f"Found {len(json_files)} variable JSONs in {src}")
+    log.info("Found %d variable JSONs in %s", len(json_files), src)
 
     # Within-file dedup
     total_within_dupes = 0
@@ -450,21 +450,21 @@ def clean_existing_jsons(
         try:
             data = load_variables_json(fp)
         except (json.JSONDecodeError, OSError) as e:
-            print(f"  \u26a0 {fp.name}: {e}")
+            log.warning("%s: %s", fp.name, e)
             continue
         result = remove_within_file_duplicates(data, dry_run=dry_run)
         n_dupes = result.get("duplicates_removed", 0)
         if n_dupes > 0:
             total_within_dupes += n_dupes
-            print(f"  {fp.name}: removed {n_dupes} within-file duplicate(s)")
+            log.info("%s: removed %d within-file duplicate(s)", fp.name, n_dupes)
             if not dry_run and "cleaned_data" in result:
                 atomic_write_json(fp, result["cleaned_data"], prefix=NAMED_TEMP_PREFIX)
                 data = result["cleaned_data"]
         total_vars += len(data.get("variables", {}))
 
     if total_within_dupes == 0:
-        print("  \u2713 No within-file duplicates")
-    print(f"  Total: {total_vars} variables across {len(json_files)} forms")
+        log.info("No within-file duplicates")
+    log.info("Total: %d variables across %d forms", total_vars, len(json_files))
 
     if dry_run:
         return {
@@ -484,9 +484,9 @@ def clean_existing_jsons(
     # Validate depends_on
     broken_refs = validate_depends_on(json_files)
     if broken_refs:
-        print(f"\n  \u26a0 {len(broken_refs)} broken depends_on references:")
+        log.warning("%d broken depends_on references:", len(broken_refs))
         for fname, vn, dep in broken_refs:
-            print(f"      {fname}: {vn} \u2192 {dep} (MISSING)")
+            log.warning("%s: %s -> %s (MISSING)", fname, vn, dep)
 
     return {
         "files_found": len(json_files),
