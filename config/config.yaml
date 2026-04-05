@@ -10,138 +10,10 @@ app:
 
 
 # ============================================================
-# LLM Configuration (ENV FIRST, YAML SECONDARY)
-# ============================================================
-
-llm:
-  # MUST be explicitly set OR provided via ENV (LLM_PROVIDER)
-  provider: null  # openai | anthropic | google | ollama | llamacpp
-
-  llamacpp:
-    model_path: models/Phi-3.5-mini-instruct-Q4_K_M.gguf
-    context_window: 16384
-    max_tokens: 2048
-    temperature: 0.4
-    n_gpu_layers: -1   # -1 = offload all layers to Metal GPU
-    n_threads: 4
-    verbose: false
-
-  ollama:
-    base_url: http://localhost:11434
-    model: llama3:8b
-    context_window: 8192
-    max_tokens: 2048
-    temperature: 0.4
-
-  openai:
-    model: gpt-4o
-    max_tokens: 4096
-    temperature: 0.4
-
-  anthropic:
-    model: claude-sonnet-4-20250514
-    max_tokens: 4096
-    temperature: 0.4
-
-  google:
-    model: gemini-1.5-pro
-    max_tokens: 4096
-    temperature: 0.4
-
-
-# ============================================================
-# EMBEDDING CONFIG (MUST MATCH config.py DEFAULTS)
-# ============================================================
-
-embedding:
-  model: sentence-transformers/all-MiniLM-L6-v2
-  batch_size: 64
-
-
-# ============================================================
-# RAG CONFIG (STRICT, NO HIDDEN BEHAVIOR)
-# ============================================================
-
-rag:
-  # Prompt mode: "natural" produces ChatGPT/Claude-quality markdown answers.
-  # Use "json_strict" only for programmatic API consumers.
-  prompt_mode: natural
-
-  # Number of evidence chunks to retrieve (Anthropic research shows 20 is optimal)
-  top_k: 15
-
-  query_transformer:
-    enabled: true
-    max_rewrites: 3
-
-  grading:
-    hallucination_threshold: 0.7
-    relevance_threshold: 0.5
-    max_retries: 2
-
-  generation:
-    include_citations: true
-    include_variable_warnings: true
-    max_context_length: 8000
-
-
-# ============================================================
-# AGENT CONFIG (SANDBOX HARDENED)
-# ============================================================
-
-agents:
-  analyst:
-    max_code_retries: 3
-    code_timeout: 60
-
-  sandbox:
-    timeout_seconds: 60
-    max_output_size: 1048576
-    max_memory_mb: 512
-    allow_network: false
-
-    allowed_imports:
-      - numpy
-      - pandas
-      - scipy
-      - matplotlib
-      - sklearn
-      - statistics
-      - math
-      - datetime
-      - json
-      - csv
-      - re
-      - collections
-      - itertools
-      - functools
-
-
-# ============================================================
-# WEB CONFIG
-# ============================================================
-
-web:
-  port: 8501
-  host: "0.0.0.0"
-  headless: true
-
-  session:
-    timeout_minutes: 60
-    max_sessions_per_user: 5
-    chat_only_primary_flow: true
-
-
-# ============================================================
 # SECURITY (NO SECRETS HERE)
 # ============================================================
 
 security:
-  auth:
-    enabled: true
-    method: local
-    session_timeout_minutes: 480
-
   encryption:
     enabled: true
     log_encryption: true
@@ -149,8 +21,6 @@ security:
 
   rbac:
     enabled: false
-    default_role: clinician
-    users_file: config/users.json
 
   audit:
     enabled: true
@@ -170,7 +40,3 @@ paths:
   data_dir: data/
   output_dir: output/
   logs_dir: .logs/
-  models_dir: models/
-
-  # OS-managed temp recommended
-  sessions_dir: /tmp/reportalin_sessions

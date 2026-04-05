@@ -15,11 +15,13 @@ RePORTaLiN is a data pipeline system for processing clinical trial data with AI-
 
 **Key Technologies**:
 
-- Python 3.11+
-- OpenAI/Anthropic/Ollama LLMs
+- Python 3.13+
+- OpenAI/Anthropic/Google/Ollama adapters
+- FAISS + sentence-transformers (vector retrieval)
 - pandas, openpyxl (data processing)
-- NLTK, tiktoken (text processing)
 - pypdf, pdfplumber (PDF processing)
+- ruff (linting/formatting), mypy (type checking)
+- uv (package management)
 
 Contents
 --------
@@ -29,6 +31,13 @@ Contents
    :caption: Developer Documentation
 
    architecture
+   security
+   security_review
+   security_jurisdictions
+   data_extraction_datasets
+   data_extraction_pdfs
+   operations
+   project_status
    contributing
    testing
    api_reference
@@ -45,7 +54,7 @@ Quick Links for Developers
 
 **Common Development Tasks**
 
-- **Add a new data source**: Modify :py:mod:`scripts.extraction.extract_dataset` and update the data dictionary loader
+- **Add a new data source**: Modify :py:mod:`scripts.extraction.dataset_pipeline` and update the data dictionary loader
 - **Implement a new LLM adapter**: Extend :py:class:`scripts.llm.base_adapter.LLMAdapter`
 - **Add PHI patterns**: Update :py:mod:`scripts.security.phi_sanitizer`
 - **Customize chunking**: Modify :py:mod:`scripts.vector_db.pdf_chunking` or :py:mod:`scripts.vector_db.clean_chunker`

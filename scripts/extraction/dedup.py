@@ -33,9 +33,9 @@ from scripts.utils import logging_system as log
 vlog = log.get_verbose_logger()
 
 __all__ = [
+    "clean_cross_form_duplicates",
     "clean_duplicate_columns",
     "remove_within_file_duplicates",
-    "clean_cross_form_duplicates",
     "variable_richness_score",
 ]
 

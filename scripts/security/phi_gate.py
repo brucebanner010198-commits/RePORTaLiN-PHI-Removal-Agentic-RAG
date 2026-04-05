@@ -22,15 +22,17 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from scripts.security.phi_rules import (
     get_all_patterns,
     get_blocking_patterns,
     get_warn_patterns,
 )
+from scripts.utils import logging_system as log
 from scripts.utils.logging_system import phi_audit_event
 
-__all__ = ["PHIGateResult", "PHIGateConfigError", "phi_gate_check"]
+__all__ = ["PHIGateConfigError", "PHIGateResult", "phi_gate_check"]
 
 
 class PHIGateConfigError(ValueError):
@@ -40,10 +42,18 @@ class PHIGateConfigError(ValueError):
 # ---------------------------------------------------------------------------
 # Resolve default jurisdiction once at import time
 # ---------------------------------------------------------------------------
-try:
-    from config import PHI_JURISDICTION as _DEFAULT_JURISDICTION
-except Exception:  # noqa: BLE001
-    _DEFAULT_JURISDICTION = "IN"
+
+
+def _resolve_default_jurisdiction() -> str:
+    try:
+        from config import PHI_JURISDICTION
+
+        return str(PHI_JURISDICTION)
+    except Exception:
+        return "IN"
+
+
+_DEFAULT_JURISDICTION: str = _resolve_default_jurisdiction()
 
 # ---------------------------------------------------------------------------
 # Backward-compatible module-level pattern lists (used by phi_sanitizer)
@@ -57,16 +67,17 @@ _PHI_PATTERNS: list[tuple[str, re.Pattern[str]]] = get_all_patterns(_DEFAULT_JUR
 # ---------------------------------------------------------------------------
 # Optional Presidio support
 # ---------------------------------------------------------------------------
-_PRESIDIO_READY = False
-_presidio_analyzer = None
+def _init_presidio() -> tuple[bool, Any]:
+    try:
+        from presidio_analyzer import AnalyzerEngine
 
-try:
-    from presidio_analyzer import AnalyzerEngine
+        return True, AnalyzerEngine()
+    except Exception:
+        log.debug("Presidio AnalyzerEngine unavailable; falling back to regex-only PHI gate")
+        return False, None
 
-    _presidio_analyzer = AnalyzerEngine()
-    _PRESIDIO_READY = True
-except Exception:  # noqa: BLE001
-    pass
+
+_PRESIDIO_READY, _presidio_analyzer = _init_presidio()
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,13 +88,13 @@ class PHIGateResult:
     findings: tuple[str, ...]
     jurisdiction: str = _DEFAULT_JURISDICTION
 
-    def __bool__(self) -> bool:  # noqa: D105
+    def __bool__(self) -> bool:
         return not self.blocked  # truthy = safe
 
 
 def _normalize_threshold(threshold: float) -> float:
     """Validate and normalize the Presidio score threshold."""
-    if not isinstance(threshold, (int, float)):
+    if not isinstance(threshold, (int, float)):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
         raise PHIGateConfigError("threshold must be numeric")
     value = float(threshold)
     if not 0.0 <= value <= 1.0:
@@ -103,12 +114,12 @@ def _normalize_texts(texts: str | Sequence[str]) -> list[str]:
     """Normalize input text payloads into a validated list of strings."""
     if isinstance(texts, str):
         return [texts]
-    if not isinstance(texts, Sequence):
+    if not isinstance(texts, Sequence):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
         raise PHIGateConfigError("texts must be a string or a sequence of strings")
 
     normalized: list[str] = []
     for idx, item in enumerate(texts):
-        if not isinstance(item, str):
+        if not isinstance(item, str):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
             raise PHIGateConfigError(f"texts[{idx}] must be a string")
         normalized.append(item)
     return normalized

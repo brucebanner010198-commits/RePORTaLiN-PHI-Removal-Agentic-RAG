@@ -36,31 +36,31 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
-    "setup_logging",
-    "setup_logger",
-    "reset_logging",
-    "get_logger",
-    "get_log_file_path",
-    "get_verbose_logger",
-    "cleanup_old_logs",
-    "debug",
-    "info",
-    "warning",
-    "error",
-    "critical",
-    "success",
-    "exception",
-    "step_progress",
-    "log_errors",
-    "log_time",
-    "log_execution_time",
-    "get_phi_audit_logger",
-    "phi_audit_event",
-    "SUCCESS",
     "MODULE_CATEGORY_MAP",
-    "VerboseLogger",
+    "SUCCESS",
     "CustomFormatter",
     "JSONFormatter",
+    "VerboseLogger",
+    "cleanup_old_logs",
+    "critical",
+    "debug",
+    "error",
+    "exception",
+    "get_log_file_path",
+    "get_logger",
+    "get_phi_audit_logger",
+    "get_verbose_logger",
+    "info",
+    "log_errors",
+    "log_execution_time",
+    "log_time",
+    "phi_audit_event",
+    "reset_logging",
+    "setup_logger",
+    "setup_logging",
+    "step_progress",
+    "success",
+    "warning",
 ]
 
 SUCCESS = 25
@@ -73,7 +73,7 @@ _logger_lock = threading.Lock()
 _phi_audit_logger: logging.Logger | None = None
 _phi_audit_lock = threading.Lock()
 
-_verbose_logger: VerboseLogger | None = None  # type: ignore[name-defined]
+_verbose_logger: VerboseLogger | None = None
 
 MODULE_CATEGORY_MAP = {
     "scripts.extraction.extract_dataset": "data_cleaning_and_processing",
@@ -174,7 +174,7 @@ class VerboseLogger:
             self.log.debug(f"{indent}{prefix}{message}")
 
     class _ContextManager:
-        def __init__(self, vlog: "VerboseLogger", prefix: str, header: str, footer: str | None = None):
+        def __init__(self, vlog: VerboseLogger, prefix: str, header: str, footer: str | None = None):
             self.vlog = vlog
             self.prefix = prefix
             self.header = header

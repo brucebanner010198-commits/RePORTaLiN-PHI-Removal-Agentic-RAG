@@ -1,153 +1,105 @@
 Quick Start
 ===========
 
-This guide will walk you through your first data extraction with RePORTaLiN.
+This guide walks you through your first RePORTaLiN pipeline run.
 
-Basic Usage
------------
+Prerequisites
+-------------
+
+1. **Install uv** (if not already):
+
+   .. code-block:: bash
+
+      curl -LsSf https://astral.sh/uv/install.sh | sh
+
+2. **Install dependencies:**
+
+   .. code-block:: bash
+
+      uv sync --all-groups
+
+3. **Place study data** in ``data/raw/{STUDY_NAME}/`` with subdirectories:
+   ``datasets/``, ``annotated_pdfs/``, ``data_dictionary/``
+
+4. **Set LLM provider** (required — no default):
+
+   .. code-block:: bash
+
+      export LLM_PROVIDER=ollama  # or openai, anthropic, google
 
 Running the Full Pipeline
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The simplest way to run the complete pipeline:
+-------------------------
 
 .. code-block:: bash
 
-   python main.py
+   make pipeline
 
-This executes all three stages:
+This runs all steps in order:
 
 1. Dictionary loading
-2. Data extraction
-3. De-identification
+2. PDF extraction
+3. Dataset extraction (to secure temp dir)
+4. PHI de-identification
+5. Variable registry build
+6. Chunking for retrieval
+7. FAISS index build
 
-Pipeline Configuration
+One-Command Quickstart
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Configure the pipeline by editing `config.py` or using environment variables:
+.. code-block:: bash
 
-.. code-block:: python
-
-   from config import Config
-
-   # View current configuration
-   config = Config()
-   print(f"Input path: {config.INPUT_PATH}")
-   print(f"Output path: {config.OUTPUT_PATH}")
+   make quickstart  # sync → pipeline → serve
 
 Step-by-Step Execution
 ----------------------
 
-Load Data Dictionary
-~~~~~~~~~~~~~~~~~~~~
-
-Extract data dictionary definitions from Excel files:
+Run individual steps when needed:
 
 .. code-block:: bash
 
-   python scripts/load_dictionary.py
+   make dictionary         # Load data dictionary
+   make extract-pdfs       # PDF extraction to JSONL
+   make extract-datasets   # Dataset extraction to secure temp
+   make sanitize           # PHI de-identification
+   make registry           # Variable registry build
+   make chunk              # Chunking for retrieval
+   make build-index        # Build FAISS vector index
 
-This will:
-
-* Read Excel files from the configured dictionary path
-* Parse field definitions, validation rules, and mappings
-* Save structured dictionary data for downstream processing
-
-Extract Data from PDFs
-~~~~~~~~~~~~~~~~~~~~~~~
-
-Extract data from annotated PDF case report forms:
+Serving
+-------
 
 .. code-block:: bash
 
-   python main.py --extract-datasets
+   make local   # FastAPI :8000 + Streamlit :8501
+   make serve   # FastAPI only → http://localhost:8000
+   make app     # Streamlit only → http://localhost:8501
 
-The extraction process:
-
-* Reads PDF forms from the input directory
-* Uses LLM to extract structured data
-* Validates against the data dictionary
-* Saves extracted data in the specified format
-
-Sanitize Extracted Data (PHI Removal)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Remove PHI from dataset JSONL using the canonical two-layer sanitizer:
-
-.. code-block:: bash
-
-   python main.py --pipeline
-
-PHI sanitization includes:
-
-* Field-name-aware detection (Layer 1)
-* Regex + Presidio sweep (Layer 2)
-* Encrypted keyvault mapping storage
-* Audit report generation
-
-Working with Chunked Output
------------------------------
-
-Chunk Clean JSONL
-~~~~~~~~~~~~~~~~~
-
-The pipeline produces chunked JSONL from clean data:
-
-.. code-block:: bash
-
-   # Build the full pipeline (extract → sanitize → chunk)
-   make pipeline STUDY=Indo-VAP
-
-   # Or chunk existing clean JSONL only
-   make build-index STUDY=Indo-VAP
-
-.. note::
-
-   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
-   ``make build-index`` chunks the clean JSONL, embeds it with
-   ``sentence-transformers``, and writes a FAISS ``IndexFlatIP`` to
-   ``output/{STUDY}/index/``.
-
-Use the API (Retrieval)
-~~~~~~~~~~~~~~~~~~~~~~~
-
-The evidence retriever in ``scripts/rag/evidence_retriever.py`` performs
-FAISS-backed similarity search over the index built above.
-Query the pipeline via the API:
+Querying via API
+~~~~~~~~~~~~~~~~
 
 .. code-block:: python
 
-   from scripts.api.query_pipeline import run_query
+   from scripts.api.query_pipeline import execute_query
 
-   result = run_query("tuberculosis screening criteria")
+   result = execute_query("tuberculosis screening criteria")
 
-Common Tasks
+Verification
 ------------
 
-Viewing Logs
-~~~~~~~~~~~~
+After the pipeline completes:
 
-All pipeline operations are logged to `logs/` directory:
+1. Check the audit report: ``cat output/{STUDY}/audit/phi_report.json``
+2. Spot-check clean data: ``head -20 output/{STUDY}/trio_bundle/datasets/*.jsonl``
+3. Run the test suite: ``make test``
 
-.. code-block:: bash
+Next Steps
+----------
 
-   # View recent log entries
-   tail -f logs/reportalin_YYYYMMDD.log
-
-Handling Errors
-~~~~~~~~~~~~~~~
-
-If the pipeline encounters errors:
-
-1. Check the log files for detailed error messages
-2. Verify your configuration in `config.py`
-3. Ensure all required input files are present
-4. Check that dependencies are correctly installed
-
-Advanced Options
-~~~~~~~~~~~~~~~~
-
-Use the Makefile for common tasks:
+- :doc:`configuration` — customize pipeline settings
+- :doc:`data_pipeline` — understand pipeline stages in detail
+- :doc:`../developer_guide/operations` — operational runbook
+- :doc:`../developer_guide/security` — security architecture
 
 .. code-block:: bash
 

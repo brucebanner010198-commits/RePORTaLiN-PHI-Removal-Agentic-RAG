@@ -31,13 +31,13 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
         with:
           python-version: '3.13'
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --all-groups
+        run: uv sync --frozen --all-groups
 
       - name: Run documentation quality checks
         id: quality_check
@@ -96,7 +96,10 @@ jobs:
 
           user_guide_count=$(find docs/sphinx/user_guide -type f -name '*.rst' | wc -l | tr -d ' ')
           developer_guide_count=$(find docs/sphinx/developer_guide -type f -name '*.rst' | wc -l | tr -d ' ')
-          api_count=$(find docs/sphinx/api -type f -name '*.rst' | wc -l | tr -d ' ')
+          api_count=0
+          if [ -d docs/sphinx/api ]; then
+            api_count=$(find docs/sphinx/api -type f -name '*.rst' | wc -l | tr -d ' ')
+          fi
 
           {
             echo 'file_counts<<EOF'
@@ -110,7 +113,7 @@ jobs:
         id: version_check
         shell: bash
         run: |
-          outdated=$(grep -R "versionadded:: 0\." docs/sphinx/user_guide docs/sphinx/developer_guide docs/sphinx/api 2>/dev/null | grep -v changelog || true)
+          outdated=$(grep -R "versionadded:: 0\." docs/sphinx/user_guide docs/sphinx/developer_guide 2>/dev/null | grep -v changelog || true)
           if [ -n "$outdated" ]; then
             echo 'found=true' >> "$GITHUB_OUTPUT"
             {
@@ -244,7 +247,7 @@ jobs:
             }
 
             body += '### ✅ Quarterly Maintenance Checklist\n\n';
-            body += 'Follow the checklist in `docs/sphinx/developer_guide/documentation_style_guide.rst`:\n\n';
+            body += 'See `docs/sphinx/developer_guide/contributing.rst` for coding and documentation standards:\n\n';
             body += '- [ ] Review and update outdated version references\n';
             body += '- [ ] Check for redundant content across files\n';
             body += '- [ ] Validate all cross-references\n';

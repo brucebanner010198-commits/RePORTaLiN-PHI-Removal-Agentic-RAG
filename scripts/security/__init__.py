@@ -15,17 +15,13 @@ Design rules:
 - Package exports should expose the explicit security boundary, not legacy phase names.
 """
 
-from .keyvault import Keyvault, KeyvaultError
 from .phi_gate import PHIGateConfigError, PHIGateResult, phi_gate_check
 from .phi_rules import (
     AGE_CAP_LABEL,
     AGE_CAP_THRESHOLD,
     DATE_JITTER_DAYS,
-    EDUCATION_GENERALIZATION,
     FACILITY_GENERALIZATION,
-    INCOME_GENERALIZATION,
     MARITAL_GENERALIZATION,
-    OCCUPATION_GENERALIZATION,
     SUPPORTED_JURISDICTIONS,
     PHIRulesError,
     get_all_patterns,
@@ -34,34 +30,37 @@ from .phi_rules import (
     get_field_rules,
     get_file_exclusions,
     get_warn_patterns,
+    is_clinical_free_text,
+    is_clinical_phrase,
+    looks_like_real_name,
 )
 from .phi_sanitizer import PHISanitizerError, sanitize_raw_jsonl
-from .zone_guard import (
+from .secure_env import (
     ZoneViolationError,
     assert_clean_zone,
     assert_not_keyvault,
     assert_not_raw,
     assert_output_not_in_data,
     assert_output_zone,
+    secure_cleanup_directory,
+    secure_overwrite,
     validate_paths,
 )
+from .vault import Keyvault, KeyvaultError
 
 __all__ = [
     "AGE_CAP_LABEL",
     "AGE_CAP_THRESHOLD",
     "DATE_JITTER_DAYS",
-    "EDUCATION_GENERALIZATION",
     "FACILITY_GENERALIZATION",
-    "INCOME_GENERALIZATION",
+    "MARITAL_GENERALIZATION",
+    "SUPPORTED_JURISDICTIONS",
     "Keyvault",
     "KeyvaultError",
-    "MARITAL_GENERALIZATION",
-    "OCCUPATION_GENERALIZATION",
     "PHIGateConfigError",
     "PHIGateResult",
     "PHIRulesError",
     "PHISanitizerError",
-    "SUPPORTED_JURISDICTIONS",
     "ZoneViolationError",
     "assert_clean_zone",
     "assert_not_keyvault",
@@ -74,7 +73,12 @@ __all__ = [
     "get_field_rules",
     "get_file_exclusions",
     "get_warn_patterns",
+    "is_clinical_free_text",
+    "is_clinical_phrase",
+    "looks_like_real_name",
     "phi_gate_check",
     "sanitize_raw_jsonl",
+    "secure_cleanup_directory",
+    "secure_overwrite",
     "validate_paths",
 ]

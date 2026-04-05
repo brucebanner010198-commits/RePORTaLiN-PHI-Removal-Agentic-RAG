@@ -16,10 +16,12 @@ Complete de-identification pipeline for clinical research data:
 6. **Age capping** — cap ages >89 → "90+".
 7. **Small-cell suppression** — cap household contact counts to prevent
    re-identification via unique household demographics.
-8. **Death-date masking** — reduce to year only.
-9. **DOB masking** — reduce to year only.
-10. **Generalization** — marital status, education, job/occupation, income,
-    and facility/hospital type mapped to broad categories.
+8. **DOB / death-date drop** — entire column removed (HIPAA Safe Harbor
+   + DPDPA require full removal, not year-only masking).
+9. **Generalization** — marital status and facility/hospital type mapped
+   to broad categories.
+10. **Education / job / income / labour hours drop** — entire columns
+    removed (too identifying for re-identification risk).
 11. **Field-name-aware pseudonymization** — names, lab IDs, national IDs.
 12. **Regex / Presidio sweep** — catch remaining free-text PHI.
 13. **Audit & reporting** — full audit trail with category counts.
@@ -42,34 +44,29 @@ import secrets
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from scripts.extraction.io.date_parse import (
+from scripts.extraction.io.clinical_dates import (
     jitter_date as _io_jitter_date,
-    mask_to_year as _io_mask_to_year,
+)
+from scripts.extraction.io.clinical_dates import (
     value_looks_like_date as _value_looks_like_date,
 )
-from scripts.security.clinical_allowlist import (
-    is_clinical_free_text,
-    is_clinical_phrase,
-    looks_like_real_name,
-)
-from scripts.security.keyvault import Keyvault
-from scripts.security.phi_gate import _PRESIDIO_READY
 from scripts.security.phi_rules import (
     AGE_CAP_LABEL,
     AGE_CAP_THRESHOLD,
     DATE_JITTER_DAYS,
-    EDUCATION_GENERALIZATION,
     FACILITY_GENERALIZATION,
-    INCOME_GENERALIZATION,
     MARITAL_GENERALIZATION,
-    OCCUPATION_GENERALIZATION,
     get_all_patterns,
     get_drop_columns,
     get_field_rules,
     get_file_exclusions,
+    is_clinical_free_text,
+    is_clinical_phrase,
+    looks_like_real_name,
 )
+from scripts.security.vault import Keyvault
 from scripts.utils import logging_system as log
 from scripts.utils.logging_system import phi_audit_event
 
@@ -83,22 +80,35 @@ class PHISanitizerError(Exception):
 # ---------------------------------------------------------------------------
 # Resolve default jurisdiction once at import time
 # ---------------------------------------------------------------------------
-try:
-    from config import PHI_JURISDICTION as _DEFAULT_JURISDICTION
-except Exception:  # noqa: BLE001
-    _DEFAULT_JURISDICTION = "IN"
+
+
+def _resolve_default_jurisdiction() -> str:
+    try:
+        from config import PHI_JURISDICTION
+
+        return str(PHI_JURISDICTION)
+    except Exception:
+        return "IN"
+
+
+_DEFAULT_JURISDICTION: str = _resolve_default_jurisdiction()
 
 # ---------------------------------------------------------------------------
 # Optional Presidio import
 # ---------------------------------------------------------------------------
-_presidio_analyzer = None
-if _PRESIDIO_READY:
+
+
+def _init_presidio() -> Any:
     try:
         from presidio_analyzer import AnalyzerEngine
 
-        _presidio_analyzer = AnalyzerEngine()
-    except Exception:  # noqa: BLE001
-        pass
+        return AnalyzerEngine()
+    except Exception:
+        log.debug("Presidio AnalyzerEngine unavailable; falling back to regex-only sweep")
+        return None
+
+
+_presidio_analyzer: Any = _init_presidio()
 
 # ---------------------------------------------------------------------------
 # Compiled helpers
@@ -161,7 +171,7 @@ def _field_action(
 # Date jittering — deterministic per-subject ±N day shift
 # ============================================================================
 # All date format parsing, M/D vs D/M resolution, jittering, and masking
-# are delegated to scripts.extraction.io.date_parse.  The sanitizer only
+# are delegated to scripts.extraction.io.clinical_dates.  The sanitizer only
 # owns the subject-specific salt → jitter-days computation.
 
 
@@ -181,7 +191,7 @@ def _compute_jitter_days(subject_id: str, salt: str, max_days: int = DATE_JITTER
 def _jitter_date(value: str, jitter_days: int, *, field_name: str | None = None) -> str:
     """Apply a day offset to a date/datetime string. Returns jittered string.
 
-    Delegates to :func:`scripts.extraction.io.date_parse.jitter_date` for
+    Delegates to :func:`scripts.extraction.io.clinical_dates.jitter_date` for
     format-aware parsing (including per-variable M/D vs D/M resolution).
     Falls back to pseudonymization if the value cannot be parsed.
     """
@@ -189,18 +199,6 @@ def _jitter_date(value: str, jitter_days: int, *, field_name: str | None = None)
     if result is not None:
         return result
     return _pseudo(value.strip(), "DATE_UNPARSED", "fallback")
-
-
-def _mask_to_year(value: str, *, field_name: str | None = None) -> str:
-    """Reduce a date to year only. Returns "YYYY" or pseudonym on failure.
-
-    Delegates to :func:`scripts.extraction.io.date_parse.mask_to_year` for
-    format-aware parsing.
-    """
-    result = _io_mask_to_year(value, field_name=field_name)
-    if result is not None:
-        return result
-    return _pseudo(value.strip(), "DATE_MASK_ERR", "fallback")
 
 
 def _cap_age(value: str | int | float, threshold: int = AGE_CAP_THRESHOLD, label: str = AGE_CAP_LABEL) -> str | int | float:
@@ -222,9 +220,6 @@ def _cap_age(value: str | int | float, threshold: int = AGE_CAP_THRESHOLD, label
 # Category → generalization lookup
 _GENERALIZATION_MAPS: dict[str, dict[str, str]] = {
     "MARITAL_STATUS": MARITAL_GENERALIZATION,
-    "INCOME": INCOME_GENERALIZATION,
-    "EDUCATION": EDUCATION_GENERALIZATION,
-    "OCCUPATION": OCCUPATION_GENERALIZATION,
     "FACILITY_TYPE": FACILITY_GENERALIZATION,
 }
 
@@ -232,7 +227,7 @@ _GENERALIZATION_MAPS: dict[str, dict[str, str]] = {
 def _generalize_value(value: Any, phi_category: str) -> Any:
     """Map a sensitive demographic value to a broad category.
 
-    Used for MARITAL_STATUS, INCOME, EDUCATION, OCCUPATION, and LABOUR_HOURS.
+    Used for MARITAL_STATUS and FACILITY_TYPE (remaining generalize categories).
 
     Returns the mapped broad category, or a safe fallback if no mapping exists.
     """
@@ -247,24 +242,6 @@ def _generalize_value(value: Any, phi_category: str) -> Any:
     if mapped is not None:
         return mapped
 
-    # ── INCOME: try exact numeric code (1-5), then text substring ──
-    if phi_category == "INCOME":
-        try:
-            num = int(float(str_val))
-            # Only match single-digit CRF codes 1-5, not raw amounts
-            if 1 <= num <= 5:
-                mapped = lookup.get(str(num))
-                if mapped is not None:
-                    return mapped
-        except (ValueError, TypeError):
-            pass
-        # Substring matching only for text labels (skip single-char keys)
-        val_lower = str_val.lower()
-        for key, cat in lookup.items():
-            if len(key) > 1 and key in val_lower:
-                return cat
-        return "Unknown"
-
     # ── MARITAL_STATUS: unmapped values → generalize to "Other" ──
     if phi_category == "MARITAL_STATUS":
         # Try substring matching for compound labels
@@ -273,44 +250,6 @@ def _generalize_value(value: Any, phi_category: str) -> Any:
             if key in val_lower:
                 return cat
         return "Other"
-
-    # ── EDUCATION: try numeric years of schooling, then text fallback ──
-    if phi_category == "EDUCATION":
-        try:
-            num = int(float(str_val))
-            if num == 0:
-                return "None"
-            if 1 <= num <= 5:
-                return "Primary"
-            if 6 <= num <= 10:
-                return "Secondary"
-            if num >= 11:
-                return "Higher"
-        except (ValueError, TypeError):
-            pass
-        # Substring matching for text labels
-        val_lower = str_val.lower()
-        for key, cat in lookup.items():
-            if len(key) > 1 and key in val_lower:
-                return cat
-        return "Unknown"
-
-    # ── OCCUPATION: text matching → broad category ──
-    if phi_category == "OCCUPATION":
-        val_lower = str_val.lower()
-        for key, cat in lookup.items():
-            if key in val_lower:
-                return cat
-        # If no match, the value is a specific job title → generalize to "Other"
-        if val_lower and val_lower not in ("", "none", "na", "n/a"):
-            return "Other"
-        return "Not-working"
-
-    # ── LABOUR_HOURS: keep as-is (already in range format like "8-10") ──
-    # Hours of labour values are typically numeric or range strings.
-    # They are already sufficiently generalized as ranges.
-    if phi_category == "LABOUR_HOURS":
-        return value
 
     # ── FACILITY_TYPE: text matching → Government / Private / Other ──
     if phi_category == "FACILITY_TYPE":
@@ -499,10 +438,8 @@ def _sanitize_record(
       1c. Small-cell suppression: cap contact/household counts at threshold.
       2.  Date jittering: clinical dates shifted by ±N days (deterministic).
       3.  Age capping: ages >89 → "90+".
-      4.  Death-date / DOB masking: year only.
-      5.  Column drop for redundant IDs (SUBJID2, etc.).
-      5.  Column drop for matched field rules (timestamps, etc.).
-      5b. Generalize: marital status, education, job, income, facility → broad categories.
+      4.  Column drop for DOB, death dates, redundant IDs, timestamps, etc.
+      4b. Generalize: marital status, facility type → broad categories.
       6.  Pseudonymize: names, lab IDs.
       7.  Keep as-is (clinical indicators).
       8.  Regex / Presidio text sweep: catch remaining free-text PHI.
@@ -529,7 +466,7 @@ def _sanitize_record(
         if key.startswith("_") or key in _METADATA_PASSTHROUGH_KEYS:
             if isinstance(val, dict):
                 # Shallow copy nested metadata dicts as-is (no redaction)
-                sanitized[key] = dict(val)
+                sanitized[key] = dict(cast(dict[str, Any], val))
             else:
                 sanitized[key] = val
             continue
@@ -537,7 +474,7 @@ def _sanitize_record(
         # Recurse into nested dicts (non-metadata)
         if isinstance(val, dict):
             inner, findings, inner_dropped = _sanitize_record(
-                val, salt, presidio=presidio, field_rules=rules, phi_patterns=patterns,
+                cast(dict[str, Any], val), salt, presidio=presidio, field_rules=rules, phi_patterns=patterns,
                 drop_patterns=drops, subject_tokenizer=subject_tokenizer,
                 family_tokenizer=family_tokenizer, jitter_days=jitter_days,
             )
@@ -554,7 +491,7 @@ def _sanitize_record(
 
             # --- Layer 1: Sequential tokenization ---
             if action == "tokenize":
-                if subject_tokenizer is not None and isinstance(val, str | int | float) and val is not None:
+                if subject_tokenizer is not None and isinstance(val, str | int | float):
                     str_val = str(val).strip()
                     if str_val:
                         token = subject_tokenizer.tokenize(str_val)
@@ -570,7 +507,7 @@ def _sanitize_record(
             # FID and facility IDs are tokenized separately (FAM-0001, …)
             # to break the link to original values while preserving grouping.
             if action == "tokenize_family":
-                if family_tokenizer is not None and isinstance(val, str | int | float) and val is not None:
+                if family_tokenizer is not None and isinstance(val, str | int | float):
                     str_val = str(val).strip()
                     if str_val:
                         token = family_tokenizer.tokenize(str_val)
@@ -622,23 +559,13 @@ def _sanitize_record(
 
             # --- Layer 3: Age capping ---
             if action == "cap":
-                capped = _cap_age(val)
-                if capped != val:
+                age_capped = _cap_age(val)
+                if age_capped != val:
                     all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(str(val).encode()).hexdigest()[:12]})
-                sanitized[key] = capped
+                sanitized[key] = age_capped
                 continue
 
-            # --- Layer 4: Year-only masking (DOB, death dates) ---
-            if action == "mask_year":
-                if isinstance(val, str) and val.strip():
-                    masked = _mask_to_year(val, field_name=key)
-                    all_findings.append({"category": phi_cat, "original_hash": hashlib.sha256(val.strip().encode()).hexdigest()[:12]})
-                    sanitized[key] = masked
-                else:
-                    sanitized[key] = val
-                continue
-
-            # --- Layer 5: Drop (timestamps, etc.) ---
+            # --- Layer 4: Drop (DOB, death dates, timestamps, etc.) ---
             if action == "drop":
                 dropped_columns.append(key)
                 all_findings.append({"category": f"DROPPED_{phi_cat}", "original_hash": hashlib.sha256(key.encode()).hexdigest()[:12]})
@@ -718,7 +645,7 @@ def sanitize_raw_jsonl(
 
     Dataset records (under cleaned/ and original/ subdirs) are sanitized
     through all layers: column drops, sequential tokenization, date jittering,
-    age capping, DOB/death masking, pseudonymization, and regex sweep.
+    age capping, DOB/death-date drop, pseudonymization, and regex sweep.
 
     PDF and dictionary records are forwarded unchanged — they have no PHI.
 
@@ -804,7 +731,8 @@ def sanitize_raw_jsonl(
         is_pdf = "pdf_extractions" in rel_parts
 
         if is_pdf:
-            dst = clean_jsonl_dir / "pdf_extractions" / rel_parts[-1]
+            filename = rel_parts[-1] if rel_parts else src.name
+            dst = clean_jsonl_dir / "pdf_extractions" / filename
             dst.parent.mkdir(parents=True, exist_ok=True)
             if src.resolve() != dst.resolve():
                 shutil.copy2(src, dst)
@@ -820,7 +748,8 @@ def sanitize_raw_jsonl(
             continue
 
         # ── Dataset file — full de-identification pipeline ──
-        clean_rel = Path("datasets") / rel_parts[-1]
+        ds_filename = rel_parts[-1] if rel_parts else src.name
+        clean_rel = Path("datasets") / ds_filename
         dst = clean_jsonl_dir / clean_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
 

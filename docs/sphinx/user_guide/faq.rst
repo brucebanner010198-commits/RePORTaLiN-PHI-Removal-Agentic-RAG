@@ -84,7 +84,7 @@ Or run individual stages:
 .. code-block:: bash
 
    python scripts/load_dictionary.py
-   python main.py --extract-datasets
+   python main.py --process-datasets
 
 Can I run only part of the pipeline?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -93,9 +93,9 @@ Yes! Each stage can be run independently. Use the Makefile for convenience:
 
 .. code-block:: bash
 
-   make load-dict    # Load dictionary only
-   make extract      # Extract data only
-   make pipeline     # Full pipeline (extract → sanitize → index)
+   make dictionary    # Load dictionary only
+   make extract-datasets  # Extract + sanitize datasets
+   make pipeline      # Full pipeline (extract → sanitize → index)
 
 How long does processing take?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -149,7 +149,7 @@ Yes! The pipeline includes:
 
 .. code-block:: python
 
-   from scripts.extract_dataset import extract_datasets_to_session_tmp
+   from scripts.extraction.dataset_pipeline import extract_datasets_to_session_tmp
 
    result = extract_datasets_to_session_tmp()
    print(f"Extracted {result['total_records']} records")

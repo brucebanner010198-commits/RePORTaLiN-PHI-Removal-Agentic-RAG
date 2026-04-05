@@ -8,7 +8,7 @@ Variable classification (per user requirements, 2026-04-01):
     ┌─────────────────────────────────┬──────────┬────────────────────────────┐
     │ Variable type                   │ PHI?     │ Action                     │
     ├─────────────────────────────────┼──────────┼────────────────────────────┤
-    │ Birthdate / DOB                 │ Direct   │ mask_year (YYYY only)      │
+    │ Birthdate / DOB                 │ Direct   │ **drop** (column removed)  │
     │ Subject ID                      │ Direct   │ tokenize (SUBJ-0001)       │
     │ Family / Facility ID            │ Indirect │ tokenize (FAM-0001)        │
     │ Date of visit / any date        │ Indirect │ jitter ±15 days            │
@@ -24,17 +24,17 @@ Variable classification (per user requirements, 2026-04-01):
     │ Religion                        │ Sensitive│ **drop** (column removed)  │
     │ Caste / tribe / community       │ Sensitive│ **drop** (column removed)  │
     │ Language                        │ Sensitive│ **drop** (column removed)  │
-    │ Education level                 │ Sensitive│ generalize                 │
-    │ Job / occupation                │ Sensitive│ generalize                 │
-    │ Income / wages                  │ Sensitive│ generalize (range)         │
+    │ Education level                 │ Sensitive│ **drop** (column removed)  │
+    │ Job / occupation                │ Sensitive│ **drop** (column removed)  │
+    │ Income / wages                  │ Sensitive│ **drop** (column removed)  │
     │ Hours of labour                 │ Sensitive│ **drop** (column removed)  │
     │ Hospital type (categorical)     │ Indirect │ generalize                 │
     │ System timestamps               │ System   │ **drop** (column removed)  │
-    │ Death date                      │ Direct   │ mask_year (YYYY only)      │
+    │ Death date                      │ Direct   │ **drop** (column removed)  │
     │ Place of death                  │ Indirect │ **drop** (column removed)  │
     │ Age                             │ Indirect │ cap at 89 → "90+"         │
-    │ National IDs (Aadhaar/PAN/etc.) │ Direct   │ pseudo                     │
-    │ Phone / email / IP              │ Direct   │ pseudo                     │
+    │ National IDs (Aadhaar/PAN/etc.) │ Direct   │ **drop** (column removed)  │
+    │ Phone / email / IP              │ Direct   │ **drop** (column removed)  │
     │ Duplicate/redundant IDs         │ Direct   │ **drop** (column removed)  │
     └─────────────────────────────────┴──────────┴────────────────────────────┘
 
@@ -44,7 +44,6 @@ Actions:
     "tokenize"          Sequential token: SUBJ-0001, SUBJ-0002, …
     "tokenize_family"   Sequential token: FAM-0001, FAM-0002, …
     "jitter"            ± DATE_JITTER_DAYS per subject (deterministic).
-    "mask_year"         Keep year only (YYYY).
     "cap"               Cap numeric age > AGE_CAP_THRESHOLD → AGE_CAP_LABEL.
     "generalize"        Map to broad category (sanitizer implements mapping).
     "suppress_small_cell"  Cap extreme counts that risk re-identification.
@@ -58,27 +57,32 @@ from __future__ import annotations
 
 import re
 
-from scripts.extraction.io.date_parse import DMY_VARIABLES as DMY_VARIABLES  # noqa: PLC0414
+from scripts.extraction.io.clinical_dates import DMY_VARIABLES as DMY_VARIABLES
 
 __all__ = [
-    "SUPPORTED_JURISDICTIONS",
-    "PHIRulesError",
-    "get_blocking_patterns",
-    "get_warn_patterns",
-    "get_all_patterns",
-    "get_field_rules",
-    "get_drop_columns",
-    "get_file_exclusions",
-    "DATE_JITTER_DAYS",
-    "AGE_CAP_THRESHOLD",
     "AGE_CAP_LABEL",
+    "AGE_CAP_THRESHOLD",
+    "CLINICAL_PHRASES",
+    "CLINICAL_SINGLE_WORDS",
+    "COMMON_FIRST_NAMES",
+    "COMMON_FIRST_NAMES_ENGLISH",
+    "COMMON_FIRST_NAMES_INDIAN",
+    "DATE_JITTER_DAYS",
     "DMY_VARIABLES",
-    "FieldAction",
-    "MARITAL_GENERALIZATION",
-    "EDUCATION_GENERALIZATION",
-    "OCCUPATION_GENERALIZATION",
-    "INCOME_GENERALIZATION",
     "FACILITY_GENERALIZATION",
+    "MARITAL_GENERALIZATION",
+    "SUPPORTED_JURISDICTIONS",
+    "FieldAction",
+    "PHIRulesError",
+    "get_all_patterns",
+    "get_blocking_patterns",
+    "get_drop_columns",
+    "get_field_rules",
+    "get_file_exclusions",
+    "get_warn_patterns",
+    "is_clinical_free_text",
+    "is_clinical_phrase",
+    "looks_like_real_name",
 ]
 
 PatternList = list[tuple[str, re.Pattern[str]]]
@@ -209,12 +213,15 @@ _COMMON_BLOCKING: PatternList = [
         "PERSON_NAME_PREFIX",
         re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b"),
     ),
+    # ── Promoted from warn-only (2026-04-03): HIPAA identifiers must block ──
+    ("NUMERIC_ID", re.compile(r"\b\d{8,10}\b")),       # HIPAA #7/#8/#10: SSN, MRN, account numbers
+    ("DATE_MDY", re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")),  # HIPAA #3: dates
+    ("PERSON_NAME", re.compile(r"\b[A-Z][a-z]{2,15}\s+[A-Z][a-z]{2,15}\b")),  # HIPAA #1: names
 ]
 
 _COMMON_WARN: PatternList = [
-    ("NUMERIC_ID", re.compile(r"\b\d{8,10}\b")),
-    ("DATE_MDY", re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")),
-    ("PERSON_NAME", re.compile(r"\b[A-Z][a-z]{2,15}\s+[A-Z][a-z]{2,15}\b")),
+    # All former warn patterns promoted to blocking (2026-04-03).
+    # Kept empty for future low-confidence heuristics that are genuinely non-PHI.
 ]
 
 
@@ -269,9 +276,9 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     # ── Remote bid/uid (system/scanning IDs) → pseudonymize ──
     (re.compile(r"^Remote[-_]?(?:Bid|Uid)$", re.I), "REMOTE_ID", "pseudo"),
 
-    # ── National identifiers → pseudonymize ──
-    (re.compile(r"(?:ssn|social_?security)", re.I), "SSN", "pseudo"),
-    (re.compile(r"(?:mrn|medical_?record)", re.I), "MRN", "pseudo"),
+    # ── National identifiers → drop (traceable to individual) ──
+    (re.compile(r"(?:ssn|social_?security)", re.I), "SSN", "drop"),
+    (re.compile(r"(?:mrn|medical_?record)", re.I), "MRN", "drop"),
 
     # ── Person names → drop (all name fields removed entirely) ──
     (re.compile(r"(?:patient|subject|participant)[-_]?name", re.I), "PERSON_NAME", "drop"),
@@ -337,9 +344,9 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     (re.compile(r"^ST_LOUTTRAC$", re.I), "LAB_ACCESSION", "drop"),
     (re.compile(r"^chestxno$", re.I), "LAB_ACCESSION", "drop"),
 
-    # ── DOB → mask to year only (YYYY) ──
-    (re.compile(r"(?:IS_BIRTHDAT|IC_BIRTHDAT|HHC_BRTHDAT|HC_BRTHDAT)", re.I), "DOB", "mask_year"),
-    (re.compile(r"(?:birth|dob|bday|brthdat)", re.I), "DOB", "mask_year"),
+    # ── DOB → drop (HIPAA Safe Harbor + DPDPA: all birth dates removed) ──
+    (re.compile(r"(?:IS_BIRTHDAT|IC_BIRTHDAT|HHC_BRTHDAT|HC_BRTHDAT)", re.I), "DOB", "drop"),
+    (re.compile(r"(?:birth|dob|bday|brthdat)", re.I), "DOB", "drop"),
 
     # ── Age fields → cap at 89 ──
     (re.compile(r"^(?:IS_AGE|IC_AGE|HHC_AGE|HC_AGE|AE_AGE|CC_AGE|NC_AGE)$", re.I), "AGE", "cap"),
@@ -361,9 +368,9 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     (re.compile(r"PTBage", re.I), "CLINICAL_AGE", "keep"),
     (re.compile(r"PTBmarried", re.I), "MARITAL_INDICATOR", "keep"),
 
-    # ── Death dates → mask to year only ──
-    (re.compile(r"(?:DTH|DEATH)[-_]?(?:DAT|DATE)", re.I), "DEATH_DATE", "mask_year"),
-    (re.compile(r"^(?:FA_DTHDAT|FB_DTHDAT|AE_DEATHDAT)$", re.I), "DEATH_DATE", "mask_year"),
+    # ── Death dates → drop (HIPAA Safe Harbor + DPDPA: all death dates removed) ──
+    (re.compile(r"(?:DTH|DEATH)[-_]?(?:DAT|DATE)", re.I), "DEATH_DATE", "drop"),
+    (re.compile(r"^(?:FA_DTHDAT|FB_DTHDAT|AE_DEATHDAT)$", re.I), "DEATH_DATE", "drop"),
 
     # ── Death-related categorical indicators → keep (clinical value) ──
     (re.compile(r"^EE_DIED$", re.I), "DEATH_INDICATOR", "keep"),
@@ -461,46 +468,48 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     # Catch broader language patterns: IC_LANGUAGE, etc.
     (re.compile(r"(?:^[A-Z]{1,4}[-_]LANGUAGE$)", re.I), "LANGUAGE", "drop"),
 
-    # ── Education level → generalize (years → bands) ──
-    # IC_SCHOOLDU / IC_MASCHOOLDU / HC_SCHOOLDU: years of schooling → None/Primary/Secondary/Higher
-    # IC_SCHOOLDK / IC_MASCHOOLDK / HC_SCHOOLDK: "Don't know" / "Refused" → Unknown
-    # IC_SCHOOLINF: "Non-formal education?" (Yes/No) → keep as-is (binary flag)
-    # EE_SCHOOL: school access (categorical indicator) → generalize
-    (re.compile(r"(?:SCHOOLINF)$", re.I), "EDUCATION_FLAG", "keep"),
-    (re.compile(r"(?:SCHOOL|EDUC|LITERACY)", re.I), "EDUCATION", "generalize"),
+    # ── Education level → drop (HIPAA+DPDPA: education records are identifiers) ──
+    # IC_SCHOOLDU / IC_MASCHOOLDU / HC_SCHOOLDU: years of schooling → drop
+    # IC_SCHOOLDK / IC_MASCHOOLDK / HC_SCHOOLDK: "Don't know" / "Refused" → drop
+    # IC_SCHOOLINF: "Non-formal education?" (Yes/No) → drop
+    # EE_SCHOOL: school access (categorical indicator) → drop
+    (re.compile(r"(?:SCHOOLINF)$", re.I), "EDUCATION", "drop"),
+    (re.compile(r"(?:SCHOOL|EDUC|LITERACY)", re.I), "EDUCATION", "drop"),
 
-    # ── Job / occupation → generalize ──
-    # IC_JOB: coded category ("Employed", "Unemployed", etc.) → broad band
-    # IC_JOBSP: specific title ("AGRICULTURAL LABOURER") → broad band
-    (re.compile(r"(?:IC_JOB$|IC_JOBSP$)", re.I), "OCCUPATION", "generalize"),
-    (re.compile(r"(?:OCCUP|EMPLOY|PROFESSION|DESIGNATION)", re.I), "OCCUPATION", "generalize"),
+    # ── Job / occupation → drop (HIPAA+DPDPA: employment records are identifiers) ──
+    # IC_JOB: coded category ("Employed", "Unemployed", etc.) → drop
+    # IC_JOBSP: specific title ("AGRICULTURAL LABOURER") → drop
+    (re.compile(r"(?:IC_JOB$|IC_JOBSP$)", re.I), "OCCUPATION", "drop"),
+    (re.compile(r"(?:OCCUP|EMPLOY|PROFESSION|DESIGNATION)", re.I), "OCCUPATION", "drop"),
 
-    # ── Income → generalize ──
-    (re.compile(r"(?:IC_HHINCOME)", re.I), "INCOME", "generalize"),
-    (re.compile(r"(?:INCOME|SALARY|EARNING)", re.I), "INCOME", "generalize"),
-    # EE_WAGE: coded values (1-6 = wage band indicator), generalize as income
-    (re.compile(r"^EE_WAGE$", re.I), "INCOME", "generalize"),
+    # ── Income → drop (HIPAA+DPDPA: income/financial records are identifiers) ──
+    (re.compile(r"(?:IC_HHINCOME)", re.I), "INCOME", "drop"),
+    (re.compile(r"(?:INCOME|SALARY|EARNING)", re.I), "INCOME", "drop"),
+    # EE_WAGE: coded values (1-6 = wage band indicator) → drop
+    (re.compile(r"^EE_WAGE$", re.I), "INCOME", "drop"),
 
-    # ── Hours of labour → drop ──
+    # ── Hours of labour → drop (HIPAA+DPDPA: employment details are identifiers) ──
     (re.compile(r"(?:IC_HOMEHOUR|IC_HOMETIME|IC_HOMETIME_MONTHS)", re.I), "LABOUR_HOURS", "drop"),
     (re.compile(r"(?:LABOUR_?HOUR|LABOR_?HOUR|HRS_?WORK)", re.I), "LABOUR_HOURS", "drop"),
 
-    # ── Hospital / facility type / clinic name → generalize ──
+    # ── Facility / clinic NAMES → drop (identifying location) ──
     # These contain specific facility names ("Government Chest Clinic", "IGMCRI",
     # "JIPMER", "PHC Lawspet") that can identify the treatment location.
-    (re.compile(r"(?:IC_CLINIC$|IC_CLINICSP$|IC_HIVLOC$|IC_HIVLOCSP$)", re.I), "FACILITY_TYPE", "generalize"),
-    (re.compile(r"(?:RE_CLINIC$|RE_CLINICNAME$|RE_CLINICOTH$|RE_DOTSCLINIC$)", re.I), "FACILITY_TYPE", "generalize"),
-    (re.compile(r"(?:TC_CENTER$|TC_CENTERSP$)", re.I), "FACILITY_TYPE", "generalize"),
-    (re.compile(r"(?:CC_HIVLOC$|CC_HIVLOCSP$|HC_HIVLOC$|HC_HIVLOCSP$)", re.I), "FACILITY_TYPE", "generalize"),
+    # Per ground-truth PHI table: facility NAMES are dropped; facility TYPE is generalized.
+    (re.compile(r"(?:IC_CLINIC$|IC_CLINICSP$|IC_HIVLOC$|IC_HIVLOCSP$)", re.I), "FACILITY_NAME", "drop"),
+    (re.compile(r"(?:RE_CLINIC$|RE_CLINICNAME$|RE_CLINICOTH$|RE_DOTSCLINIC$)", re.I), "FACILITY_NAME", "drop"),
+    (re.compile(r"(?:TC_CENTER$|TC_CENTERSP$)", re.I), "FACILITY_NAME", "drop"),
+    (re.compile(r"(?:CC_HIVLOC$|CC_HIVLOCSP$|HC_HIVLOC$|HC_HIVLOCSP$)", re.I), "FACILITY_NAME", "drop"),
+    # ── Hospital / facility TYPE (categorical) → generalize ──
     (re.compile(r"(?:HOSP_?TYPE|HOSPITAL_?TYPE|FACIL_?TYPE|SITE_?TYPE|CENTER_?TYPE|CLINIC_?TYPE)", re.I), "FACILITY_TYPE", "generalize"),
     # Standalone hospital-type indicator columns from Indo-VAP (Govthosp, Munhosp, CareOther)
     # These are binary 0/1 flags per hospital type — column name itself reveals facility type
     (re.compile(r"^(?:Govthosp|Munhosp|MedColl|Medshop|Nonallo|CareOther)$", re.I), "FACILITY_TYPE", "generalize"),
 
-    # ── Municipality / location → pseudonymize ──
-    (re.compile(r"^IS_MUNIC$", re.I), "LOCATION", "pseudo"),
-    (re.compile(r"(?:VILLAGE|CITY|TOWN|DISTRICT|TALUK|BLOCK|WARD|LOCALITY|PANCHAYAT|MANDAL|TEHSIL|STATE|PROVINCE|REGION|AREA|ZONE)", re.I), "LOCATION", "pseudo"),
-    (re.compile(r"(?:ADDR|ADDRESS|RESIDENCE)", re.I), "LOCATION", "pseudo"),
+    # ── Municipality / location → drop (HIPAA+DPDPA: geographic < state is identifying) ──
+    (re.compile(r"^IS_MUNIC$", re.I), "LOCATION", "drop"),
+    (re.compile(r"(?:VILLAGE|CITY|TOWN|DISTRICT|TALUK|BLOCK|WARD|LOCALITY|PANCHAYAT|MANDAL|TEHSIL|STATE|PROVINCE|REGION|AREA|ZONE)", re.I), "LOCATION", "drop"),
+    (re.compile(r"(?:ADDR|ADDRESS|RESIDENCE)", re.I), "LOCATION", "drop"),
 
     # ── Contact-count fields → suppress extreme values ──
     (re.compile(r"^IS_CONTACTS$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
@@ -513,9 +522,69 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     (re.compile(r"(?:LABID|REFID|MBREFID|CX_LABID|XLABID|MBLABID)", re.I), "LAB_ID", "pseudo"),
     (re.compile(r"(?:specimen|sample|accession)[-_]?(?:id|num|no|number)", re.I), "LAB_ID", "pseudo"),
 
-    # ── Phone → pseudonymize (except coded indicators) ──
-    (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?$", re.I), "PHONE", "pseudo"),
-    (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "pseudo"),
+    # ── Phone → drop (traceable to individual) ──
+    (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?$", re.I), "PHONE", "drop"),
+    (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "drop"),
+
+    # ── Email / IP → drop (traceable to individual) ──
+    (re.compile(r"(?:e[-_]?mail|email[-_]?addr)", re.I), "EMAIL", "drop"),
+    (re.compile(r"(?:ip[-_]?addr|ip[-_]?address)", re.I), "IP_ADDRESS", "drop"),
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # HIPAA SAFE HARBOR + DPDPA GUARD RULES (2026-04-02)
+    # Defensive patterns for all 36 HIPAA + DPDPA identifier categories.
+    # These ensure any field matching these patterns is dropped even if
+    # the Indo-VAP dataset does not currently contain them.
+    # ═══════════════════════════════════════════════════════════════════════
+
+    # ── Fax numbers → drop (HIPAA #4) ──
+    (re.compile(r"(?:fax)[-_]?(?:no|num|number)?", re.I), "FAX", "drop"),
+
+    # ── Health plan / beneficiary IDs → drop (HIPAA #6) ──
+    (re.compile(r"(?:health[-_]?plan|beneficiary|insurance|policy)[-_]?(?:id|no|num|number)", re.I), "HEALTH_PLAN", "drop"),
+
+    # ── Account numbers → drop (HIPAA #7) ──
+    (re.compile(r"(?:account|bank[-_]?acct)[-_]?(?:no|num|number)", re.I), "ACCOUNT_NUMBER", "drop"),
+
+    # ── Certificate / license numbers → drop (HIPAA #8) ──
+    (re.compile(r"(?:certificate|license|licence|registration)[-_]?(?:no|num|number)", re.I), "LICENSE_NUMBER", "drop"),
+
+    # ── Vehicle identifiers / serial numbers → drop (HIPAA #9) ──
+    (re.compile(r"(?:vehicle|vin|chassis|engine|serial)[-_]?(?:id|no|num|number)", re.I), "VEHICLE_ID", "drop"),
+
+    # ── Device identifiers → drop (HIPAA #10) ──
+    (re.compile(r"(?:device|implant|pacemaker)[-_]?(?:id|no|num|serial)", re.I), "DEVICE_ID", "drop"),
+
+    # ── Web URLs → drop (HIPAA #11) ──
+    (re.compile(r"(?:web[-_]?url|website|homepage|uri)", re.I), "URL", "drop"),
+
+    # ── Biometric identifiers → drop (HIPAA #14 + DPDPA) ──
+    (re.compile(r"(?:biometric|fingerprint|voiceprint|retina|iris[-_]?scan|face[-_]?id)", re.I), "BIOMETRIC", "drop"),
+
+    # ── Full-face photographs / comparable images → drop (HIPAA #15) ──
+    (re.compile(r"(?:photo|photograph|face[-_]?image|mugshot)[-_]?(?:id|file|path|url)?", re.I), "PHOTO", "drop"),
+
+    # ── GPS / geolocation coordinates → drop (DPDPA) ──
+    (re.compile(r"(?:gps|geoloc|latitude|longitude|lat[-_]?long|coordinates)", re.I), "GPS", "drop"),
+
+    # ── Tracking / cookie / session IDs → drop (DPDPA) ──
+    (re.compile(r"(?:tracking[-_]?id|cookie[-_]?id|browser[-_]?id|ad[-_]?id)", re.I), "TRACKING_ID", "drop"),
+
+    # ── Usernames / login IDs (non-staff) → drop (DPDPA) ──
+    (re.compile(r"(?:username|login[-_]?id|user[-_]?id|screen[-_]?name)", re.I), "USERNAME", "drop"),
+
+    # ── CCTV / surveillance footage references → drop (DPDPA) ──
+    (re.compile(r"(?:cctv|surveillance|camera[-_]?id|footage)", re.I), "CCTV", "drop"),
+
+    # ── Medical images / diagnostic image references → drop (DPDPA) ──
+    # Note: CXR_ lab result columns are handled above as keep; this catches
+    # actual image file/path references only.
+    (re.compile(r"(?:medical[-_]?image|xray[-_]?file|ct[-_]?scan[-_]?file|mri[-_]?file|dicom)", re.I), "MEDICAL_IMAGE", "drop"),
+
+    # ── Any unique identifying number catch-all → drop ──
+    (re.compile(r"(?:unique[-_]?id|uid|identification[-_]?number)", re.I), "UNIQUE_ID", "drop"),
+
+    # ═══════════════════════════════════════════════════════════════════════
 
     # ── Visit labels → keep (categorical, clinical value) ──
     (re.compile(r"[-_]VISIT", re.I), "VISIT_LABEL", "keep"),
@@ -580,21 +649,20 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     # not explicitly named above.  Ordered by PHI type.
     # ═══════════════════════════════════════════════════════════════════════
 
-    # ── Children's birth years (CC_CHILDY1-8) → jitter (indirect DOB) ──
+    # ── Children's birth years (CC_CHILDY1-8) → drop (person-linked DOB, Option B) ──
     # These contain years like "1997", "1990" — birth years of children.
-    # Even year-only values are indirect identifiers when combined with
-    # other demographics.  Jitter shifts them ±15 days as integer years.
-    (re.compile(r"(?:CHILDY|CHILD_?YEAR|CHILD_?BIRTH)", re.I), "DOB_CHILD", "jitter"),
+    # Per expanded HIPAA+DPDPA DROP policy: all person-linked dates removed.
+    (re.compile(r"(?:CHILDY|CHILD_?YEAR|CHILD_?BIRTH)", re.I), "DOB_CHILD", "drop"),
 
-    # ── TB diagnosis location → pseudonymize (identifying facility/place) ──
-    (re.compile(r"(?:TBDIAGLOC|TB_?DIAG_?LOC)", re.I), "FACILITY_TYPE", "pseudo"),
+    # ── TB diagnosis location → drop (geographic identifier) ──
+    (re.compile(r"(?:TBDIAGLOC|TB_?DIAG_?LOC)", re.I), "FACILITY_TYPE", "drop"),
 
-    # ── DOTS location / other treatment location → pseudonymize ──
-    (re.compile(r"(?:OTDOTSLOC|DOTSLOC)", re.I), "FACILITY_TYPE", "pseudo"),
-    (re.compile(r"^TC_OTDOTSLOC$", re.I), "FACILITY_TYPE", "pseudo"),
+    # ── DOTS location / other treatment location → drop ──
+    (re.compile(r"(?:OTDOTSLOC|DOTSLOC)", re.I), "FACILITY_TYPE", "drop"),
+    (re.compile(r"^TC_OTDOTSLOC$", re.I), "FACILITY_TYPE", "drop"),
 
-    # ── EE_LOC — geographic location type ("Town", "Rural") → pseudo ──
-    (re.compile(r"^EE_LOC$", re.I), "LOCATION", "pseudo"),
+    # ── EE_LOC — geographic location type ("Town", "Rural") → drop ──
+    (re.compile(r"^EE_LOC$", re.I), "LOCATION", "drop"),
 
     # ── Free-text "specify" / "other" fields that may contain names or ──
     # identifying details (facility names, reasons with patient info, etc.)
@@ -620,8 +688,8 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     (re.compile(r"^TST_(?:BLIST|COUGH|INDUR|STREN|STRENOTH|SUBST|ND|PPDOTHER|TU)\d*$", re.I), "CLINICAL_INDICATOR", "keep"),
     (re.compile(r"^TST_TUOTHER$", re.I), "CLINICAL_INDICATOR", "keep"),
 
-    # ── EE_SCLDK (education "don't know" / "refused") → generalize ──
-    (re.compile(r"^EE_SCLDK$", re.I), "EDUCATION", "generalize"),
+    # ── EE_SCLDK (education "don't know" / "refused") → drop ──
+    (re.compile(r"^EE_SCLDK$", re.I), "EDUCATION", "drop"),
 
     # ── Constr_3 (treatment compliance construction field) → keep ──
     (re.compile(r"^Constr_\d+$", re.I), "CLINICAL_INDICATOR", "keep"),
@@ -713,7 +781,11 @@ _IN_BLOCKING: PatternList = [
 ]
 
 _IN_WARN: PatternList = [
-    ("RATION_CARD", re.compile(r"\b\d{10,12}\b")),
+    # Promoted to blocking (2026-04-03): covers Aadhaar-length numbers (DPDPA).
+]
+
+_IN_BLOCKING_PROMOTED: PatternList = [
+    ("RATION_CARD", re.compile(r"\b\d{10,12}\b")),  # DPDPA #24: ration card / Aadhaar-length
 ]
 
 _IN_FIELD_RULES: FieldRuleList = [
@@ -730,16 +802,16 @@ _IN_FIELD_RULES: FieldRuleList = [
     (re.compile(r"^IS_CONTACTS$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
     (re.compile(r"^IS_CONTACTS_(?:TOTAL|6YRS)$", re.I), "CONTACT_COUNT", "suppress_small_cell"),
 
-    (re.compile(r"(?:aadhaar|aadhar|uid_no)", re.I), "AADHAAR", "pseudo"),
-    (re.compile(r"(?:^|[-_])pan(?:[-_]?(?:no|num|number|card))?(?:$|[-_])", re.I), "PAN", "pseudo"),
-    (re.compile(r"(?:voter|epic|election)[-_]?(?:id|no|num|card)?", re.I), "EPIC_VOTER_ID", "pseudo"),
-    (re.compile(r"(?:driv|licen|(?:^|[-_])dl(?:$|[-_]))[-_]?(?:no|num|number)?", re.I), "INDIAN_DL", "pseudo"),
-    (re.compile(r"(?:passport)[-_]?(?:no|num|number)?", re.I), "INDIAN_PASSPORT", "pseudo"),
-    (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?", re.I), "PHONE", "pseudo"),
-    (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "pseudo"),
-    (re.compile(r"(?:pin_?code|postal|zip)", re.I), "INDIAN_PIN", "pseudo"),
+    (re.compile(r"(?:aadhaar|aadhar|uid_no)", re.I), "AADHAAR", "drop"),
+    (re.compile(r"(?:^|[-_])pan(?:[-_]?(?:no|num|number|card))?(?:$|[-_])", re.I), "PAN", "drop"),
+    (re.compile(r"(?:voter|epic|election)[-_]?(?:id|no|num|card)?", re.I), "EPIC_VOTER_ID", "drop"),
+    (re.compile(r"(?:driv|licen|(?:^|[-_])dl(?:$|[-_]))[-_]?(?:no|num|number)?", re.I), "INDIAN_DL", "drop"),
+    (re.compile(r"(?:passport)[-_]?(?:no|num|number)?", re.I), "INDIAN_PASSPORT", "drop"),
+    (re.compile(r"(?:mobile|phone)[-_]?(?:no|num|number)?", re.I), "PHONE", "drop"),
+    (re.compile(r"contact[-_](?:no|num|number)", re.I), "PHONE", "drop"),
+    (re.compile(r"(?:pin_?code|postal|zip)", re.I), "INDIAN_PIN", "drop"),
     (re.compile(r"(?:father|mother|spouse|guardian)[-_]?name", re.I), "RELATIVE_NAME", "drop"),
-    (re.compile(r"(?:ration[-_]?card)[-_]?(?:no|num|number)?", re.I), "RATION_CARD", "pseudo"),
+    (re.compile(r"(?:ration[-_]?card)[-_]?(?:no|num|number)?", re.I), "RATION_CARD", "drop"),
 ]
 
 
@@ -754,18 +826,22 @@ _US_BLOCKING: PatternList = [
 ]
 
 _US_WARN: PatternList = [
-    ("ZIP5", re.compile(r"\b\d{5}\b")),
-    ("HEALTH_PLAN_ID", re.compile(r"\b[A-Z]{2,3}\d{8,12}\b")),
+    # Promoted to blocking (2026-04-03): HIPAA identifiers must block.
+]
+
+_US_BLOCKING_PROMOTED: PatternList = [
+    ("ZIP5", re.compile(r"\b\d{5}\b")),               # HIPAA #2: ZIP codes
+    ("HEALTH_PLAN_ID", re.compile(r"\b[A-Z]{2,3}\d{8,12}\b")),  # HIPAA #9: health plan IDs
 ]
 
 _US_FIELD_RULES: FieldRuleList = [
-    (re.compile(r"(?:beneficiary|health_?plan|insurance)[-_]?(?:id|no|num)", re.I), "HEALTH_PLAN", "pseudo"),
-    (re.compile(r"(?:account|certificate|license)[-_]?(?:no|num|number)", re.I), "ACCOUNT_NUMBER", "pseudo"),
-    (re.compile(r"(?:vehicle|device|serial)[-_]?(?:id|no|num|number)", re.I), "DEVICE_ID", "pseudo"),
-    (re.compile(r"(?:biometric|fingerprint|voiceprint)", re.I), "BIOMETRIC", "pseudo"),
-    (re.compile(r"(?:photo|image|face)[-_]?(?:id|file|path|url)", re.I), "PHOTO_REFERENCE", "pseudo"),
-    (re.compile(r"(?:phone|fax|telephone)[-_]?(?:no|num|number)?", re.I), "PHONE", "pseudo"),
-    (re.compile(r"(?:zip_?code|postal)", re.I), "ZIP_CODE", "pseudo"),
+    (re.compile(r"(?:beneficiary|health_?plan|insurance)[-_]?(?:id|no|num)", re.I), "HEALTH_PLAN", "drop"),
+    (re.compile(r"(?:account|certificate|license)[-_]?(?:no|num|number)", re.I), "ACCOUNT_NUMBER", "drop"),
+    (re.compile(r"(?:vehicle|device|serial)[-_]?(?:id|no|num|number)", re.I), "DEVICE_ID", "drop"),
+    (re.compile(r"(?:biometric|fingerprint|voiceprint)", re.I), "BIOMETRIC", "drop"),
+    (re.compile(r"(?:photo|image|face)[-_]?(?:id|file|path|url)", re.I), "PHOTO_REFERENCE", "drop"),
+    (re.compile(r"(?:phone|fax|telephone)[-_]?(?:no|num|number)?", re.I), "PHONE", "drop"),
+    (re.compile(r"(?:zip_?code|postal)", re.I), "ZIP_CODE", "drop"),
 ]
 
 
@@ -793,95 +869,6 @@ MARITAL_GENERALIZATION: dict[str, str] = {
 }
 """Marital status → 3 broad categories: Married, Single, Other."""
 
-EDUCATION_GENERALIZATION: dict[str, str] = {
-    # Numeric years of schooling → broad bands
-    "0": "None",
-    "1": "Primary", "2": "Primary", "3": "Primary", "4": "Primary", "5": "Primary",
-    "6": "Secondary", "7": "Secondary", "8": "Secondary", "9": "Secondary", "10": "Secondary",
-    "11": "Higher", "12": "Higher",
-    # Text labels
-    "none": "None",
-    "no formal education": "None",
-    "illiterate": "None",
-    "primary": "Primary",
-    "elementary": "Primary",
-    "middle": "Secondary",
-    "secondary": "Secondary",
-    "high school": "Secondary",
-    "higher secondary": "Higher",
-    "college": "Higher",
-    "university": "Higher",
-    "graduate": "Higher",
-    "post graduate": "Higher",
-    "postgraduate": "Higher",
-    "professional": "Higher",
-    "don't know": "Unknown",
-    "refused to answer": "Unknown",
-    "unknown": "Unknown",
-}
-"""Education level → 4 broad bands: None, Primary, Secondary, Higher, Unknown."""
-
-OCCUPATION_GENERALIZATION: dict[str, str] = {
-    "employed": "Employed",
-    "unemployed": "Unemployed",
-    "self-employed": "Self-employed",
-    "self employed": "Self-employed",
-    "retired": "Not-working",
-    "student": "Not-working",
-    "homemaker": "Not-working",
-    "housewife": "Not-working",
-    "housework": "Not-working",
-    "dependent": "Not-working",
-    "disabled": "Not-working",
-    "not working": "Not-working",
-}
-"""Occupation → 4 broad categories: Employed, Self-employed, Unemployed, Not-working.
-Specific job titles (IC_JOBSP) are mapped to the category of the parent IC_JOB value
-or dropped if they contain identifying detail."""
-
-INCOME_GENERALIZATION: dict[str, str] = {
-    # Numeric codes (common CRF coding schemes for income bands)
-    "1": "Low",
-    "2": "Low-Medium",
-    "3": "Medium",
-    "4": "Medium-High",
-    "5": "High",
-    # Indo-VAP dataset exact text labels (rupee-based bands)
-    "< 3000 rupees": "Low",
-    "3000-5000 rupees": "Low-Medium",
-    "5001-10000 rupees": "Medium",
-    "> 10000 rupees": "High",
-    # Substring / keyword matching (used by sanitizer fallback)
-    "below poverty line": "Low",
-    "bpl": "Low",
-    "low": "Low",
-    "lower": "Low",
-    "low-medium": "Low-Medium",
-    "lower middle": "Low-Medium",
-    "medium": "Medium",
-    "middle": "Medium",
-    "upper middle": "Medium-High",
-    "medium-high": "Medium-High",
-    "high": "High",
-    "upper": "High",
-    "above poverty line": "Medium",
-    "apl": "Medium",
-    "no income": "Low",
-    "nil": "Low",
-    "none": "Low",
-    "don't know": "Unknown",
-    "refused": "Unknown",
-    "refused to answer": "Unknown",
-    "unknown": "Unknown",
-    "not applicable": "Unknown",
-    # Rupee keyword fallback (catches any "X rupees" variant)
-    "rupees": "Medium",
-    "rupee": "Medium",
-}
-"""Income / wages → 5 broad bands: Low, Low-Medium, Medium, Medium-High, High, Unknown.
-Exact rupee-based band labels from Indo-VAP are matched first. Numeric CRF codes
-(1–5) are mapped to their corresponding band. Substring matching catches variants."""
-
 FACILITY_GENERALIZATION: dict[str, str] = {
     # Indo-VAP dataset exact coded values
     "govthosp": "Government",
@@ -906,7 +893,7 @@ FACILITY_GENERALIZATION: dict[str, str] = {
 """Facility/hospital type → 3 broad categories: Government, Private, Other.
 Includes Indo-VAP coded values (Govthosp, MedColl, PHC, Medshop, Nonallo,
 CareOther, Munhosp) plus standard text labels. Specific facility names
-(IC_CLINICSP, TC_CENTERSP) are generalized to remove identifying location."""
+(IC_CLINIC, IC_CLINICSP, TC_CENTER, TC_CENTERSP, etc.) are dropped entirely."""
 
 
 # ============================================================================
@@ -915,7 +902,7 @@ CareOther, Munhosp) plus standard text labels. Specific facility names
 
 def _normalize_jurisdiction(jurisdiction: str) -> str:
     """Normalize and validate a jurisdiction code."""
-    if not isinstance(jurisdiction, str):
+    if not isinstance(jurisdiction, str):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
         raise PHIRulesError("jurisdiction must be a string")
     normalized = jurisdiction.strip().upper()
     if normalized not in SUPPORTED_JURISDICTIONS:
@@ -937,8 +924,8 @@ def get_blocking_patterns(jurisdiction: str = "IN") -> PatternList:
     """Return blocking PHI patterns for *jurisdiction* plus shared patterns."""
     jur = _normalize_jurisdiction(jurisdiction)
     if jur == "IN":
-        return _merge(_IN_BLOCKING, _COMMON_BLOCKING)
-    return _merge(_US_BLOCKING, _COMMON_BLOCKING)
+        return [*_IN_BLOCKING, *_IN_BLOCKING_PROMOTED, *_COMMON_BLOCKING]
+    return [*_US_BLOCKING, *_US_BLOCKING_PROMOTED, *_COMMON_BLOCKING]
 
 
 def get_warn_patterns(jurisdiction: str = "IN") -> PatternList:
@@ -960,3 +947,693 @@ def get_field_rules(jurisdiction: str = "IN") -> FieldRuleList:
     if jur == "IN":
         return _merge_fields(_IN_FIELD_RULES, _COMMON_FIELD_RULES)
     return _merge_fields(_US_FIELD_RULES, _COMMON_FIELD_RULES)
+
+
+# ============================================================================
+# Clinical vocabulary allow-list (merged from clinical_allowlist.py)
+# ============================================================================
+# Curated sets of clinical/research phrases and terms that are commonly
+# mis-identified as person names by the two-word capitalized pattern
+# or by Presidio's PERSON entity recognizer.
+
+# ============================================================================
+# Clinical / research phrases that look like two-word names
+# ============================================================================
+# Lowercase normalized.  Every entry matches ``[A-Z][a-z]+ [A-Z][a-z]+``.
+
+CLINICAL_PHRASES: frozenset[str] = frozenset({
+    # ── Age & estimation ──
+    "age estimated",
+    "age estimate",
+    "age unknown",
+    "age verified",
+    "dose estimated",
+    "doses estimated",
+
+    # ── Status indicators ──
+    "not done",
+    "not applicable",
+    "not available",
+    "not collected",
+    "not evaluable",
+    "not examined",
+    "not measured",
+    "not observed",
+    "not performed",
+    "not reported",
+    "not required",
+    "not specified",
+    "not started",
+    "not tested",
+
+    # ── Clinical outcomes ──
+    "adverse event",
+    "adverse events",
+    "serious adverse",
+    "treatment failure",
+    "treatment success",
+    "culture positive",
+    "culture negative",
+    "smear positive",
+    "smear negative",
+    "clinically significant",
+    "clinically normal",
+    "clinically abnormal",
+    "drug resistant",
+    "drug sensitive",
+    "multi drug",
+
+    # ── Study workflow ──
+    "informed consent",
+    "case report",
+    "case number",
+    "data entry",
+    "data missing",
+    "data query",
+    "date unknown",
+    "follow up",
+    "lost follow",
+    "screen failure",
+    "screen fail",
+    "study drug",
+    "study visit",
+    "study site",
+    "study end",
+    "study start",
+    "visit date",
+    "visit window",
+    "end study",
+    "source verified",
+    "source document",
+    "protocol deviation",
+    "protocol violation",
+    "protocol amendment",
+
+    # ── Clinical observations ──
+    "blood pressure",
+    "blood glucose",
+    "blood culture",
+    "blood test",
+    "body weight",
+    "body mass",
+    "body temperature",
+    "chest ray",
+    "heart rate",
+    "lung function",
+    "liver function",
+    "kidney function",
+    "renal function",
+    "vital signs",
+    "physical examination",
+    "physical exam",
+    "mental status",
+    "weight gain",
+    "weight loss",
+    "bone marrow",
+    "lymph node",
+    "spinal cord",
+    "brain stem",
+
+    # ── Treatment / medication ──
+    "oral medication",
+    "standard care",
+    "standard treatment",
+    "previous treatment",
+    "prior treatment",
+    "prior medication",
+    "current medication",
+    "concomitant medication",
+    "rescue medication",
+    "first line",
+    "second line",
+    "third line",
+    "intensive phase",
+    "continuation phase",
+    "treatment arm",
+    "control arm",
+    "placebo group",
+    "active group",
+
+    # ── Laboratory / diagnostics ──
+    "rapid test",
+    "test result",
+    "test results",
+    "lab result",
+    "lab results",
+    "sample collected",
+    "specimen collected",
+    "reference range",
+    "normal range",
+    "upper limit",
+    "lower limit",
+
+    # ── Yes/No style (sometimes appear as capitalized) ──
+    "yes known",
+    "not known",
+
+    # ── TB-specific (Indo-VAP study context) ──
+    "pulmonary tuberculosis",
+    "extra pulmonary",
+    "sputum smear",
+    "sputum culture",
+    "acid fast",
+    "directly observed",
+    "treatment outcome",
+    "treatment completed",
+    "treatment default",
+    "category one",
+    "category two",
+    "rifampicin resistant",
+    "isoniazid resistant",
+    "contact tracing",
+    "household contact",
+
+    # ── HIV-related ──
+    "viral load",
+    "immune reconstitution",
+    "opportunistic infection",
+
+    # ── Indian geography / administration that might be two words ──
+    "primary health",
+    "health center",
+    "health centre",
+    "health post",
+    "sub centre",
+    "sub center",
+    "district hospital",
+    "general hospital",
+    "medical college",
+    "medical officer",
+    "field worker",
+    "community health",
+    "community worker",
+    "rural health",
+    "urban health",
+
+    # ── Misc clinical ──
+    "informed refusal",
+    "voluntary withdrawal",
+    "subject withdrawn",
+    "patient withdrawn",
+    "death reported",
+    "date reported",
+
+    # ── Indian clinical idiom for death ──
+    "patient expired",
+    "participant expired",
+    "patent expired",
+    "patiant expired",
+    "pateint expired",
+    "paitent expired",
+    "pt expired",
+    "subject expired",
+    "patient expird",
+    "patent expird",
+    "patient expierd",
+    "patent expierd",
+
+    "date received",
+    "date recorded",
+    "date collected",
+    "date performed",
+    "date verified",
+    "date completed",
+    "form completed",
+})
+
+
+# ============================================================================
+# Single clinical words that should never be a first-name match
+# ============================================================================
+
+CLINICAL_SINGLE_WORDS: frozenset[str] = frozenset({
+    "abnormal", "absent", "abstracted", "acute", "administered", "adverse",
+    "age", "alive", "allergic", "amended", "analysis", "annual", "anterior",
+    "applicable", "approved", "approximately", "assessed", "assessment",
+    "assigned", "asymptomatic", "available",
+    "baseline", "bilateral", "biological", "biopsy", "birth", "blood",
+    "body", "bone", "breast",
+    "calculated", "cardiac", "care", "case", "category", "cause",
+    "center", "centre", "change", "changed", "chest", "child", "chronic",
+    "classification", "clinical", "clinically", "code", "collected",
+    "collection", "combined", "community", "comparative", "complete",
+    "completed", "completion", "complication", "complications", "compound",
+    "conducted", "confirmed", "congenital", "consent", "conservative",
+    "contact", "continuation", "continued", "control", "converted",
+    "corrected", "count", "criteria", "culture", "current", "cycle",
+    "daily", "data", "date", "day", "days", "death", "deceased", "default",
+    "delayed", "delivered", "delivery", "department", "detected",
+    "determination", "determined", "deviation", "diagnosis", "diagnostic",
+    "dialysis", "died", "differential", "directly", "discharge",
+    "discontinued", "disease", "disorder", "district", "document", "done",
+    "dose", "doses", "drug", "duration",
+    "early", "effective", "eligible", "eliminated", "emergency",
+    "employed", "end", "enrolled", "enrollment", "entry", "episode",
+    "error", "estimate", "estimated", "estimation", "evaluated",
+    "evaluation", "evaluable", "event", "events", "examination",
+    "examined", "excluded", "exclusion", "expected", "expired",
+    "expird", "expierd",
+    "exposure", "extended", "extra", "extreme",
+    "facility", "failure", "fast", "fatal", "female", "field", "final",
+    "finding", "findings", "first", "follow", "form", "formula",
+    "frequency", "full", "function",
+    "gained", "general", "genetic", "global", "glucose", "good", "grade",
+    "group", "growth",
+    "health", "heart", "height", "hepatic", "high", "history",
+    "hospital", "hospitalized", "household", "human",
+    "illness", "immune", "immunization", "important", "improved",
+    "incident", "inclusion", "incomplete", "index", "indicated",
+    "indicator", "indirect", "individual", "infant", "infection",
+    "infectious", "informed", "initial", "initiated", "injection",
+    "inpatient", "institutional", "intensive", "interim", "intermediate",
+    "intervention", "interview", "investigated", "investigation",
+    "isolated", "isoniazid",
+    "kidney", "known",
+    "lab", "laboratory", "last", "lateral", "left", "length", "lesion",
+    "level", "limit", "line", "liver", "load", "local", "location",
+    "long", "loss", "lost", "low", "lower", "lumbar", "lung", "lymph",
+    "major", "male", "management", "manual", "marrow", "mass",
+    "material", "measured", "measurement", "mechanism", "medical",
+    "medication", "medicine", "mental", "method", "mild", "minimum",
+    "missing", "moderate", "modified", "monitoring", "monthly", "mouth",
+    "multi", "multiple", "muscle",
+    "national", "natural", "negative", "neonatal", "new", "next", "node",
+    "none", "normal", "not", "noted", "number",
+    "observation", "observed", "obtained", "occurred", "occurrence",
+    "officer", "ongoing", "onset", "operated", "operation", "oral",
+    "order", "original", "other", "outcome", "outpatient", "overall",
+    "oxygen",
+    "pain", "parameter", "participant", "past", "path", "patent", "patiant",
+    "pateint", "paitent", "patient",
+    "pediatric", "pending", "performed", "period", "peripheral",
+    "permanent", "personal", "phase", "physical", "physician", "placebo",
+    "plan", "plasma", "point", "poor", "positive", "possible", "post",
+    "posterior", "potential", "pre", "pregnancy", "pregnant", "preliminary",
+    "prescribed", "present", "pressure", "previous", "previously",
+    "primary", "prior", "probable", "procedure", "process", "program",
+    "progressive", "prolonged", "prophylactic", "prophylaxis", "protocol",
+    "provided", "provider", "provisional", "pulmonary",
+    "quality", "quantity", "query",
+    "random", "randomized", "range", "rapid", "rate", "ratio", "ray",
+    "reaction", "received", "recent", "record", "recorded", "recovered",
+    "recovery", "recurrence", "recurrent", "reduced", "reference",
+    "referred", "refusal", "regimen", "region", "registered", "regular",
+    "related", "relationship", "relative", "released", "relevant",
+    "renal", "repeat", "report", "reported", "reporting", "required",
+    "rescue", "research", "resistant", "resolved", "respiratory",
+    "response", "result", "results", "resumed", "review", "reviewed",
+    "right", "risk", "round", "routine", "rule", "rural",
+    "safety", "sample", "scheduled", "score", "screen", "screening",
+    "second", "section", "selected", "sensitive", "serious", "serum",
+    "service", "session", "severe", "sex", "sign", "signed", "significant",
+    "single", "site", "smear", "social", "source", "specimen", "spinal",
+    "sputum", "stable", "staff", "stage", "standard", "start", "started",
+    "status", "stem", "stopped", "study", "sub", "subject",
+    "substantial", "success", "sufficient", "supplement", "supplemental",
+    "surgery", "surgical", "suspected", "symptom", "symptoms", "system",
+    "table", "target", "temperature", "terminated", "test", "tested",
+    "testing", "therapy", "third", "tissue", "total", "tracing",
+    "transfer", "transferred", "treatment", "trial", "type",
+    "ulcer", "unable", "unavailable", "unchanged", "unconfirmed",
+    "undergone", "unit", "unknown", "unrelated", "upper", "urban", "urine",
+    "valid", "validated", "value", "variable", "verified", "version",
+    "viral", "visit", "visual", "vital", "volume", "voluntary",
+    "ward", "week", "weekly", "weight", "whole", "window", "withdrawn",
+    "withdrawal", "worker", "wound",
+    "year", "yearly",
+    "zone",
+})
+
+
+# ============================================================================
+# Common Indian first names (curated — top ~500 across regions/genders)
+# ============================================================================
+
+COMMON_FIRST_NAMES_INDIAN: frozenset[str] = frozenset({
+    # Male — North India
+    "aarav", "abhay", "abhishek", "aditya", "ajay", "ajit", "akash", "akhil",
+    "akshat", "alok", "aman", "amarjeet", "amitabh", "amit", "amol", "anand",
+    "aniket", "anil", "ankit", "ankur", "anoop", "anshul", "anuj", "anup",
+    "aravind", "arjun", "arnav", "arun", "ashish", "ashok", "ashwin", "atul",
+    "avnish", "ayush",
+    "bala", "balaji", "bankim", "bhanu", "bharat", "bhaskar", "bhavesh",
+    "bikram", "bimal", "binod", "bipin", "birendra", "bishnu",
+    "chandan", "chandra", "chirag",
+    "daya", "deepak", "deepesh", "dev", "devendra", "dhananjay", "dheeraj",
+    "dhruv", "dilip", "dinesh", "dipak",
+    "gaurav", "gautam", "girish", "gopal", "govind", "gyan",
+    "hari", "harish", "hemant", "himanshu", "hitesh",
+    "indra", "ishaan",
+    "jagdish", "jai", "jatin", "jitendra", "joginder", "jugal",
+    "kailash", "kamal", "kapil", "karan", "karthik", "kartik", "kishore",
+    "krishan", "krishna", "kumar", "kundan", "kunal",
+    "lakshman", "lalit", "lokesh",
+    "madhav", "mahesh", "manoj", "manish", "mohit", "mohan", "mukesh",
+    "mukul", "munish", "murali", "murthy",
+    "nagendra", "nagesh", "naresh", "narayan", "naren", "naveen", "neeraj",
+    "nikhil", "nilesh", "nishant", "nitesh", "nitin",
+    "om", "omkar",
+    "pankaj", "paresh", "pavan", "pradeep", "prakash", "pramod", "pranav",
+    "prashant", "pratap", "pratik", "praveen", "prem", "puneet", "pushkar",
+    "raghav", "rahul", "raj", "rajat", "rajendra", "rajesh", "rajiv",
+    "rakesh", "ram", "ramesh", "raman", "ranjit", "ravi", "ritesh", "rohit",
+    "sachin", "sahil", "sajan", "sameer", "sandeep", "sanjay", "sanjiv",
+    "santosh", "satish", "satya", "saurabh", "shailesh", "sharad", "shiv",
+    "shivam", "shubham", "siddharth", "somesh", "subhash", "sudhir", "sunil",
+    "suraj", "suresh", "surya", "sushil",
+    "tarun", "teja", "trilok", "tushar",
+    "umesh", "uttam",
+    "vaibhav", "varun", "venkat", "vijay", "vikash", "vikram", "vinay",
+    "vineet", "vinod", "vipin", "virender", "vishnu", "vivek",
+    "yash", "yogesh",
+
+    # Male — South India (Tamil / Telugu / Kannada / Malayalam)
+    "anbu", "arumugam", "ayyappan",
+    "balachander", "bharathi",
+    "chidambaram", "chinnaswamy",
+    "durai", "duraiswamy",
+    "elango", "ezhil",
+    "ganesh", "ganesan", "govindaraj", "gurumurthy",
+    "ilango",
+    "jagan", "jayaraman", "jayavel",
+    "kalyan", "kamalakannan", "kannan", "karthikeyan", "karunanidhi",
+    "kathirvel", "kumaran",
+    "loganathan",
+    "mani", "manikandan", "murugan", "murugesan", "muthu", "muthukumar",
+    "muruganandham",
+    "nagaraj", "nandakumar", "natarajan",
+    "palani", "pandian", "parthasarathy", "perumal", "prabhu",
+    "prabhakar", "prabu",
+    "rajan", "rajkumar", "ramachandran", "ramalingam", "ranganathan",
+    "ravichandran", "ravikumar",
+    "sakthivel", "saravanan", "selvam", "selvaraj", "senthil",
+    "senthilkumar", "shankar", "shanmugam", "sivaraj", "sivakumar",
+    "somasundaram", "sridhar", "srinivas", "srinivasan", "subramanian",
+    "sundaram", "sundaresan",
+    "thangaraj", "thangavel", "thirunavukkarasu",
+    "velu", "velmurugan", "venkatesh", "venkatesan",
+
+    # Female — all regions
+    "aishwarya", "akshaya", "amala", "ambika", "amita", "ammu", "ananya",
+    "anu", "anuradha", "aparna", "archana", "aruna", "asha", "ashwini",
+    "bhavana", "bhavani", "bindu",
+    "chitra", "chithra",
+    "deepa", "deepika", "devi", "devika", "dhanalakshmi", "divya",
+    "durga",
+    "geetha", "gita", "gomathi",
+    "hema", "hima",
+    "indira", "isha",
+    "jaya", "jayalakshmi", "jayanthi", "jayashree", "jyoti", "jyotsna",
+    "kala", "kamala", "kanchana", "kavitha", "kavya", "keerthi", "kirthika",
+    "komal", "kumari",
+    "lakshmi", "lalitha", "lata", "latha", "lavanya", "laxmi", "leela",
+    "madhu", "madhuri", "malathi", "malini", "mamta", "mangala", "manju",
+    "meena", "meenakshi", "megha", "menaka", "mohana", "mythili",
+    "nalini", "nandini", "narmada", "neelam", "neeta", "nirmala", "nisha",
+    "nithya",
+    "padma", "pallavi", "parvathi", "pavithra", "pooja", "poonkodi",
+    "preethi", "preeti", "priya", "priyanka", "pushpa",
+    "radha", "rajeshwari", "rajlakshmi", "ramya", "rani", "ranjani",
+    "rathika", "rekha", "renuka", "revathi", "rohini", "roja", "rukmini",
+    "rupali",
+    "sandhya", "sangeetha", "saraswathi", "saroja", "sasikala", "savithri",
+    "selvi", "shanthi", "sharmila", "sheela", "shobha", "shruthi",
+    "sita", "smitha", "sneha", "sowmya", "subha", "suganya", "suguna",
+    "sulochana", "sumathi", "sunita", "suprabha", "supriya",
+    "susheela", "sushma", "swathi", "sweta",
+    "tara", "thangam", "tulasi",
+    "uma", "usha",
+    "vaishnavi", "vaishali", "vasanthi", "vasuki", "vidya", "vijaya",
+    "vimala", "vinitha",
+})
+
+# ============================================================================
+# Common English first names (curated — top ~300 US/UK Census)
+# ============================================================================
+
+COMMON_FIRST_NAMES_ENGLISH: frozenset[str] = frozenset({
+    # Male
+    "aaron", "adam", "adrian", "alan", "albert", "alexander", "alfred",
+    "allen", "andrew", "anthony", "arthur", "austin",
+    "barry", "benjamin", "billy", "bobby", "bradley", "brandon", "brian",
+    "bruce", "bryan",
+    "calvin", "carl", "carlos", "charles", "chris", "christian",
+    "christopher", "clarence", "clifford", "clyde", "corey", "craig",
+    "dale", "dan", "daniel", "danny", "darren", "daryl", "david", "dean",
+    "dennis", "derek", "desmond", "devon", "donald", "douglas", "duane",
+    "dustin", "dylan",
+    "earl", "eddie", "edgar", "edmund", "edward", "edwin", "eli", "elijah",
+    "elliot", "eric", "ernest", "eugene", "evan",
+    "francis", "frank", "franklin", "fred", "frederick",
+    "gabriel", "gary", "gavin", "gene", "george", "gerald", "gilbert",
+    "glen", "gordon", "graham", "grant", "greg", "gregory", "guy",
+    "harold", "harry", "harvey", "hector", "henry", "herbert", "herman",
+    "howard", "hugh", "hugo", "hunter",
+    "ian", "ivan",
+    "jack", "jacob", "jake", "james", "jamie", "jared", "jason", "jay",
+    "jeff", "jeffrey", "jeremy", "jerry", "jesse", "jimmy", "joel",
+    "john", "johnny", "jonathan", "jordan", "jose", "joseph", "joshua",
+    "juan", "julian", "justin",
+    "karl", "keith", "kenneth", "kevin", "kirk", "kurt", "kyle",
+    "lance", "larry", "lawrence", "lee", "leon", "leonard", "leroy",
+    "leslie", "lester", "lewis", "lloyd", "logan", "louis", "lucas",
+    "luke", "luther",
+    "malcolm", "marc", "marcus", "mario", "mark", "marshall", "martin",
+    "marvin", "mason", "mathew", "matthew", "maurice", "max", "maxwell",
+    "melvin", "michael", "miles", "mitchell", "morris", "murray",
+    "nathan", "neil", "nelson", "nicholas", "nigel", "noah", "noel",
+    "norman",
+    "oliver", "omar", "oscar", "owen",
+    "patrick", "paul", "pedro", "perry", "peter", "philip", "phillip",
+    "preston",
+    "quentin", "quincy",
+    "ralph", "ramon", "randall", "randy", "ray", "raymond", "reginald",
+    "rex", "richard", "rick", "ricky", "robert", "robin", "rodney",
+    "roger", "roland", "ronald", "ross", "roy", "ruben", "russell", "ryan",
+    "samuel", "scott", "sean", "seth", "shane", "shaun", "simon",
+    "spencer", "stanley", "stephen", "steve", "steven", "stewart", "stuart",
+    "ted", "terence", "terry", "theodore", "thomas", "timothy", "todd",
+    "tony", "travis", "trevor", "troy", "tyler",
+    "vernon", "victor", "vincent", "virgil",
+    "wallace", "walter", "warren", "wayne", "wendell", "wesley", "william",
+    "willie", "winston", "wyatt",
+    "xavier",
+    "zachary",
+
+    # Female
+    "abigail", "adrienne", "agnes", "alice", "alicia", "alison", "amanda",
+    "amber", "amy", "andrea", "angela", "anita", "ann", "anna", "anne",
+    "annette", "april", "audrey", "autumn",
+    "barbara", "beatrice", "becky", "belinda", "bernadette", "beth",
+    "betty", "beverly", "bonnie", "brenda", "bridget", "brittany",
+    "caitlin", "candice", "carla", "carmen", "carol", "caroline",
+    "carolyn", "catherine", "cathy", "cecilia", "charlotte", "cheryl",
+    "christina", "christine", "cindy", "claire", "clara", "claudia",
+    "colleen", "connie", "constance", "courtney", "crystal", "cynthia",
+    "daisy", "dana", "danielle", "darlene", "dawn", "debbie", "deborah",
+    "debra", "denise", "diana", "diane", "dolores", "donna", "dora",
+    "doris", "dorothy",
+    "edith", "eileen", "elaine", "eleanor", "elena", "elizabeth", "ella",
+    "ellen", "emily", "emma", "erica", "erin", "esther", "ethel", "eva",
+    "evelyn",
+    "faith", "felicia", "florence", "frances", "francine",
+    "gail", "genevieve", "geraldine", "gertrude", "gina", "gladys",
+    "glenda", "gloria", "grace",
+    "hannah", "harriet", "hazel", "heather", "heidi", "helen", "holly",
+    "ida", "irene", "iris", "isabel", "ivy",
+    "jacqueline", "janice", "jean", "jeanette", "jennifer", "jenny",
+    "jessica", "jill", "joan", "joanne", "jocelyn", "jodie", "jolene",
+    "josephine", "joy", "joyce", "judith", "judy", "julia", "julie",
+    "june", "justine",
+    "karen", "kate", "katherine", "kathleen", "kathryn", "kathy", "katie",
+    "kayla", "kelly", "kendra", "kerri", "kerry", "kim", "kimberly",
+    "kristen", "kristin", "kristina",
+    "laura", "lauren", "leah", "leigh", "lena", "lillian",
+    "lily", "linda", "lisa", "lois", "loretta", "lori", "lorraine",
+    "louise", "lucia", "lucy", "lydia", "lynn",
+    "mabel", "madison", "marcia", "margaret", "maria", "marian",
+    "marilyn", "marina", "marjorie", "marlene", "martha", "mary",
+    "maureen", "maxine", "megan", "melanie", "melissa", "melody",
+    "mercedes", "meredith", "michelle", "mildred", "mindy", "miriam",
+    "molly", "monica", "muriel", "myrna", "myrtle",
+    "nadine", "nancy", "naomi", "natalie", "natasha", "nellie", "nicole",
+    "nina", "nora", "norma",
+    "olga", "olivia",
+    "pamela", "patricia", "paula", "pauline", "pearl", "peggy", "penny",
+    "phyllis", "polly", "priscilla",
+    "rachel", "ramona", "rebecca", "regina", "renee", "rhonda", "rita",
+    "roberta", "rochelle", "rosa", "rosalie", "rose", "rosemary",
+    "roxanne", "ruby", "ruth",
+    "sabrina", "sally", "samantha", "sandra", "sara", "sarah", "shannon",
+    "sharon", "sheila", "shelley", "sherry", "shirley", "silvia",
+    "sophia", "stacey", "stella", "stephanie", "sue", "susan", "suzanne",
+    "sylvia",
+    "tamara", "tammy", "tanya", "teresa", "theresa", "tiffany", "tina",
+    "toni", "tracey", "tracy",
+    "ursula",
+    "valerie", "vanessa", "vera", "verna", "veronica", "vicki",
+    "victoria", "viola", "violet", "virginia", "vivian",
+    "wanda", "wendy", "wilma",
+    "yolanda", "yvette", "yvonne",
+})
+
+
+# ============================================================================
+# Combined name sets
+# ============================================================================
+
+COMMON_FIRST_NAMES: frozenset[str] = COMMON_FIRST_NAMES_INDIAN | COMMON_FIRST_NAMES_ENGLISH
+
+# ============================================================================
+# Common last names (Indian + English) for stronger name confirmation
+# ============================================================================
+
+COMMON_LAST_NAMES: frozenset[str] = frozenset({
+    # Indian
+    "agarwal", "aggarwal", "ahuja", "anand", "arora", "bahl", "bajaj",
+    "banerjee", "basu", "bhagat", "bhalla", "bhandari", "bharadwaj",
+    "bhardwaj", "bhat", "bhatt", "bhattacharya", "bhattacharyya",
+    "biswas", "bose", "chakraborty", "chand", "chandra", "chatterjee",
+    "chaturvedi", "chaudhary", "chaudhuri", "chauhan", "chopra",
+    "choudhury", "das", "dasgupta", "desai", "deshmukh", "deshpande",
+    "dey", "dhawan", "dixit", "dubey", "dutta",
+    "gaur", "ghosh", "gill", "goel", "gokhale", "goswami", "goud",
+    "grewal", "grover", "guha", "gulati", "gupta",
+    "hegde",
+    "iyer",
+    "jain", "jaiswal", "jha", "jogi", "joshi",
+    "kamath", "kapoor", "kapur", "kar", "kashyap", "kataria", "kaul",
+    "kaur", "khanna", "khatri", "kohli", "kulkarni", "kumar", "kumari",
+    "lal",
+    "mahajan", "mahal", "mahapatra", "majumdar", "malakar", "malik",
+    "malhotra", "manchanda", "mani", "mehta", "menon", "mishra", "misra",
+    "mitra", "mohan", "mohanty", "mukherjee", "mukherji", "murthy",
+    "nagar", "naidu", "nair", "nanda", "narang", "narayan", "nath",
+    "nayak", "negi",
+    "padmanabhan", "pal", "panda", "pandey", "pandit", "parekh",
+    "parmar", "patel", "pathak", "patil", "patnaik", "pillai",
+    "pradhan", "prasad", "purohit",
+    "raghavan", "rajan", "rajput", "ram", "ramachandran", "raman",
+    "ramaswamy", "rana", "rangan", "ranganathan", "rao", "rastogi",
+    "rathore", "rathod", "raut", "rawat", "ray", "reddy",
+    "sahai", "saha", "sahni", "saini", "sarkar", "saxena", "sen",
+    "sethi", "seth", "shah", "shaikh", "shankar", "sharma", "shastri",
+    "sheth", "shinde", "shukla", "singh", "sinha", "soni", "srivastava",
+    "subramaniam", "subramanian", "sundaram",
+    "tandon", "thakur", "tiwari", "tripathi", "trivedi",
+    "upadhyay", "upadhyaya",
+    "varma", "vashisht", "vats", "verma", "vyas",
+    "yadav",
+
+    # English / Western
+    "adams", "allen", "anderson", "baker", "barnes", "bell", "bennett",
+    "brown", "butler", "campbell", "carter", "clark", "clarke", "cole",
+    "collins", "cook", "cooper", "cox", "crawford", "cross",
+    "davis", "dawson", "dean", "dixon", "douglas", "dunn",
+    "edwards", "elliott", "ellis", "evans",
+    "fisher", "fletcher", "ford", "foster", "fox", "freeman",
+    "garcia", "gibson", "graham", "grant", "gray", "green", "griffith",
+    "hall", "hamilton", "harris", "harrison", "harvey", "henderson",
+    "henry", "hill", "holland", "holmes", "howard", "hudson", "hughes",
+    "hunt", "hunter",
+    "jackson", "james", "jenkins", "johnson", "jones", "jordan",
+    "kelly", "kennedy", "king", "knight",
+    "lane", "lawrence", "lee", "lewis", "lloyd", "long", "lucas", "lynch",
+    "marshall", "martin", "mason", "matthews", "mcdonald", "mcgregor",
+    "miller", "mills", "mitchell", "moore", "morgan", "morris",
+    "morrison", "murphy", "murray",
+    "nelson", "newman", "nichols", "nixon", "norris",
+    "obrien", "oliver", "owen", "owens",
+    "palmer", "parker", "patterson", "pearson", "perry", "peters",
+    "phillips", "porter", "powell", "price",
+    "quinn",
+    "reed", "reid", "reynolds", "rice", "richards", "richardson",
+    "roberts", "robertson", "robinson", "rogers", "rose", "ross",
+    "russell", "ryan",
+    "sanders", "scott", "shaw", "simpson", "smith", "spencer",
+    "stevens", "stewart", "stone", "sullivan",
+    "taylor", "thomas", "thompson", "thomson", "turner",
+    "walker", "wallace", "walsh", "ward", "warren", "watson", "webb",
+    "wells", "west", "white", "williams", "wilson", "wood", "wright",
+    "young",
+})
+
+
+# ============================================================================
+# Clinical allow-list: public API
+# ============================================================================
+
+
+def is_clinical_phrase(text: str) -> bool:
+    """Return True if *text* is a known clinical/research phrase.
+
+    Checks both the exact phrase (lowered) against ``CLINICAL_PHRASES`` and
+    whether *all* whitespace-separated tokens are clinical single words.
+    """
+    lowered = text.strip().lower()
+
+    # 1) Exact match against curated phrase list
+    if lowered in CLINICAL_PHRASES:
+        return True
+
+    # 2) All tokens are clinical vocabulary (e.g. "Treatment Completed" not in
+    #    the phrase list but both words are clinical)
+    tokens = lowered.split()
+    return len(tokens) >= 2 and all(t in CLINICAL_SINGLE_WORDS for t in tokens)
+
+
+# ---------------------------------------------------------------------------
+# Context-aware clinical free-text patterns
+# ---------------------------------------------------------------------------
+
+_PATIENT_VARIANTS = r"(?:pat[ie]{0,2}[aie]?nt|paitent|ptient|pt|participant|subject)"
+
+_EXPIRED_VARIANTS = r"exp(?:i(?:re?|er)|ri)(?:d|ed)?"
+
+_CLINICAL_FREE_TEXT_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(
+        rf"^(?:.*\s)?(?:{_PATIENT_VARIANTS}\s+)?{_EXPIRED_VARIANTS}\s*$",
+        re.I,
+    ),
+    re.compile(
+        rf"^(?:.*\s)?(?:{_PATIENT_VARIANTS}\s+)?{_EXPIRED_VARIANTS}\s+on\b",
+        re.I,
+    ),
+    re.compile(r"^(?:.*\s)?(?:died|death)\s*(?:on|at|in|due)?\b", re.I),
+    re.compile(rf"(?:dots|card|handover|transfer)\b.*\b{_EXPIRED_VARIANTS}", re.I),
+    re.compile(rf"^\s*{_EXPIRED_VARIANTS}\s*$", re.I),
+]
+
+
+def is_clinical_free_text(text: str) -> bool:
+    """Return True if the entire free-text value is a clinical notation.
+
+    Unlike :func:`is_clinical_phrase` (which checks two-word name-like
+    matches), this function checks whether an **entire field value** is
+    recognizable clinical free-text that should not be altered by the
+    regex / Presidio sweep.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return False
+    return any(pat.search(stripped) for pat in _CLINICAL_FREE_TEXT_PATTERNS)
+
+
+def looks_like_real_name(text: str) -> bool:
+    """Return True if *text* looks like a real person name.
+
+    A two-word capitalized string is considered a likely real name if:
+      - At least one token is a known first name (Indian or English), OR
+      - At least one token is a known last name
+
+    AND:
+      - The string is NOT a clinical phrase (checked first by caller)
+    """
+    tokens = [t.lower() for t in text.strip().split()]
+    if not tokens:
+        return False
+
+    has_first = any(t in COMMON_FIRST_NAMES for t in tokens)
+    has_last = any(t in COMMON_LAST_NAMES for t in tokens)
+
+    return has_first or has_last

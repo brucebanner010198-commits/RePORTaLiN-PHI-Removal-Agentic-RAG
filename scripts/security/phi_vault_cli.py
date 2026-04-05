@@ -134,7 +134,7 @@ def cmd_decode(args: argparse.Namespace) -> None:
     logger = _setup_audit_logger(vault_dir)
     operator = getpass.getuser()
 
-    from scripts.security.keyvault import Keyvault
+    from scripts.security.vault import Keyvault
 
     vault = Keyvault(vault_dir)
     _audit(logger, "decode", operator=operator, reason=args.reason, artifact=args.artifact)
@@ -169,7 +169,7 @@ def cmd_reverse(args: argparse.Namespace) -> None:
     logger = _setup_audit_logger(vault_dir)
     operator = getpass.getuser()
 
-    from scripts.security.keyvault import Keyvault
+    from scripts.security.vault import Keyvault
 
     vault = Keyvault(vault_dir)
     _audit(
@@ -224,7 +224,7 @@ def cmd_rotate(args: argparse.Namespace) -> None:
     logger = _setup_audit_logger(vault_dir)
     operator = getpass.getuser()
 
-    from scripts.security.keyvault import Keyvault
+    from scripts.security.vault import Keyvault
 
     vault = Keyvault(vault_dir)
     _audit(logger, "rotate_start", operator=operator, reason=args.reason)
@@ -252,7 +252,7 @@ def cmd_export_key(args: argparse.Namespace) -> None:
     logger = _setup_audit_logger(vault_dir)
     operator = getpass.getuser()
 
-    from scripts.security.keyvault import Keyvault
+    from scripts.security.vault import Keyvault
 
     vault = Keyvault(vault_dir)
     _audit(logger, "export_key", operator=operator, reason=args.reason or "key export for external storage")

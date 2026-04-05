@@ -24,15 +24,11 @@ retrieval, and grounded citations.
    │   data/raw/{STUDY_NAME}/                                           │
    │        │                                                           │
    │        ├── data_dictionary/ ──→ extraction.load_dictionary         │
-   │        ├── datasets/        ──→ extraction.extract_dataset         │
+   │        ├── datasets/        ──→ extraction.dataset_pipeline         │
    │        └── annotated_pdfs/  ──→ extraction.extract_pdf_data        │
    │                                   │                                │
    │                                   ▼                                │
    │                        security.phi_sanitizer                      │
-   │                                   │                                │
-   │                                   ▼                                │
-   │                    variables.registry_builder                      │
-   │                    (produces JSONL + rich JSON)                    │
    │                                   │                                │
    │                                   ▼                                │
    │                      vector_db.clean_chunker                       │
@@ -108,7 +104,7 @@ into JSONL artifacts for downstream schema and registry generation.
 Dataset Extraction
 ~~~~~~~~~~~~~~~~~~
 
-**Location:** ``scripts/extraction/extract_dataset.py``
+**Location:** ``scripts/extraction/dataset_pipeline.py``
 
 **Purpose:** Extract structured row data from tabular study source files into a
 sensitive temporary JSONL workspace for downstream sanitization.
@@ -172,40 +168,6 @@ retrieval, indexing, or LLM-facing use.
 * write clean dataset outputs into the study clean zone
 * write encrypted mappings to ``output/{STUDY_NAME}/keyvault/``
 * write audit reports to ``output/{STUDY_NAME}/clean/audit/``
-
-Variable and Schema Layer
--------------------------
-
-Registry Builder
-~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/registry_builder.py``
-
-**Purpose:** Build a deterministic variable registry from dictionary, dataset,
-and PDF-derived evidence.
-
-**Responsibilities:**
-
-* merge evidence across sources
-* mark presence across dictionary/dataset/PDF surfaces
-* support downstream variable validation and warning generation
-
-Variable Matcher
-~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/variable_matcher.py``
-
-**Purpose:** Match user-requested variables against the registry and return
-validated variable usage information.
-
-Form Schema Builder
-~~~~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/variables/form_schema_builder.py``
-
-**Purpose:** Legacy per-form schema builder. Its output is now fully subsumed
-by the unified ``variables.json`` produced by the registry builder. Retained
-for backward compatibility with any callers referencing form-level schemas.
 
 Supporting Services
 -------------------
@@ -327,7 +289,7 @@ End-to-End Runtime Flow
 
    data/raw/{STUDY_NAME}/data_dictionary/ ──┐
                                             ├──→ load_dictionary ───────┐
-   data/raw/{STUDY_NAME}/datasets/ ─────────┼──→ extract_dataset ───────┤
+   data/raw/{STUDY_NAME}/datasets/ ─────────┼──→ dataset_pipeline ───────┤
                                             │                           │
    data/raw/{STUDY_NAME}/annotated_pdfs/ ───┴──→ extract_pdf_data ──────┤
                                                                         │
@@ -354,7 +316,7 @@ Security Boundaries
 Zone Enforcement
 ~~~~~~~~~~~~~~~~
 
-**Primary location:** ``scripts/security/zone_guard.py``
+**Primary location:** ``scripts/security/secure_env.py``
 
 The zone guard enforces the runtime boundary model:
 
@@ -378,7 +340,7 @@ before any LLM call is made.
 Keyvault
 ~~~~~~~~
 
-**Primary location:** ``scripts/security/keyvault.py``
+**Primary location:** ``scripts/security/vault.py``
 
 Sensitive mappings are encrypted in the keyvault. The canonical keyvault path
 uses AES-GCM authenticated encryption for mapping storage.
@@ -469,7 +431,7 @@ Resource Notes
 * CPU, memory, and disk requirements depend mostly on study size, PDF volume,
   chunk count, embedding model choice, and provider selection.
 * Hosted-provider workflows require working provider credentials and network access.
-* Local ``llamacpp`` workflows require a valid GGUF model path and suitable host resources.
+* Local ``ollama`` workflows require a running Ollama server and suitable host resources.
 
 Out-of-Scope / Deferred Areas
 -----------------------------

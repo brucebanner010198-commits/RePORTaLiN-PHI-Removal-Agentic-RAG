@@ -1,0 +1,808 @@
+plan_id: dataset-pipeline-hardening
+objective: |
+  Apply 14 approved improvements to scripts/extraction/dataset_pipeline.py (~1007 lines).
+  5 HIGH (security/correctness), 6 MEDIUM (cleanup/types), 3 LOW (observability).
+  Must not break main.py caller. Wave-sequenced for maximum parallelism.
+created_at: "2026-04-04T00:00:00Z"
+created_by: gem-planner
+status: pending_approval
+research_confidence: high
+
+plan_metrics:
+  wave_1_task_count: 5
+  total_dependencies: 9
+  risk_score: low
+
+tldr: |
+  4-wave execution plan for 14 hardening edits to dataset_pipeline.py.
+  Wave 1 (5 parallel): remove dead code + isolated fixes (M1, H3, M4, L2, M6).
+  Wave 2 (4 parallel): delete stale constants + TypedDict + resource leak + marker check (M2, M5, H2, L3).
+  Wave 3 (4 parallel): zone guards + extraction gate + atomic write + tmpdir cleanup (H1, M3, H5, H4).
+  Wave 4 (1 item): unified lifecycle log line (L1).
+  All edits in one file except M6 (two Sphinx RST files). No test suite — verify via ruff + mypy + manual pipeline run.
+
+open_questions: []
+
+pre_mortem:
+  overall_risk_level: low
+  critical_failure_modes:
+    - scenario: "TypedDict (M5) changes return shape, breaking main.py run_step() dict.get('errors') check"
+      likelihood: low
+      impact: high
+      mitigation: "TypedDict is structural typing only — keeps same runtime dict. run_step() checks dict.get('errors') which works on any dict. No runtime breakage."
+    - scenario: "Zone guard (H1) import fails because secure_env module path changed"
+      likelihood: low
+      impact: high
+      mitigation: "secure_env.py verified at current path. trio_bundle.py already imports these exact functions. Copy import pattern."
+    - scenario: "Removing convert_dataframe_to_jsonl (M1) breaks external callers"
+      likelihood: low
+      impact: medium
+      mitigation: "grep confirmed: only referenced in __all__ and its own definition. No callers in codebase. Tests were deleted in extraction-only strip."
+    - scenario: "H4 deterministic _tmpdir.cleanup() double-frees or errors on already-cleaned dir"
+      likelihood: medium
+      impact: low
+      mitigation: "TemporaryDirectory.cleanup() is idempotent — safe to call after secure_cleanup_directory(). Wrap in contextlib.suppress(OSError)."
+  assumptions:
+    - "main.py calls process_datasets() and checks result via run_step() — only dict.get('errors') matters"
+    - "extract_datasets_to_session_tmp() return dict shape is consumed by process_datasets() internally — external callers treated as internal"
+    - "No external consumers of convert_dataframe_to_jsonl() exist (tests deleted)"
+    - "secure_env.py exports assert_not_raw, assert_output_zone, assert_output_not_in_data (verified)"
+    - "Sphinx docs contributing.rst and testing.rst exist and may contain stale cross-references"
+    - "ruff + mypy are the validation tools (no test suite)"
+
+implementation_specification:
+  code_structure: |
+    All changes in scripts/extraction/dataset_pipeline.py except M6 (Sphinx RST files).
+    Changes follow remove-first-then-add sequence to keep diffs minimal.
+    TypedDict defined near top of file after constants. Zone guards added at
+    entry points (extract_datasets_to_session_tmp, process_datasets).
+    Atomic write pattern: write to NamedTemporaryFile → os.replace() to final path.
+  affected_areas:
+    - "scripts/extraction/dataset_pipeline.py — all 14 items except M6"
+    - "docs/sphinx/developer_guide/contributing.rst — M6 cross-reference fix"
+    - "docs/sphinx/developer_guide/testing.rst — M6 cross-reference fix"
+  component_details:
+    - component: "clean_record_for_json()"
+      responsibility: "Type-conversion helper: pandas/numpy types → JSON-safe Python types"
+      interfaces:
+        - "clean_record_for_json(record: dict[str, Any]) -> dict[str, Any]"
+    - component: "_read_tabular_file()"
+      responsibility: "Read CSV/XLS/XLSX into list of (sheet_name, DataFrame)"
+      interfaces:
+        - "_read_tabular_file(path: Path) -> list[tuple[str, pd.DataFrame]]"
+    - component: "extract_datasets_to_session_tmp()"
+      responsibility: "Discover and extract all dataset files into secure temp dir"
+      interfaces:
+        - "extract_datasets_to_session_tmp(*, datasets_dir, output_dir, study_name) -> ExtractionResult"
+    - component: "process_datasets()"
+      responsibility: "Unified lifecycle: extract → sanitize → cleanup"
+      interfaces:
+        - "process_datasets(*, debug: bool = False) -> dict[str, Any]"
+    - component: "write_sensitivity_marker() / verify_sensitivity_marker()"
+      responsibility: "Sensitivity sentinel write and verification"
+      interfaces:
+        - "write_sensitivity_marker(output_dir: Path) -> Path"
+        - "verify_sensitivity_marker(output_dir: Path) -> bool"
+  dependencies:
+    - component: "dataset_pipeline.py"
+      relationship: "imports from scripts.security.secure_env (zone guards — H1)"
+    - component: "dataset_pipeline.py"
+      relationship: "imports from scripts.security.phi_sanitizer (sanitization — existing)"
+    - component: "main.py"
+      relationship: "calls process_datasets() via run_step() — must preserve dict return with 'errors' key"
+  integration_points:
+    - "main.py run_step() checks result.get('errors') — must remain truthy on failure"
+    - "process_datasets() internal dict passed between extract → sanitize → cleanup phases"
+    - "secure_env.py zone guards called at entry points with config paths"
+
+contracts:
+  - from_task: "W1-H3"
+    to_task: "W2-M2"
+    interface: "H3 removes the CLI __main__ reference to files_skipped key, enabling M2 to safely delete RESULT_FILES_SKIPPED constant"
+    format: "files_skipped string literal no longer appears in CLI block"
+  - from_task: "W1-M1"
+    to_task: "W2-M5"
+    interface: "M1 removes convert_dataframe_to_jsonl from __all__, shrinking the file. M5 adds TypedDict near constants section in simplified file."
+    format: "__all__ list without convert_dataframe_to_jsonl entry"
+  - from_task: "W2-M5"
+    to_task: "W3-H1"
+    interface: "M5 defines ExtractionResult TypedDict. H1 zone guard code uses typed result shape for clarity."
+    format: "ExtractionResult TypedDict with files_found, files_created, total_records, errors, processing_time, output_dir, sensitive, _tmpdir keys"
+  - from_task: "W2-M5"
+    to_task: "W3-M3"
+    interface: "M5 defines ExtractionResult TypedDict. M3 gate checks extraction['files_created'] == 0 using typed dict."
+    format: "ExtractionResult TypedDict guaranteeing files_created key exists"
+  - from_task: "W3-M3"
+    to_task: "W4-L1"
+    interface: "M3 adds early-return skip path when files_created == 0. L1 log line must handle both normal and skipped paths."
+    format: "process_datasets() has two exit paths: normal completion and extraction-empty skip"
+
+# ==========================================================================
+# WAVE 1 — Simplify + isolated fixes (no dependencies)
+# ==========================================================================
+tasks:
+  - id: "W1-M1"
+    title: "Delete dead convert_dataframe_to_jsonl() and remove from __all__"
+    description: |
+      Remove the entire convert_dataframe_to_jsonl() function (~70 lines, lines 410-480)
+      and its entry in __all__. This function is dead code — superseded by
+      _write_provenance_jsonl() which is used by extract_single_dataset().
+      No callers exist in the codebase (tests deleted in extraction-only strip).
+      Removing first simplifies the file for all subsequent edits.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    covers: ["M1"]
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "Target file — lines 200-210 (__all__), lines 410-480 (function body)"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Dead code removal — simplifies file before other edits"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 75
+        focus_area: "Dead code removal"
+        verification:
+          - "grep -n 'convert_dataframe_to_jsonl' scripts/extraction/dataset_pipeline.py returns zero matches"
+          - "ruff check scripts/extraction/dataset_pipeline.py passes"
+        acceptance_criteria:
+          - "convert_dataframe_to_jsonl function body is removed"
+          - "convert_dataframe_to_jsonl is removed from __all__"
+          - "No other references to convert_dataframe_to_jsonl remain in the file"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W1-H3"
+    title: "Fix files_skipped KeyError in CLI — remove dead reference"
+    description: |
+      The CLI __main__ block (line ~967) prints result['files_skipped'] but
+      extract_datasets_to_session_tmp() never sets that key in its return dict.
+      This causes a KeyError if someone runs the module directly.
+      Remove the print(f"  Files skipped: {result['files_skipped']}") line from
+      the CLI summary block.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    covers: ["H3"]
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "CLI __main__ block near line 967 — files_skipped reference"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Fix runtime KeyError in CLI path"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 5
+        focus_area: "Bug fix — CLI KeyError"
+        verification:
+          - "grep -n 'files_skipped' scripts/extraction/dataset_pipeline.py shows only the constant definition (until M2 removes it)"
+          - "python -m scripts.extraction.dataset_pipeline --help does not crash"
+        acceptance_criteria:
+          - "CLI __main__ block no longer references result['files_skipped']"
+          - "No KeyError when running module directly"
+        failure_modes:
+          - scenario: "Removing wrong line in CLI block"
+            likelihood: low
+            impact: low
+            mitigation: "Line is unique — only one files_skipped reference in CLI block"
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W1-M4"
+    title: "Handle numpy.bool_ explicitly in clean_record_for_json()"
+    description: |
+      clean_record_for_json() handles np.integer and np.floating but not np.bool_.
+      numpy.bool_ is not a subclass of Python bool, so it falls through to the
+      catch-all else branch and gets serialized as-is, which may cause issues
+      with strict JSON serializers.
+      Add an isinstance check for np.bool_ before the int check, converting
+      to Python bool via bool(value).
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    covers: ["M4"]
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "clean_record_for_json() — add np.bool_ check after pd.isna check, before np.integer"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Type safety — explicit numpy.bool_ handling"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 5
+        focus_area: "Type conversion completeness"
+        verification:
+          - "ruff check scripts/extraction/dataset_pipeline.py passes"
+          - "mypy scripts/extraction/dataset_pipeline.py passes (or no new errors)"
+        acceptance_criteria:
+          - "np.bool_ values are converted to Python bool in clean_record_for_json()"
+          - "Check is placed before np.integer check (np.bool_ is subclass of np.integer in some numpy versions)"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+          - "numpy"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W1-L2"
+    title: "Change tqdm output from stdout to stderr"
+    description: |
+      tqdm progress bars in extract_datasets_to_session_tmp() use file=sys.stdout
+      (line ~938). Progress bars are diagnostic output and should go to stderr
+      so stdout remains clean for structured output or piping.
+      Similarly, tqdm.write() calls in extract_single_dataset() (line ~812)
+      default to stdout — these should also use file=sys.stderr.
+      Change: tqdm(..., file=sys.stderr) and tqdm.write(..., file=sys.stderr).
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    covers: ["L2"]
+    priority: low
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "tqdm() call in extract_datasets_to_session_tmp, tqdm.write() in extract_single_dataset"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Observability — clean stdout separation"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 5
+        focus_area: "Output stream hygiene"
+        verification:
+          - "grep -n 'sys.stdout' scripts/extraction/dataset_pipeline.py returns zero matches (only sys.stderr)"
+          - "ruff check passes"
+        acceptance_criteria:
+          - "All tqdm output goes to stderr, not stdout"
+          - "tqdm.write() calls use file=sys.stderr"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+          - "tqdm"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W1-M6"
+    title: "Fix 2 stale Sphinx doc references (contributing.rst, testing.rst)"
+    description: |
+      contributing.rst and testing.rst may contain stale cross-references to
+      the old module name (extract_dataset.py) or removed modules/functions.
+      Check both files for references to:
+      - extract_dataset (old name, now dataset_pipeline)
+      - Any removed functions or modules
+      Update to current names. These are separate files from dataset_pipeline.py.
+    wave: 1
+    agent: gem-implementer
+    prototype: false
+    covers: ["M6"]
+    priority: medium
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "docs/sphinx/developer_guide/contributing.rst"
+        description: "May contain stale module references"
+      - path: "docs/sphinx/developer_guide/testing.rst"
+        description: "May contain stale module references"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Documentation accuracy — stale references mislead developers"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 2
+        estimated_lines: 10
+        focus_area: "Documentation maintenance"
+        verification:
+          - "grep -rn 'extract_dataset' docs/sphinx/ returns no stale references"
+          - "Sphinx build (make -C docs/sphinx html) produces no broken cross-reference warnings"
+        acceptance_criteria:
+          - "No stale references to old module names in contributing.rst"
+          - "No stale references to old module names in testing.rst"
+        failure_modes: []
+        tech_stack:
+          - "Sphinx RST"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  # ==========================================================================
+  # WAVE 2 — Constants, types, resource fixes (depends on Wave 1)
+  # ==========================================================================
+
+  - id: "W2-M2"
+    title: "Delete 3 unused constants (EXCEL_ENGINE, EXCEL_FILE_EXTENSION, RESULT_FILES_SKIPPED)"
+    description: |
+      Three module constants are dead after H3 removes the CLI reference:
+      - EXCEL_ENGINE (line ~79): pd.ExcelFile() uses engine= string literals directly
+      - EXCEL_FILE_EXTENSION (line ~82): glob pattern unused (discover_files uses SUPPORTED_EXTENSIONS)
+      - RESULT_FILES_SKIPPED (line ~143): key never set in return dicts (H3 removed CLI usage)
+      Delete all three constants and their docstrings.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    covers: ["M2"]
+    priority: medium
+    status: pending
+    dependencies:
+      - "W1-H3"
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "Constants section lines 79-145"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Dead constant cleanup — depends on H3 removing last RESULT_FILES_SKIPPED consumer"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 20
+        focus_area: "Dead code removal"
+        verification:
+          - "grep -n 'EXCEL_ENGINE\\|EXCEL_FILE_EXTENSION\\|RESULT_FILES_SKIPPED' scripts/extraction/dataset_pipeline.py returns zero matches"
+          - "ruff check passes"
+          - "mypy passes"
+        acceptance_criteria:
+          - "All three constants and their docstrings are removed"
+          - "No remaining references to these constants in the file"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W2-M5"
+    title: "Create TypedDict for extraction result — ExtractionResult"
+    description: |
+      extract_datasets_to_session_tmp() and _error_result() return untyped dicts.
+      Create an ExtractionResult TypedDict near the constants section that captures
+      the canonical shape: files_found (int), files_created (int), total_records (int),
+      errors (list[dict[str, str]]), processing_time (float), output_dir (str),
+      sensitive (bool), _tmpdir (tempfile.TemporaryDirectory | None).
+      Update return type annotations on extract_datasets_to_session_tmp() and
+      _error_result() to use ExtractionResult. Add to __all__.
+      Runtime behavior is unchanged — TypedDict is structural typing only.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    covers: ["M5"]
+    priority: medium
+    status: pending
+    dependencies:
+      - "W1-M1"
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "Return shapes in extract_datasets_to_session_tmp() and _error_result()"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Type safety foundation — used by H1 and M3 in Wave 3"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 30
+        focus_area: "Type safety"
+        verification:
+          - "mypy scripts/extraction/dataset_pipeline.py passes (or no new errors)"
+          - "ruff check passes"
+          - "ExtractionResult appears in __all__"
+        acceptance_criteria:
+          - "ExtractionResult TypedDict is defined with all 8 keys"
+          - "extract_datasets_to_session_tmp() return type annotated as ExtractionResult"
+          - "_error_result() return type annotated as ExtractionResult"
+          - "ExtractionResult added to __all__"
+          - "Runtime behavior unchanged — dicts still work as before"
+        failure_modes:
+          - scenario: "TypedDict import breaks Python 3.13 compatibility"
+            likelihood: low
+            impact: medium
+            mitigation: "TypedDict is in typing stdlib since 3.8. Already using from typing import Any, Final."
+        tech_stack:
+          - "Python 3.13"
+          - "typing.TypedDict"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W2-H2"
+    title: "Fix pd.ExcelFile resource leak — wrap in with statement"
+    description: |
+      _read_tabular_file() creates pd.ExcelFile objects (lines ~537, ~542) without
+      closing them. pd.ExcelFile holds file handles open until garbage collection.
+      Wrap both .xlsx and .xls branches in `with pd.ExcelFile(...) as xls:` context
+      manager blocks to ensure deterministic cleanup.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    covers: ["H2"]
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "_read_tabular_file() — lines 525-550, ExcelFile usage"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Resource leak — file handles not closed deterministically"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 15
+        focus_area: "Resource management"
+        verification:
+          - "grep -n 'pd.ExcelFile' shows only 'with pd.ExcelFile' patterns"
+          - "ruff check passes"
+        acceptance_criteria:
+          - "Both .xlsx and .xls ExcelFile usages wrapped in with-statement"
+          - "Sheet parsing happens inside the with block"
+          - "File handles are closed deterministically on both success and error paths"
+        failure_modes:
+          - scenario: "pd.ExcelFile context manager not supported in installed pandas version"
+            likelihood: low
+            impact: medium
+            mitigation: "pd.ExcelFile has supported __enter__/__exit__ since pandas 1.2+. Current project uses modern pandas."
+        tech_stack:
+          - "Python 3.13"
+          - "pandas"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W2-L3"
+    title: "Strengthen verify_sensitivity_marker() to check content"
+    description: |
+      verify_sensitivity_marker() currently only checks file existence and
+      non-zero size (line ~898). Strengthen to also verify the file contains
+      the expected SENSITIVE_MARKER_CONTENT string, preventing false positives
+      from stale or corrupted marker files.
+      Read marker content and compare against SENSITIVE_MARKER_CONTENT.
+    wave: 2
+    agent: gem-implementer
+    prototype: false
+    covers: ["L3"]
+    priority: low
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "verify_sensitivity_marker() — line ~895"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Robustness — marker verification should check content, not just existence"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 10
+        focus_area: "Verification robustness"
+        verification:
+          - "ruff check passes"
+          - "Function returns True only when content matches SENSITIVE_MARKER_CONTENT"
+        acceptance_criteria:
+          - "verify_sensitivity_marker() reads marker file content"
+          - "Returns False if content does not match SENSITIVE_MARKER_CONTENT"
+          - "Handles IOError/OSError gracefully (returns False)"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  # ==========================================================================
+  # WAVE 3 — Security + gates (depends on Wave 2 TypedDict)
+  # ==========================================================================
+
+  - id: "W3-H1"
+    title: "Add zone guards on input/output paths"
+    description: |
+      Import assert_not_raw, assert_output_zone, assert_output_not_in_data from
+      scripts.security.secure_env. Add zone guard calls at entry points:
+      - extract_datasets_to_session_tmp(): assert_not_raw() is NOT appropriate here
+        (it reads FROM raw — that's correct). Instead guard: assert_output_not_in_data()
+        on the output_dir to prevent writing extracted data into data/ tree.
+      - process_datasets(): assert_output_zone() on trio_bundle destination to
+        ensure sanitized output lands in the output/ tree.
+      Pattern: copy from trio_bundle.py which already uses these guards.
+    wave: 3
+    agent: gem-implementer
+    prototype: false
+    covers: ["H1"]
+    priority: high
+    status: pending
+    dependencies:
+      - "W2-M5"
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "extract_datasets_to_session_tmp() and process_datasets() entry points"
+      - path: "scripts/security/secure_env.py"
+        description: "Zone guard functions to import"
+      - path: "scripts/intake/trio_bundle.py"
+        description: "Reference pattern for zone guard usage"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Security hardening — enforce filesystem zone boundaries"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 20
+        focus_area: "Zone guard enforcement"
+        verification:
+          - "grep -n 'assert_output_not_in_data\\|assert_output_zone' scripts/extraction/dataset_pipeline.py shows guard calls"
+          - "ruff check passes"
+          - "mypy passes"
+          - "Full pipeline run: make pipeline completes without ZoneViolationError"
+        acceptance_criteria:
+          - "Zone guard imports added from scripts.security.secure_env"
+          - "extract_datasets_to_session_tmp() guards output_dir with assert_output_not_in_data()"
+          - "process_datasets() guards trio_bundle destination with assert_output_zone()"
+          - "Guards fire before any I/O operations"
+          - "ZoneViolationError propagates to run_step() for clean abort"
+        failure_modes:
+          - scenario: "Zone guard rejects legitimate temp dir path"
+            likelihood: low
+            impact: high
+            mitigation: "assert_output_not_in_data() only rejects paths under data/. OS temp dirs are under /tmp or /var — never under data/. Skip guard when output_dir is None (temp dir not yet created)."
+        tech_stack:
+          - "Python 3.13"
+          - "scripts.security.secure_env"
+        test_coverage: null
+        requires_review: true
+        review_depth: standard
+        review_security_sensitive: true
+
+  - id: "W3-M3"
+    title: "Add extraction-success gate before sanitization"
+    description: |
+      In process_datasets(), if extraction produces files_created == 0, skip
+      Phase 2 sanitization entirely. Currently, sanitize_raw_jsonl() would run
+      on an empty temp dir, doing unnecessary work.
+      After extraction result check, add: if extraction.get('files_created', 0) == 0,
+      log warning, skip sanitization, still run cleanup, return early result.
+    wave: 3
+    agent: gem-implementer
+    prototype: false
+    covers: ["M3"]
+    priority: medium
+    status: pending
+    dependencies:
+      - "W2-M5"
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "process_datasets() — between Phase 1 extraction and Phase 2 sanitization"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Efficiency — skip sanitization when extraction produced nothing"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 15
+        focus_area: "Pipeline efficiency"
+        verification:
+          - "ruff check passes"
+          - "process_datasets() returns successfully when no files are extracted (empty datasets dir)"
+        acceptance_criteria:
+          - "Phase 2 sanitization is skipped when files_created == 0"
+          - "Log warning emitted when skipping sanitization"
+          - "Phase 3 cleanup still runs (temp dir still cleaned)"
+          - "Return dict contains 'extraction' key with the empty result"
+          - "No errors propagated to run_step() for empty extraction (this is not failure)"
+        failure_modes:
+          - scenario: "Gate incorrectly skips sanitization when files_created > 0"
+            likelihood: low
+            impact: high
+            mitigation: "Check is == 0, not falsy. files_created is always an int (never None)."
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W3-H5"
+    title: "Make sensitivity marker write atomic — temp file + os.replace()"
+    description: |
+      write_sensitivity_marker() currently uses marker.write_text() which is
+      not atomic — a crash mid-write leaves a partial marker that
+      verify_sensitivity_marker() might accept.
+      Change to: write to NamedTemporaryFile in same directory → os.replace()
+      to final path. This is the same pattern used by atomic_write_jsonl().
+      Import os if not already imported. Use tempfile.NamedTemporaryFile with
+      delete=False, write content, flush, os.replace() to marker path.
+    wave: 3
+    agent: gem-implementer
+    prototype: false
+    covers: ["H5"]
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with:
+      - "W2-L3"
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "write_sensitivity_marker() — line ~888"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Atomicity — prevent partial marker files on crash"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 20
+        focus_area: "Atomic write pattern"
+        verification:
+          - "ruff check passes"
+          - "write_sensitivity_marker() creates valid marker file"
+          - "No NamedTemporaryFile left behind on success"
+        acceptance_criteria:
+          - "Marker written via NamedTemporaryFile + os.replace() pattern"
+          - "Temp file created in same directory as final marker (same filesystem for atomic rename)"
+          - "On success: only final marker file exists, no temp files"
+          - "On crash: either old marker or no marker — never partial content"
+        failure_modes:
+          - scenario: "os.replace() fails on cross-filesystem rename"
+            likelihood: low
+            impact: medium
+            mitigation: "Temp file is created in output_dir (same dir as marker) — always same filesystem."
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  - id: "W3-H4"
+    title: "Finalize TemporaryDirectory after secure shred — deterministic cleanup"
+    description: |
+      In process_datasets(), after secure_cleanup_directory() shreds temp files,
+      the TemporaryDirectory object (_tmpdir) is never explicitly cleaned up.
+      Its __del__ may try to clean up an already-empty dir, or the finalizer
+      may not run at all. Add explicit _tmpdir.cleanup() after
+      secure_cleanup_directory() in the finally block. Wrap in
+      contextlib.suppress(OSError) since the dir is already shredded.
+      Also handle the extraction result's _tmpdir key in the non-debug path.
+    wave: 3
+    agent: gem-implementer
+    prototype: false
+    covers: ["H4"]
+    priority: high
+    status: pending
+    dependencies: []
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "process_datasets() — Phase 3 cleanup block"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Resource management — deterministic TemporaryDirectory finalization"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 10
+        focus_area: "Resource cleanup"
+        verification:
+          - "ruff check passes"
+          - "No ResourceWarning about uncleaned TemporaryDirectory in pipeline run"
+        acceptance_criteria:
+          - "_tmpdir.cleanup() called explicitly after secure_cleanup_directory()"
+          - "Wrapped in contextlib.suppress(OSError) for idempotent safety"
+          - "Works when _tmpdir is None (caller-provided output_dir case)"
+        failure_modes:
+          - scenario: "Double cleanup raises exception"
+            likelihood: medium
+            impact: low
+            mitigation: "contextlib.suppress(OSError) catches any cleanup-on-already-cleaned errors"
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+  # ==========================================================================
+  # WAVE 4 — Final observability (depends on Wave 3 gate)
+  # ==========================================================================
+
+  - id: "W4-L1"
+    title: "Add unified lifecycle log line at end of process_datasets()"
+    description: |
+      Add a single structured log.info() line at the end of process_datasets()
+      that summarizes the full lifecycle: extraction stats, sanitization stats,
+      cleanup result, and whether sanitization was skipped (M3 gate).
+      Format: [DATASET LIFECYCLE] study=X extracted=N sanitized=M cleaned=K elapsed=Xs
+      Must handle both the normal path and the M3 skip-when-empty path.
+    wave: 4
+    agent: gem-implementer
+    prototype: false
+    covers: ["L1"]
+    priority: low
+    status: pending
+    dependencies:
+      - "W3-M3"
+    conflicts_with: []
+    context_files:
+      - path: "scripts/extraction/dataset_pipeline.py"
+        description: "process_datasets() — end of function, before return"
+    planning_pass: 1
+    planning_history:
+      - pass: 1
+        reason: "Observability — single lifecycle summary for monitoring and debugging"
+        timestamp: "2026-04-04T00:00:00Z"
+        estimated_effort: small
+        estimated_files: 1
+        estimated_lines: 15
+        focus_area: "Lifecycle observability"
+        verification:
+          - "ruff check passes"
+          - "Full pipeline run shows [DATASET LIFECYCLE] log line"
+        acceptance_criteria:
+          - "Single log.info() line emitted at end of process_datasets()"
+          - "Includes extraction record count, sanitization record count (or 'skipped'), cleanup file count"
+          - "Covers both normal completion and M3 skip-when-empty path"
+          - "Uses structured format parseable by log aggregation"
+          - "No PHI in log line — counts and labels only"
+        failure_modes: []
+        tech_stack:
+          - "Python 3.13"
+        test_coverage: null
+        requires_review: false
+        review_depth: null
+        review_security_sensitive: false
+
+planning_pass: 1
+planning_history:
+  - pass: 1
+    reason: "Initial plan creation for 14 approved improvements"
+    timestamp: "2026-04-04T00:00:00Z"

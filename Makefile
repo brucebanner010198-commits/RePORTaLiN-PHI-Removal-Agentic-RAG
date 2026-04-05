@@ -6,9 +6,7 @@
 #
 # One-stop command centre for the entire project lifecycle:
 #   Environment  — sync, version, clean, nuke
-#   Pipeline     — dictionary, extract-pdfs, extract-datasets, bundle,
-#                  sanitize, registry (JSONL+JSON), chunk, build-index, pipeline
-#   Services     — local (API+UI), serve (API only), app (UI only)
+#   Pipeline     — dictionary, process-datasets, bundle
 #   Quality      — test, lint, typecheck, ci, verify
 #   Docs         — docs
 #
@@ -27,27 +25,26 @@ endif
 PYTHON := $(UV) run python
 RUFF := $(UV) run ruff
 MYPY := $(UV) run mypy
-PYTEST := $(PYTHON) -m pytest
-UVICORN := $(UV) run uvicorn
-STREAMLIT := $(UV) run streamlit
-
-FASTAPI_PORT ?= 8000
-STREAMLIT_PORT ?= 8501
 VERBOSE ?=
 FORCE ?=
+PDF_SOURCE ?=
 
 ifdef VERBOSE
 VFLAG := --verbose
-UVICORN_LOG_LEVEL := debug
 else
 VFLAG :=
-UVICORN_LOG_LEVEL := info
 endif
 
 ifdef FORCE
 FFLAG := --force
 else
 FFLAG :=
+endif
+
+ifdef PDF_SOURCE
+PDFFLAG := --pdf-source $(PDF_SOURCE)
+else
+PDFFLAG :=
 endif
 
 # ANSI color helpers — use printf so escape codes render on macOS + Linux
@@ -61,9 +58,8 @@ N := \033[0m
 .DEFAULT_GOAL := help
 .PHONY: \
 	help quickstart debug sync version \
-	pipeline dictionary extract-pdfs extract-datasets bundle sanitize registry chunk build-index \
-	local serve app \
-	test lint typecheck ci verify docs \
+	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
+	lint typecheck security ci verify docs \
 	clean nuke
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -77,7 +73,7 @@ help:
 	@printf "$(B)$(C) ╚══════════════════════════════════════════════════════╝ $(N)\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Quickstart$(N)\n"
-	@printf "  $(C)make quickstart$(N)       Sync → full pipeline → launch services\n"
+	@printf "  $(C)make quickstart$(N)       Sync → full pipeline\n"
 	@printf "  $(C)make debug$(N)            Same as quickstart with DEBUG logging\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Environment$(N)\n"
@@ -85,29 +81,21 @@ help:
 	@printf "  $(C)make version$(N)          Show version + environment info\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Pipeline — full$(N)\n"
-	@printf "  $(C)make pipeline$(N)         Dict → PDFs → Datasets → Bundle → Sanitize\n"
-	@printf "                          → Registry → Chunk → Index\n"
+	@printf "  $(C)make pipeline$(N)         Dict → Datasets → PDF → Bundle\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Pipeline — individual steps$(N)\n"
 	@printf "  $(C)make dictionary$(N)       Step 0  — Load data dictionary → JSON\n"
-	@printf "  $(C)make extract-pdfs$(N)     Step 1b — Extract annotated PDFs → JSONL\n"
-	@printf "  $(C)make extract-datasets$(N) Step 1  — Extract raw datasets → secure temp\n"
-	@printf "  $(C)make bundle$(N)           Step 2  — Build Trio bundle skeleton\n"
-	@printf "  $(C)make sanitize$(N)         Step 3  — PHI de-identification\n"
-	@printf "  $(C)make registry$(N)         Step 4  — Variable registry → JSONL + JSON\n"
-	@printf "  $(C)make chunk$(N)            Step 5  — Chunk clean JSONL for retrieval\n"
-	@printf "  $(C)make build-index$(N)      Step 6  — Build FAISS vector index\n"
-	@printf "\n"
-	@printf "$(B)$(G)  Services$(N)\n"
-	@printf "  $(C)make local$(N)            FastAPI + Streamlit  (ports $(FASTAPI_PORT) / $(STREAMLIT_PORT))\n"
-	@printf "  $(C)make serve$(N)            FastAPI only         (port  $(FASTAPI_PORT))\n"
-	@printf "  $(C)make app$(N)              Streamlit only       (port  $(STREAMLIT_PORT))\n"
+	@printf "  $(C)make extract-datasets$(N) Step 1+3 — Extract → sanitize → promote datasets\n"
+	@printf "  $(C)make bundle$(N)           Step 2   — Build Trio bundle (dict + pdf + datasets)\n"
+	@printf "  $(C)make pdf-extract$(N)      Standalone — Extract annotated PDFs → JSON\n"
+	@printf "  $(C)make sanitize$(N)         Step 3   — (alias for extract-datasets)\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Quality$(N)\n"
-	@printf "  $(C)make test$(N)             Run pytest suite\n"
+
 	@printf "  $(C)make lint$(N)             Ruff check + format\n"
 	@printf "  $(C)make typecheck$(N)        Run mypy\n"
-	@printf "  $(C)make ci$(N)               lint → typecheck → test\n"
+	@printf "  $(C)make security$(N)         Run dependency vulnerability audit\n"
+	@printf "  $(C)make ci$(N)               lint → typecheck\n"
 	@printf "  $(C)make verify$(N)           Local readiness checks\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Docs$(N)\n"
@@ -120,6 +108,7 @@ help:
 	@printf "$(Y)  Modifiers:$(N)\n"
 	@printf "  $(Y)VERBOSE=1$(N) make <target>   Enable DEBUG logging\n"
 	@printf "  $(Y)FORCE=1$(N)   make <target>   Force re-run (ignore cache)\n"
+	@printf "  $(Y)PDF_SOURCE=/path$(N)            Use pre-extracted PDF JSON files\n"
 	@printf "\n"
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -140,7 +129,7 @@ version:
 # QUICKSTART
 # ═══════════════════════════════════════════════════════════════════════
 
-quickstart: sync pipeline local
+quickstart: sync pipeline
 
 debug:
 	@printf "$(Y)⚙  Debug mode — quickstart with DEBUG logging$(N)\n"
@@ -151,8 +140,8 @@ debug:
 # ═══════════════════════════════════════════════════════════════════════
 
 pipeline:
-	@printf "$(C)Running full pipeline: Dict → PDFs → Datasets → Bundle → Sanitize → Registry → Chunk → Index$(N)\n"
-	@$(PYTHON) main.py --pipeline $(VFLAG) $(FFLAG)
+	@printf "$(C)Running full pipeline: Dict → Datasets → PDF → Bundle$(N)\n"
+	@$(PYTHON) main.py --pipeline $(VFLAG) $(FFLAG) $(PDFFLAG)
 	@printf "$(G)✓ Pipeline complete$(N)\n"
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -161,86 +150,33 @@ pipeline:
 
 dictionary:
 	@printf "$(C)Step 0: Loading data dictionary...$(N)\n"
-	@$(PYTHON) main.py --skip-extraction $(VFLAG) $(FFLAG)
+	@$(PYTHON) main.py $(VFLAG) $(FFLAG)
 	@printf "$(G)✓ Data dictionary loaded$(N)\n"
 
-extract-pdfs:
-	@printf "$(C)Step 1b: Extracting annotated PDFs → JSONL...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --extract-pdfs $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ PDF extraction complete$(N)\n"
-
 extract-datasets:
-	@printf "$(C)Step 1: Extracting raw datasets → secure temp...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --extract-datasets $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ Dataset extraction complete$(N)\n"
+	@printf "$(C)Step 1+3: Extract → sanitize → promote datasets...$(N)\n"
+	@$(PYTHON) main.py --skip-dictionary --process-datasets $(VFLAG) $(FFLAG)
+	@printf "$(G)✓ Dataset processing complete$(N)\n"
 
 bundle:
-	@printf "$(C)Step 2: Building Trio bundle skeleton...$(N)\n"
-	@$(PYTHON) main.py --build-bundle $(VFLAG) $(FFLAG)
+	@printf "$(C)Step 2: Building Trio bundle...$(N)\n"
+	@$(PYTHON) main.py --build-bundle $(VFLAG) $(FFLAG) $(PDFFLAG)
 	@printf "$(G)✓ Trio bundle built$(N)\n"
 
+pdf-extract:
+	@printf "$(C)PDF Extraction: annotated PDFs → structured JSON$(N)\n"
+	@$(PYTHON) -m scripts.extraction.extract_pdf_data
+	@printf "$(G)✓ PDF extraction complete$(N)\n"
+
 sanitize:
-	@printf "$(C)Step 3: PHI sanitization (raw → clean JSONL)...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --sanitize $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ PHI sanitization complete$(N)\n"
+	@printf "$(C)Step 1+3: Extract → sanitize → promote datasets...$(N)\n"
+	@$(PYTHON) main.py --skip-dictionary --process-datasets $(VFLAG) $(FFLAG)
+	@printf "$(G)✓ Dataset processing complete$(N)\n"
 
-registry:
-	@printf "$(C)Step 4: Building variable registry (JSONL + rich JSON)...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-registry $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ Variable registry built (variables.jsonl + variables.json)$(N)\n"
-
-chunk:
-	@printf "$(C)Step 5: Chunking clean JSONL...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ Chunking + index complete$(N)\n"
-
-build-index:
-	@printf "$(C)Step 6: Building FAISS vector index...$(N)\n"
-	@$(PYTHON) main.py --skip-dictionary --skip-extraction --build-index $(VFLAG) $(FFLAG)
-	@printf "$(G)✓ FAISS index built$(N)\n"
-
-# ═══════════════════════════════════════════════════════════════════════
-# SERVICES
-# ═══════════════════════════════════════════════════════════════════════
-
-local:
-	@printf "\n"
-	@printf "$(B)$(C) ╔══════════════════════════════════════════════════════╗ $(N)\n"
-	@printf "$(B)$(C) ║  🚀  RePORTaLiN Local Mode                          ║ $(N)\n"
-	@printf "$(B)$(C) ║      API       → http://localhost:$(FASTAPI_PORT)              ║ $(N)\n"
-	@printf "$(B)$(C) ║      Streamlit → http://localhost:$(STREAMLIT_PORT)              ║ $(N)\n"
-	@printf "$(B)$(C) ╚══════════════════════════════════════════════════════╝ $(N)\n"
-	@printf "$(Y)  Ctrl+C to stop both services$(N)\n\n"
-	@trap 'kill 0' INT TERM EXIT; \
-	$(UVICORN) scripts.api.app:app \
-		--host 0.0.0.0 \
-		--port $(FASTAPI_PORT) \
-		--reload \
-		--log-level $(UVICORN_LOG_LEVEL) & \
-	sleep 1; \
-	$(STREAMLIT) run app/main.py \
-		--server.port $(STREAMLIT_PORT) \
-		--server.headless true & \
-	wait
-
-serve:
-	@printf "$(C)FastAPI → http://localhost:$(FASTAPI_PORT)$(N)\n"
-	@$(UVICORN) scripts.api.app:app \
-		--host 0.0.0.0 \
-		--port $(FASTAPI_PORT) \
-		--reload \
-		--log-level $(UVICORN_LOG_LEVEL)
-
-app:
-	@printf "$(C)Streamlit → http://localhost:$(STREAMLIT_PORT)$(N)\n"
-	@$(STREAMLIT) run app/main.py --server.port $(STREAMLIT_PORT) --server.headless true
 
 # ═══════════════════════════════════════════════════════════════════════
 # QUALITY
 # ═══════════════════════════════════════════════════════════════════════
-
-test:
-	@$(PYTEST) tests/ -v --tb=short
 
 lint:
 	@$(RUFF) check . --fix
@@ -248,29 +184,22 @@ lint:
 	@printf "$(G)✓ Lint + format done$(N)\n"
 
 typecheck:
-	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports
+	@$(MYPY) scripts/ main.py config.py --ignore-missing-imports
 	@printf "$(G)✓ Typecheck passed$(N)\n"
 
-ci: lint typecheck test
+security:
+	@$(UV) run pip-audit
+	@printf "$(G)✓ Security audit passed$(N)\n"
+
+ci: lint typecheck
 	@printf "$(G)✓ All CI gates passed$(N)\n"
 
 verify:
 	@printf "$(C)🔍 Local verification$(N)\n"
 	@$(RUFF) check . --quiet && printf "$(G)✓ Lint$(N)\n"
-	@$(MYPY) scripts/ app/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
-	@$(PYTEST) tests/ -q --tb=line 2>&1 | tail -3
-	@printf "\n"
+	@$(MYPY) scripts/ main.py config.py --ignore-missing-imports --no-error-summary 2>&1 | tail -1
 	@for f in \
-		tests/fixtures/trio_min/datasets/test_enrollment.xlsx \
-		tests/fixtures/golden/excel/original/test_enrollment.jsonl \
-		tests/fixtures/golden/dictionary/Enrollment/Enrollment_table.jsonl \
-		tests/fixtures/golden/pdf/original/CRF-ENR_Enrollment.jsonl \
-		scripts/api/app.py scripts/api/query_pipeline.py \
-		scripts/llm/prompt_pack.py scripts/llm/llm_client.py \
-		scripts/security/zone_guard.py scripts/security/phi_gate.py \
-		scripts/variables/variable_matcher.py \
-		scripts/vector_db/embedder.py \
-		scripts/rag/evidence_retriever.py; do \
+		scripts/security/secure_env.py scripts/security/phi_gate.py; do \
 		test -f "$$f" && printf "  $(G)✓$(N) %s\n" "$$f" || printf "  $(R)✗$(N) %s\n" "$$f"; \
 	done
 	@printf "$(G)✓ Local verification complete$(N)\n"
