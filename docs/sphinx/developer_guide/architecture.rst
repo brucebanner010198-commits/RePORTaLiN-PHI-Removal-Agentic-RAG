@@ -13,6 +13,13 @@ modular pipeline with clear separation of concerns. The user provides the LLM;
 the system provides study-specific extraction, sanitization, chunking,
 retrieval, and grounded citations.
 
+.. note::
+
+   In the diagram below, components from ``vector_db.*`` through the
+   FastAPI / Streamlit surfaces are **planned for a future phase** and are
+   not yet implemented. The extraction and security layers above them are
+   active.
+
 .. code-block:: text
 
    ┌────────────────────────────────────────────────────────────────────┐
@@ -172,6 +179,12 @@ retrieval, indexing, or LLM-facing use.
 Supporting Services
 -------------------
 
+.. note::
+
+   The modules described in this section (Vector Database, RAG Retrieval,
+   and LLM layers) are **planned for a future phase** and are not yet
+   implemented. The architecture below reflects the intended design.
+
 Vector Database Layer
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -240,6 +253,11 @@ LLM Layer
 Application Surfaces
 --------------------
 
+.. note::
+
+   The application surfaces described below (FastAPI and Streamlit) are
+   **planned for a future phase** and are not yet implemented.
+
 FastAPI Surface
 ~~~~~~~~~~~~~~~
 
@@ -285,6 +303,13 @@ Data Flow
 End-to-End Runtime Flow
 ~~~~~~~~~~~~~~~~~~~~~~~
 
+.. note::
+
+   The lower portion of this diagram (FAISS retrieval, query pipeline, LLM,
+   FastAPI, and Streamlit UI) represents the **planned Phase 3 architecture**
+   and is not yet implemented. The extraction and sanitization stages above
+   are active.
+
 .. code-block:: text
 
    data/raw/{STUDY_NAME}/data_dictionary/ ──┐
@@ -298,17 +323,17 @@ End-to-End Runtime Flow
                                                                         ▼
                                        output/{STUDY_NAME}/trio_bundle/...
                                                                         │
-                                       registry / schema / chunking / index
+                                       registry / schema / chunking / index  (planned)
                                                                         │
                                                                         ▼
-                                                 FAISS-backed retrieval layer
+                                                 FAISS-backed retrieval layer  (planned)
                                                                         │
                                                                         ▼
-                                                      query_pipeline / LLM
+                                                      query_pipeline / LLM  (planned)
                                                                         │
                                        ┌────────────────────────────────┴───────┐
                                        ▼                                        ▼
-                                  FastAPI response                         Streamlit UI
+                                  FastAPI response  (planned)          Streamlit UI  (planned)
 
 Security Boundaries
 -------------------

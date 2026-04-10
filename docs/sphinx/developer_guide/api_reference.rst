@@ -130,94 +130,135 @@ Logging System
 Vector Database
 ---------------
 
+.. note::
+
+   The ``scripts.vector_db`` package is **planned for a future phase** and
+   is not yet implemented. The ``automodule`` directives below are commented
+   out until the modules exist.
+
 Clean Chunker
 ~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.clean_chunker
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/vector_db/clean_chunker.py exists:
+..
+..    .. automodule:: scripts.vector_db.clean_chunker
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 PDF Chunking
 ~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.pdf_chunking
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/vector_db/pdf_chunking.py exists:
+..
+..    .. automodule:: scripts.vector_db.pdf_chunking
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 Embedder / Indexing
 ~~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.embedder
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/vector_db/embedder.py exists:
+..
+..    .. automodule:: scripts.vector_db.embedder
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 RAG Modules
 -----------
 
+.. note::
+
+   The ``scripts.rag`` package is **planned for a future phase** and is not
+   yet implemented.
+
 Evidence Retriever
 ~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.rag.evidence_retriever
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/rag/evidence_retriever.py exists:
+..
+..    .. automodule:: scripts.rag.evidence_retriever
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 LLM Modules
 -----------
 
+.. note::
+
+   The ``scripts.llm`` package is **planned for a future phase** and is not
+   yet implemented.
+
 Base Adapter
 ~~~~~~~~~~~~
 
-.. automodule:: scripts.llm.base_adapter
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/llm/base_adapter.py exists:
+..
+..    .. automodule:: scripts.llm.base_adapter
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 Provider Utilities
 ~~~~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.llm._provider_utils
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/llm/_provider_utils.py exists:
+..
+..    .. automodule:: scripts.llm._provider_utils
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 LLM Client
 ~~~~~~~~~~
 
-.. automodule:: scripts.llm.llm_client
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/llm/llm_client.py exists:
+..
+..    .. automodule:: scripts.llm.llm_client
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 Prompt Pack
 ~~~~~~~~~~~
 
-.. automodule:: scripts.llm.prompt_pack
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/llm/prompt_pack.py exists:
+..
+..    .. automodule:: scripts.llm.prompt_pack
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 API Modules
 -----------
 
+.. note::
+
+   The ``scripts.api`` package is **planned for a future phase** and is not
+   yet implemented.
+
 FastAPI App
 ~~~~~~~~~~~
 
-.. automodule:: scripts.api.app
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/api/app.py exists:
+..
+..    .. automodule:: scripts.api.app
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 Query Pipeline
 ~~~~~~~~~~~~~~
 
-.. automodule:: scripts.api.query_pipeline
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. Planned — uncomment when scripts/api/query_pipeline.py exists:
+..
+..    .. automodule:: scripts.api.query_pipeline
+..       :members:
+..       :undoc-members:
+..       :show-inheritance:
 
 Indices and Tables
 ------------------

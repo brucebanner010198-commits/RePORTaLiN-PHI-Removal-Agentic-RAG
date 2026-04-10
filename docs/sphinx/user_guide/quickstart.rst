@@ -40,16 +40,22 @@ This runs all steps in order:
 2. PDF extraction
 3. Dataset extraction (to secure temp dir)
 4. PHI de-identification
-5. Variable registry build
-6. Chunking for retrieval
-7. FAISS index build
+
+.. note::
+
+   Steps 5–7 below are **planned for a future phase** and are not yet
+   implemented in the pipeline.
+
+5. Variable registry build *(planned)*
+6. Chunking for retrieval *(planned)*
+7. FAISS index build *(planned)*
 
 One-Command Quickstart
 ~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
-   make quickstart  # sync → pipeline → serve
+   make quickstart  # sync → pipeline
 
 Step-by-Step Execution
 ----------------------
@@ -62,25 +68,35 @@ Run individual steps when needed:
    make extract-pdfs       # PDF extraction to JSONL
    make extract-datasets   # Dataset extraction to secure temp
    make sanitize           # PHI de-identification
-   make registry           # Variable registry build
-   make chunk              # Chunking for retrieval
-   make build-index        # Build FAISS vector index
+   make registry           # Variable registry build (planned)
+   make chunk              # Chunking for retrieval (planned)
+   make build-index        # Build FAISS vector index (planned)
 
 Serving
 -------
 
+.. note::
+
+   The serve commands below are **planned for a future phase** and are not
+   yet implemented. See the Phase 3 section of the Operations guide.
+
 .. code-block:: bash
 
-   make local   # FastAPI :8000 + Streamlit :8501
-   make serve   # FastAPI only → http://localhost:8000
-   make app     # Streamlit only → http://localhost:8501
+   make local   # FastAPI :8000 + Streamlit :8501  (planned)
+   make serve   # FastAPI only → http://localhost:8000  (planned)
+   make app     # Streamlit only → http://localhost:8501  (planned)
 
 Querying via API
 ~~~~~~~~~~~~~~~~
 
+.. note::
+
+   The ``scripts.api`` package is **planned for a future phase** and is not
+   yet implemented. The example below shows the intended interface.
+
 .. code-block:: python
 
-   from scripts.api.query_pipeline import execute_query
+   from scripts.api.query_pipeline import execute_query  # planned
 
    result = execute_query("tuberculosis screening criteria")
 
@@ -106,14 +122,14 @@ Next Steps
    # Full pipeline: extract → sanitize → registry → chunk
    make pipeline
 
-   # Chunk existing clean JSONL only
-   make build-index
+   # Chunk existing clean JSONL only (planned — not yet implemented)
+   # make build-index
 
    # Run tests
    make test
 
-   # Launch local stack (FastAPI + Streamlit)
-   make local
+   # Launch local stack — planned, not yet implemented
+   # make local
 
    # Run any target with DEBUG logging
    VERBOSE=1 make pipeline

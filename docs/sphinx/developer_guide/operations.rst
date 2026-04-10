@@ -58,27 +58,33 @@ Individual Steps
    * - ``make sanitize``
      - PHI de-identification
    * - ``make registry``
-     - Variable registry build
+     - Variable registry build *(planned — not yet implemented)*
    * - ``make chunk``
-     - Chunking for retrieval
+     - Chunking for retrieval *(planned — not yet implemented)*
    * - ``make build-index``
-     - Build FAISS vector index
+     - Build FAISS vector index *(planned — not yet implemented)*
 
 Serve
 ~~~~~
 
+.. note::
+
+   The following serve commands are **planned for a future phase** and are not
+   yet implemented. See the ``make index``, ``make api``, and ``make chat``
+   placeholders in the Makefile for Phase 3 status.
+
 .. code-block:: bash
 
-   make local       # FastAPI :8000 + Streamlit :8501
-   make serve       # FastAPI only → http://localhost:8000
-   make app         # Streamlit only → http://localhost:8501
+   make local       # FastAPI :8000 + Streamlit :8501  (planned)
+   make serve       # FastAPI only → http://localhost:8000  (planned)
+   make app         # Streamlit only → http://localhost:8501  (planned)
 
 Quickstart
 ~~~~~~~~~~
 
 .. code-block:: bash
 
-   make quickstart  # sync → pipeline → local
+   make quickstart  # sync → pipeline
 
 Artifact Rebuild
 ----------------
@@ -90,11 +96,14 @@ When schemas or chunking strategy change:
    # Full rebuild
    make nuke && make quickstart
 
-   # Re-chunk only (after chunking strategy change)
+   # Re-chunk only (after chunking strategy change — planned, not yet implemented)
    make build-index
 
-After every ``make build-index``, inspect ``output/{STUDY}/index/version_manifest.json``
-for artifact provenance.
+.. note::
+
+   ``make build-index`` is planned for a future phase. After it is
+   implemented, inspect ``output/{STUDY}/index/version_manifest.json``
+   for artifact provenance.
 
 Cleanup
 -------
@@ -179,9 +188,14 @@ Known Limitations
 Agentic RAG & UI (Phase 3)
 --------------------------
 
+.. note::
+
+   The commands below are **planned for a future phase**. The Makefile
+   targets exist as placeholders but are not yet functional.
+
 .. code-block:: bash
 
-    make index   # Build the FAISS vector database from the Trio Bundle using main.py --build-index
-    make api     # Start the FastAPI backend on 0.0.0.0:8000
-    make chat    # Start the Streamlit Research Assistant UI on :8501
+    make index   # Build the FAISS vector database from the Trio Bundle (placeholder)
+    make api     # Start the FastAPI backend on 0.0.0.0:8000 (placeholder)
+    make chat    # Start the Streamlit Research Assistant UI on :8501 (placeholder)
 
