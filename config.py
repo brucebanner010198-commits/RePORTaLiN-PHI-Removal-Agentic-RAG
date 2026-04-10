@@ -79,9 +79,10 @@ except ImportError:
     __version__ = "0.14.0"
 
 DEFAULT_DATASET_NAME = "Indo-VAP"
+DEFAULT_LOG_LEVEL = "INFO"
 
 LOG_NAME = "reportalin"
-LOG_LEVEL = _get_env("LOG_LEVEL", yaml_get("app", "log_level", default="INFO"))
+LOG_LEVEL = _get_env("LOG_LEVEL", yaml_get("app", "log_level", default=DEFAULT_LOG_LEVEL))
 logger = logging.getLogger(LOG_NAME)
 
 
