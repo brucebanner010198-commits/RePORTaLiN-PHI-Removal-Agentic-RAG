@@ -2,7 +2,9 @@
 import logging
 import os
 from pathlib import Path
-from typing import overload
+from typing import Any, overload
+
+import yaml
 
 # ----------------------------------------------------------------------------
 # ENV HELPERS (centralized, validated access)
@@ -34,6 +36,40 @@ def _get_env_bool(key: str, default: bool) -> bool:
 
 
 # ----------------------------------------------------------------------------
+# YAML CONFIG (config/config.yaml — optional overlay)
+# ----------------------------------------------------------------------------
+
+CONFIG_YAML_PATH = Path(__file__).resolve().parent / "config" / "config.yaml"
+
+
+def _load_yaml_config() -> dict[str, Any]:
+    """Load config.yaml if it exists; return empty dict otherwise."""
+    if CONFIG_YAML_PATH.is_file():
+        with CONFIG_YAML_PATH.open() as fh:
+            data = yaml.safe_load(fh)
+            return data if isinstance(data, dict) else {}
+    return {}
+
+
+_YAML_CFG: dict[str, Any] = _load_yaml_config()
+
+
+def yaml_get(*keys: str, default: Any = None) -> Any:
+    """Retrieve a nested key from the loaded YAML config.
+
+    >>> yaml_get("app", "log_level", default="INFO")
+    'INFO'
+    """
+    node: Any = _YAML_CFG
+    for k in keys:
+        if isinstance(node, dict):
+            node = node.get(k)
+        else:
+            return default
+    return node if node is not None else default
+
+
+# ----------------------------------------------------------------------------
 # VERSION
 # ----------------------------------------------------------------------------
 
@@ -45,6 +81,7 @@ except ImportError:
 DEFAULT_DATASET_NAME = "Indo-VAP"
 
 LOG_NAME = "reportalin"
+LOG_LEVEL = _get_env("LOG_LEVEL", yaml_get("app", "log_level", default="INFO"))
 logger = logging.getLogger(LOG_NAME)
 
 

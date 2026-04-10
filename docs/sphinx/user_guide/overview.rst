@@ -53,9 +53,9 @@ The toolkit includes a text chunking system for:
 
 .. note::
 
-   FAISS indexing and sentence-transformers were re-added in v0.13
-   (Phase 10). ``make build-index`` produces a FAISS ``IndexFlatIP``
-   index alongside chunked JSONL.
+   FAISS indexing and sentence-transformers are planned for a future phase.
+   ``make build-index`` will produce a FAISS ``IndexFlatIP`` index alongside
+   chunked JSONL once implemented.
 
 LLM Integration
 ~~~~~~~~~~~~~~~

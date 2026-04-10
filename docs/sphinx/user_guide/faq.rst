@@ -56,7 +56,7 @@ Or manually:
 .. code-block:: bash
 
    uv sync            # Install dependencies
-   make app           # Launch the application
+   make pipeline      # Run the data processing pipeline
 
 See :doc:`installation` for detailed instructions.
 
@@ -216,26 +216,35 @@ What is the chunking pipeline used for?
 
 .. note::
 
-   FAISS and sentence-transformers were re-added in v0.13 (Phase 10).
-   ``make build-index`` chunks clean JSONL, embeds with sentence-transformers,
-   and writes a FAISS ``IndexFlatIP`` index.
+   FAISS indexing and sentence-transformers are planned for a future phase.
+   ``make build-index`` will chunk clean JSONL, embed with sentence-transformers,
+   and write a FAISS ``IndexFlatIP`` index once implemented.
 
 How do I chunk clean JSONL?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. note::
+
+   Chunking and indexing are planned for a future phase.  Once available, the
+   commands below will work:
 
 .. code-block:: bash
 
    # Full pipeline (extract → sanitize → chunk)
    make pipeline STUDY=Indo-VAP
 
-   # Just the chunking step
-   make build-index STUDY=Indo-VAP
+   # Just the chunking step (planned)
+   # make build-index STUDY=Indo-VAP
 
 How do I add a custom search backend?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ``retrieve_evidence`` function in ``scripts/rag/evidence_retriever.py``
-performs FAISS-backed similarity search over the index built by
+.. note::
+
+   The retrieval subsystem (``scripts/rag/``) is planned for a future phase.
+
+The ``retrieve_evidence`` function (planned in ``scripts/rag/evidence_retriever.py``)
+will perform similarity search over the index built by
 ``make build-index``. To add a different backend, implement a retrieval
 adapter and wire it into the evidence retriever. See the developer guide
 for architecture details.

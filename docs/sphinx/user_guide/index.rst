@@ -14,10 +14,9 @@ RePORTaLiN (Regional Prospective Observational Research for Tuberculosis Analysi
 **Key Features:**
 
 - **Automated Data Extraction**: Extract structured data from PDF forms and Excel datasets
-- **Privacy-Preserving Deidentification**: Remove PII according to HIPAA, GDPR, and other regulations
-- **AI-Powered Analysis**: Use LLMs for intelligent document understanding
-- **Vector Database Storage**: Enable semantic search across clinical trial data
+- **Privacy-Preserving De-identification**: Remove PHI/PII according to HIPAA, GDPR, and 12 other country regulations
 - **Configurable Pipeline**: Customize every step of the data processing workflow
+- **Audit & Security**: Encryption by default, keyvault for PHI mappings, audit trails
 
 Who Should Use This Guide?
 ---------------------------
@@ -66,9 +65,8 @@ Need to accomplish a specific task? Jump to:
 
 - **Extract data from PDFs**: See :doc:`data_pipeline`
 - **Deidentify patient data**: See :doc:`data_pipeline`
-- **Configure LLM providers**: See :doc:`configuration`
+- **Configure pipeline options**: See :doc:`configuration`
 - **Load data dictionaries**: See :doc:`data_pipeline`
-- **Store data in vector database**: See :doc:`data_pipeline`
 - **Troubleshoot issues**: See :doc:`faq`
 
 Getting Help
