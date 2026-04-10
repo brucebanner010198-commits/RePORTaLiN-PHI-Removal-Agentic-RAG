@@ -306,6 +306,7 @@ jobs:
 
       - name: Comment on PR
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: actions/github-script@v8
         env:
           TOTAL_LINES: ${{ steps.metrics.outputs.total_lines }}
