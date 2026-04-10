@@ -97,7 +97,7 @@ help:
 	@printf "  $(C)make test$(N)             Run pytest suite\n"
 	@printf "  $(C)make typecheck$(N)        Run mypy\n"
 	@printf "  $(C)make security$(N)         Run dependency vulnerability audit\n"
-	@printf "  $(C)make ci$(N)               lint → typecheck\n"
+	@printf "  $(C)make ci$(N)               lint → typecheck → test\n"
 	@printf "  $(C)make verify$(N)           Local readiness checks\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Docs$(N)\n"
