@@ -302,11 +302,6 @@ For detailed documentation, see the Sphinx docs or README.md
         help="Extract raw datasets, sanitize PHI, and promote to trio_bundle/datasets/ (unified pipeline)",
     )
     parser.add_argument(
-        "--build-index",
-        action="store_true",
-        help="Build vector DB (Agentic RAG phase 3)",
-    )
-    parser.add_argument(
         "--pipeline",
         action="store_true",
         help="Run full pipeline: Extract → Sanitize → Bundle",

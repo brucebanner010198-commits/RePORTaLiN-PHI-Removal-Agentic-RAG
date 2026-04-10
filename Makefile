@@ -247,7 +247,3 @@ nuke:
 	@find . -type f \( -name "*.pyc" -o -name ".DS_Store" \) -delete 2>/dev/null || true
 	@rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov 2>/dev/null || true
 	@printf "$(G)Nuked. Run 'make sync' to restore deps (or 'make quickstart' to fully rebuild + launch).$(N)\n"
-
-# ═══════════════════════════════════════════════════════════════════════
-# PHASE 3: AGENTIC RAG (Placeholders)
-# ═══════════════════════════════════════════════════════════════════════

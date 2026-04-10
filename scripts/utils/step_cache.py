@@ -179,9 +179,8 @@ def save_step_manifest(
     import tempfile
 
     # Atomic write to avoid partial manifest files on crash/interruption
-    mpath_dir = os.path.dirname(mpath)
-    os.makedirs(mpath_dir, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=mpath_dir, delete=False, encoding="utf-8") as tmp:
+    mpath.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=mpath.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(payload, tmp, indent=2, ensure_ascii=False, sort_keys=True)
         tmp.write("\n")
         tmp.flush()
