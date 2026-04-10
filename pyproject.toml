@@ -210,5 +210,17 @@ exclude = [
     "docs/",
 ]
 
-
-
+# Pyright - Static Type Checking (VS Code / LSP default)
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+stubPath = "typings"
+exclude = [
+    "models/",
+    "cache/",
+    "output/",
+    "docs/",
+]
+# Packages that lack inline types or stubs on PyPI:
+reportMissingTypeStubs = false
+reportMissingModuleSource = false
