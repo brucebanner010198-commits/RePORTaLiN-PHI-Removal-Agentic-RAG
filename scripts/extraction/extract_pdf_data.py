@@ -622,7 +622,6 @@ def extract_pdfs_to_jsonl(
     if not src_dir.exists() or not src_dir.is_dir():
         msg = f"PDF directory not found: {src_dir}"
         log.error(msg)
-        print(f"ERROR: {msg}")
         return _empty_result(errors=[{"file": "", "error": msg}])
 
     # Discover PDFs (ignore hidden/system junk files)
@@ -633,10 +632,9 @@ def extract_pdfs_to_jsonl(
     )
     if not pdf_files:
         log.warning(f"No PDF files found in {src_dir}")
-        print(f"No PDF files found in {src_dir}")
         return _empty_result()
 
-    print(f"Found {len(pdf_files)} annotated PDFs to extract...")
+    log.info(f"Found {len(pdf_files)} annotated PDFs to extract...")
     log.info(f"Found {len(pdf_files)} PDFs in {src_dir}")
     vlog.detail(f"Source: {src_dir}, Output: {dest_dir}")
 
@@ -648,11 +646,9 @@ def extract_pdfs_to_jsonl(
     try:
         provider, client, model, extras = _resolve_pdf_provider()
         log.info("PDF extraction: provider=%s, model=%s", provider, model)
-        print(f"  Using {provider}: {model}")
     except (ImportError, ValueError) as e:
         msg = f"Failed to initialize LLM client: {e}"
         log.error(msg)
-        print(f"ERROR: {msg}")
         return _empty_result(
             files_found=len(pdf_files),
             errors=[{"file": "", "error": msg}],
@@ -667,12 +663,13 @@ def extract_pdfs_to_jsonl(
 
             if not force and json_out.exists() and check_json_integrity(json_out):
                 files_skipped += 1
-                print(
-                    f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} (valid output exists)"
+                log.info(
+                    "  [%d/%d] Skipping %s (valid output exists)",
+                    idx, len(pdf_files), pdf_path.name,
                 )
                 continue
 
-            print(f"  → [{idx}/{len(pdf_files)}] Extracting {pdf_path.name}")
+            log.info("  [%d/%d] Extracting %s", idx, len(pdf_files), pdf_path.name)
 
             success, count, error_msg = process_single_pdf(
                 pdf_path,
@@ -697,7 +694,7 @@ def extract_pdfs_to_jsonl(
     duplicates_removed = 0
     all_json_outputs = sorted(dest_dir.glob(f"*{JSON_VARIABLES_SUFFIX}"))
     if all_json_outputs:
-        print("\n  Cleaning cross-form duplicate variables...")
+        log.info("Cleaning cross-form duplicate variables...")
         modified = clean_duplicate_variables(all_json_outputs)
         if modified:
             for filename, cleaned_data in modified.items():
@@ -705,28 +702,28 @@ def extract_pdfs_to_jsonl(
                 atomic_write_json(json_path, cleaned_data, prefix=NAMED_TEMP_PREFIX)
                 duplicates_removed += 1
         else:
-            print("    No cross-form duplicates found")
+            log.info("  No cross-form duplicates found")
 
     # Post-extraction: validate depends_on references
     broken_refs = validate_depends_on(all_json_outputs)
     if broken_refs:
-        print(f"\n  ⚠ {len(broken_refs)} broken depends_on references:")
+        log.warning("%d broken depends_on references:", len(broken_refs))
         for fname, vn, dep in broken_refs:
-            print(f"      {fname}: {vn} → {dep} (MISSING)")
+            log.warning("      %s: %s -> %s (MISSING)", fname, vn, dep)
     else:
-        print("    ✓ No broken depends_on references")
+        log.info("  No broken depends_on references")
 
     elapsed = time.time() - overall_start
 
-    print("\nPDF Extraction complete:")
-    print(f"  ✓ {total_vars} total variables extracted")
-    print(f"  ✓ {files_created} JSON files created")
-    print(f"  ⊙ {files_skipped} files skipped (already exist)")
+    log.info("PDF Extraction complete:")
+    log.info("  %d total variables extracted", total_vars)
+    log.info("  %d JSON files created", files_created)
+    log.info("  %d files skipped (already exist)", files_skipped)
     if duplicates_removed:
-        print(f"  🧹 {duplicates_removed} files cleaned (cross-form duplicates removed)")
-    print(f"  → Output: {dest_dir}")
+        log.info("  %d files cleaned (cross-form duplicates removed)", duplicates_removed)
+    log.info("  Output: %s", dest_dir)
     if errors:
-        print(f"  ✗ {len(errors)} files had errors")
+        log.warning("  %d files had errors", len(errors))
 
     log.info(
         "[PDF EXTRACTION] study=%s files=%d created=%d "
@@ -804,9 +801,8 @@ if __name__ == "__main__":
         sys.exit(1 if result[RESULT_ERRORS] else 0)
 
     except KeyboardInterrupt:
-        print("\n⚠ Extraction cancelled by user")
+        log.warning("Extraction cancelled by user")
         sys.exit(130)
     except Exception as e:
         log.error(f"Fatal error: {e}")
-        print(f"\n✗ Fatal error: {e}")
         sys.exit(1)

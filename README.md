@@ -30,7 +30,7 @@ A single-study, privacy-first, local-first RAG system for clinical research data
 
 ## Overview
 
-RePORTaLiN (v0.14.0) is a **single-study, privacy-first, local-first** pipeline for one already-existing clinical study. It processes a fixed study under `data/raw/{STUDY_NAME}/` and provides:
+RePORTaLiN (v0.15.0) is a **single-study, privacy-first, local-first** system for one already-existing clinical study. It processes a fixed study under `data/raw/{STUDY_NAME}/` and provides:
 
 - **Data Dictionary Processing** — automated loading and validation of the study data dictionary
 - **Data Extraction** — Excel to JSONL conversion with validation
@@ -47,10 +47,18 @@ RePORTaLiN (v0.14.0) is a **single-study, privacy-first, local-first** pipeline 
 - **21 PHI/PII identifier types** detected and pseudonymized
 
 ### 🔒 Security & Performance
-- **Encryption by default** with Fernet symmetric encryption (AES-128)
-- **Date shifting** with temporal relationship preservation
+- **Encryption by default** with AES-256-GCM symmetric encryption
+- **Date drop** -- all clinical dates removed for maximum privacy
 - **Audit trails** for compliance and validation
 - **PHI gate** enforcement at query boundaries
+
+### 🤖 Agentic RAG
+- **5-node LangGraph agent** -- understand → retrieve → evaluate → answer → self-check
+- **Hybrid retrieval** -- FAISS (dense, MMR diversity) + BM25 (sparse) ensemble
+- **Tiered disclosure** -- automatic privacy reminders based on query intent
+- **Self-check** -- hallucination detection against evidence
+- **Telemetry** -- PHI-masked event logging for observability
+- **Multi-provider LLM** -- OpenAI, Anthropic, Google, Ollama via `init_chat_model()`
 
 ### 📊 Data Processing
 - **Multi-table detection** from complex Excel layouts
@@ -173,6 +181,19 @@ uv run python main.py -v --pipeline
 uv run python main.py --help
 ```
 
+### RAG / Chat
+
+```bash
+# Build the vector index from the trio bundle
+uv run python main.py --build-index
+
+# Start the interactive RAG chat
+uv run python main.py --chat
+
+# Chat with verbose logging
+uv run python main.py --chat --verbose
+```
+
 ### Data Flow
 
 ```text
@@ -187,8 +208,18 @@ raw study files
 processed artifacts
   output/{STUDY_NAME}/
       ├── trio_bundle/         # Consolidated clean outputs
+      │   ├── datasets/        # De-identified JSONL
+      │   ├── pdf_extractions/ # Structured PDF forms
+      │   └── data_dictionary_mappings/
+      ├── vector_db/           # FAISS + BM25 indices
+      ├── telemetry/           # Agent event logs
       ├── audit/               # PHI audit reports
       └── keyvault/            # Encrypted mappings
+
+        ↓ chunk + index + retrieve
+
+  Agentic RAG (--chat)
+      understand → retrieve → evaluate → answer → self_check
 ```
 
 ### Logging & Debugging
@@ -216,7 +247,7 @@ RePORTaLiN/
 ├── config.py                        # Centralized configuration
 ├── config/
 │   └── config.yaml                  # Runtime LLM and app settings
-├── __version__.py                   # Single source of truth for version (0.14.0)
+├── __version__.py                   # Single source of truth for version (0.15.0)
 ├── pyproject.toml                   # Python dependencies (managed by uv)
 ├── Makefile                         # Command centre
 ├── scripts/                         # Core processing modules
@@ -229,13 +260,22 @@ RePORTaLiN/
 │   │   ├── extract_pdf_data.py      # Annotated PDF to JSONL extraction
 │   │   ├── load_dictionary.py       # Data dictionary processor
 │   │   └── io/                      # I/O utilities
-│   │       ├── clinical_dates.py    # Clinical date parsing/jittering
+│   │       ├── clinical_dates.py    # Clinical date parsing
 │   │       ├── file_discovery.py    # File discovery
 │   │       ├── file_io.py           # File I/O
 │   │       └── jsonl_reader.py      # JSONL reader
 │   ├── intake/                      # Trio bundle intake
 │   │   ├── __init__.py
 │   │   └── trio_bundle.py           # Trio bundle builder
+│   ├── rag/                         # Agentic RAG system
+│   │   ├── __init__.py
+│   │   ├── agent_graph.py           # 5-node LangGraph agent
+│   │   ├── agent_prompts.py         # System + node prompt templates
+│   │   ├── agent_state.py           # TypedDict state definitions
+│   │   ├── agent_tools.py           # Zone-guarded tool registry
+│   │   ├── cli.py                   # Interactive REPL
+│   │   ├── disclosure.py            # 3-tier privacy disclosure
+│   │   └── retriever.py             # Hybrid FAISS + BM25 retriever
 │   ├── security/                    # PHI sanitizer, PHI gate, vault
 │   │   ├── __init__.py
 │   │   ├── phi_gate.py              # PHI gate enforcement
@@ -248,7 +288,12 @@ RePORTaLiN/
 │       ├── __init__.py
 │       ├── logging_system.py        # Centralized logging
 │       ├── smart-commit.sh          # Smart commit with version bump
-│       └── step_cache.py            # Step caching for incremental runs
+│       ├── step_cache.py            # Step caching for incremental runs
+│       └── telemetry.py             # Agent event telemetry
+│   ├── vector_db/                   # Vector database subsystem
+│   │   ├── __init__.py
+│   │   ├── clean_chunker.py         # Trio bundle → LangChain Documents
+│   │   └── indexer.py               # FAISS + BM25 index builder
 ├── tests/                           # Test suite
 │   ├── __init__.py
 │   └── test_smoke.py                # Smoke tests
@@ -288,6 +333,8 @@ GOOGLE_API_KEY=          # Google Gemini
 STUDY_NAME=              # Override auto-detected study name
 PHI_JURISDICTION=        # Country code (e.g., IN, US)
 LOG_LEVEL=               # Logging level override
+LLM_PROVIDER=            # LLM provider (openai, anthropic, google-genai, ollama)
+LLM_MODEL=               # LLM model name (e.g., gpt-4o-mini)
 ```
 
 ## PHI Sanitization
@@ -299,7 +346,7 @@ canonical multi-phase approach in `scripts/security/phi_sanitizer.py`:
 - **Phase 2**: Column drops (remove high-risk columns by pattern)
 - **Phase 3**: Sequential tokenization (subject IDs → stable `SUBJ-0001` tokens)
 - **Phase 4**: Field-name-aware pseudonymization (authoritative for structured data)
-- **Phase 5**: Date jittering, age capping, DOB/mortality masking
+- **Phase 5**: Date drop, age capping (90+), DOB/mortality masking
 - **Phase 6**: Regex + optional Presidio sweep for remaining free-text PHI
 
 All rules are defined centrally in `scripts/security/phi_rules.py`.
@@ -328,10 +375,10 @@ uv run python main.py --version
 
 | Commit Message | Version Bump | Example |
 |----------------|--------------|---------|
-| `fix: ...` | **Patch** | 0.14.0 → 0.14.1 |
-| `feat: ...` | **Minor** | 0.14.0 → 0.15.0 |
-| `feat!: ...` or `BREAKING CHANGE:` | **Major** | 0.14.0 → 1.0.0 |
-| Other (docs, chore, etc.) | **No bump** | 0.14.0 (unchanged) |
+| `fix: ...` | **Patch** | 0.15.0 → 0.15.1 |
+| `feat: ...` | **Minor** | 0.15.0 → 0.16.0 |
+| `feat!: ...` or `BREAKING CHANGE:` | **Major** | 0.15.0 → 1.0.0 |
+| Other (docs, chore, etc.) | **No bump** | 0.15.0 (unchanged) |
 
 **Via Git hooks (automatic):** Commit normally — the post-commit hook analyses the message and bumps the version automatically:
 
@@ -399,7 +446,7 @@ The system handles date ambiguity intelligently with country-specific format pri
    - USA (`US`): MM/DD/YYYY → August 9, 2020
 3. **Smart validation**: Rejects impossible formats (e.g., `13/05/2020` can only be DD/MM)
 
-Format preservation is maintained after date shifting. Falls back to `[DATE-HASH]` placeholders only when all parsing attempts fail.
+Falls back to `[DATE-HASH]` placeholders only when all parsing attempts fail.
 
 ### Permission Denied
 
@@ -436,6 +483,9 @@ Confirm that:
 - `pypdf` / `pdfplumber` — PDF processing
 - `tqdm` — progress bars
 - `pyyaml` — configuration
+- `langchain-core` / `langgraph` — agentic RAG framework
+- `faiss-cpu` — dense vector search
+- `sentence-transformers` — embedding model
 
 See `pyproject.toml` for the complete list with version constraints.
 
@@ -484,4 +534,4 @@ This project is licensed under the MIT License — see the LICENSE file for deta
 
 ---
 
-**Version**: 0.14.0 | **Status**: Beta (Active Development — Single-Study Mode)
+**Version**: 0.15.0 | **Status**: Beta (Active Development — Single-Study Mode)

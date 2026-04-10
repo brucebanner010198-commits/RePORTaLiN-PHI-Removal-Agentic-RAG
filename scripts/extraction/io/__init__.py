@@ -33,8 +33,6 @@ Example usage::
 from scripts.extraction.io.clinical_dates import (
     ParsedDate,
     is_dmy_variable,
-    jitter_date,
-    mask_to_year,
     parse_date,
     value_looks_like_date,
 )
@@ -69,9 +67,7 @@ __all__ = [
     "atomic_write_jsonl",
     "discover_files",
     "is_dmy_variable",
-    "jitter_date",
     "load_json_object_line",
-    "mask_to_year",
     "parse_date",
     "value_looks_like_date",
 ]

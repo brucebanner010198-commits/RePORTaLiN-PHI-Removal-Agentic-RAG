@@ -1,0 +1,576 @@
+plan_id: foundation-pipeline-hardening
+objective: "Audit config.py ↔ config.yaml consistency, logging patterns, __init__.py correctness, and config constant references"
+focus_area: config-logging-init-audit
+created_at: "2026-04-10T00:00:00Z"
+created_by: gem-researcher
+status: completed
+
+tldr: |
+  - All 6 yaml_get() calls in config.py have matching keys in config/config.yaml. No broken lookups.
+  - 20 YAML keys in config.yaml are orphaned — never consumed by config.py or any Python file.
+  - 4 utility modules under scripts/ lack a module-level logger but could benefit from one.
+  - All 8 __init__.py files under scripts/ are present and correctly structured.
+  - All config.CONSTANT references across the codebase resolve to defined constants in config.py. Zero undefined references.
+
+research_metadata:
+  methodology: "Hybrid retrieval: grep_search for yaml_get/config./logger/print patterns, read_file for direct inspection of all __init__.py and module headers"
+  scope: "All Python files under scripts/, config.py, config/config.yaml, main.py"
+  confidence: high
+  coverage: 100
+  decision_blockers: 0
+  research_blockers: 0
+
+
+# ============================================================================
+# AREA 1: config.py ↔ config.yaml CONSISTENCY
+# ============================================================================
+
+config_yaml_consistency:
+  yaml_get_calls_in_config_py:
+    - call: 'yaml_get("app", "log_level", default="INFO")'
+      yaml_key: "app.log_level"
+      yaml_value: "INFO"
+      status: MATCHED
+
+    - call: 'yaml_get("rag", "llm_model", default="gpt-4o-mini")'
+      yaml_key: "rag.llm_model"
+      yaml_value: "gpt-4o-mini"
+      status: MATCHED
+
+    - call: 'yaml_get("rag", "faiss_weight", default=0.6)'
+      yaml_key: "rag.faiss_weight"
+      yaml_value: 0.6
+      status: MATCHED
+
+    - call: 'yaml_get("rag", "bm25_weight", default=0.4)'
+      yaml_key: "rag.bm25_weight"
+      yaml_value: 0.4
+      status: MATCHED
+
+    - call: 'yaml_get("rag", "bm25_k", default=15)'
+      yaml_key: "rag.bm25_k"
+      yaml_value: 15
+      status: MATCHED
+
+    - call: 'yaml_get("rag", "embedding_model", default="sentence-transformers/all-MiniLM-L6-v2")'
+      yaml_key: "rag.embedding_model"
+      yaml_value: "sentence-transformers/all-MiniLM-L6-v2"
+      status: MATCHED
+
+  orphaned_yaml_keys:
+    - key: "app.name"
+      value: "RePORTaLiN"
+      severity: LOW
+      reason: "Informational metadata, not consumed by runtime code"
+      needs_fixing: false
+
+    - key: "app.version"
+      value: "0.14.0"
+      severity: LOW
+      reason: "Duplicates __version__.py; config.py reads from __version__.py, not YAML"
+      needs_fixing: false
+      note: "Consider removing from YAML to avoid version drift"
+
+    - key: "app.mode"
+      value: "user"
+      severity: MEDIUM
+      reason: "Suggests a planned user/admin mode that was never wired into config.py"
+      needs_fixing: true
+      recommendation: "Remove if not planned, or wire into config.py if needed"
+
+    - key: "security.encryption.enabled"
+      value: true
+      severity: MEDIUM
+      reason: "Feature flag never consumed — encryption is always-on in vault.py"
+      needs_fixing: true
+
+    - key: "security.encryption.log_encryption"
+      value: true
+      severity: MEDIUM
+      reason: "Never consumed by any code"
+      needs_fixing: true
+
+    - key: "security.encryption.public_key_path"
+      value: "config/keys/log_public.pem"
+      severity: MEDIUM
+      reason: "Never consumed — no code reads this key path from YAML"
+      needs_fixing: true
+
+    - key: "security.rbac.enabled"
+      value: false
+      severity: LOW
+      reason: "Future feature placeholder — no RBAC system exists"
+      needs_fixing: false
+
+    - key: "security.audit.enabled"
+      value: true
+      severity: MEDIUM
+      reason: "Audit logging is always-on in logging_system.py; this toggle is orphaned"
+      needs_fixing: true
+
+    - key: "security.audit.log_file"
+      value: ".logs/RePORTaLiN/security/phi_audit.log"
+      severity: MEDIUM
+      reason: "logging_system.py computes audit paths independently, never reads from YAML"
+      needs_fixing: true
+
+    - key: "security.phi.jurisdiction"
+      value: "IN"
+      severity: MEDIUM
+      reason: "config.py uses _get_env('PHI_JURISDICTION', 'IN') — hardcodes the same default but never cascades from YAML"
+      needs_fixing: true
+      recommendation: "Wire yaml_get fallback: _get_env('PHI_JURISDICTION', yaml_get('security', 'phi', 'jurisdiction', default='IN'))"
+
+    - key: "security.phi.presidio_enabled"
+      value: true
+      severity: MEDIUM
+      reason: "config.py uses _get_env_bool('PHI_PRESIDIO_ENABLED', True) — does not cascade from YAML"
+      needs_fixing: true
+
+    - key: "security.phi.presidio_threshold"
+      value: 0.6
+      severity: MEDIUM
+      reason: "config.py uses _get_env('PHI_PRESIDIO_THRESHOLD', '0.6') — does not cascade from YAML"
+      needs_fixing: true
+
+    - key: "paths.data_dir"
+      value: "data/"
+      severity: MEDIUM
+      reason: "config.py computes DATA_DIR from BASE_DIR, never reads from YAML"
+      needs_fixing: true
+      recommendation: "Remove paths section or wire as overridable fallback"
+
+    - key: "paths.output_dir"
+      value: "output/"
+      severity: MEDIUM
+      reason: "Same as above — computed, not read"
+      needs_fixing: true
+
+    - key: "paths.logs_dir"
+      value: ".logs/"
+      severity: MEDIUM
+      reason: "Same as above — computed, not read"
+      needs_fixing: true
+
+    - key: "rag.agent.max_tokens"
+      value: 8192
+      severity: MEDIUM
+      reason: "config.py uses _get_env_int('AGENT_MAX_TOKENS', 8192) — same default but no YAML cascade"
+      needs_fixing: true
+      recommendation: "Wire: _get_env_int('AGENT_MAX_TOKENS', int(yaml_get('rag', 'agent', 'max_tokens', default=8192)))"
+
+    - key: "rag.agent.timeout_seconds"
+      value: 90
+      severity: MEDIUM
+      reason: "Same pattern — env-only, YAML not consulted"
+      needs_fixing: true
+
+    - key: "rag.agent.evidence_chunks"
+      value: 16
+      severity: MEDIUM
+      reason: "Same pattern — env-only, YAML not consulted"
+      needs_fixing: true
+
+    - key: "rag.telemetry.enabled"
+      value: true
+      severity: MEDIUM
+      reason: "Telemetry is always-on in telemetry.py; this toggle is orphaned"
+      needs_fixing: true
+
+    - key: "rag.telemetry.sink"
+      value: "telemetry/events.jsonl"
+      severity: MEDIUM
+      reason: "config.py computes TELEMETRY_SINK from STUDY_OUTPUT_DIR, never reads from YAML"
+      needs_fixing: true
+
+
+# ============================================================================
+# AREA 2: LOGGING CONSISTENCY
+# ============================================================================
+
+logging_consistency:
+  issues:
+    - id: L1
+      file: scripts/intake/trio_bundle.py
+      line: 42
+      pattern: 'logger = logging.getLogger(config.LOG_NAME)'
+      expected: 'logger = logging.getLogger(__name__)'
+      severity: LOW
+      reason: "Uses config.LOG_NAME ('reportalin') instead of __name__ ('scripts.intake.trio_bundle'). Logs under 'reportalin' instead of module hierarchy. Works but loses module-level filtering."
+      needs_fixing: true
+
+    - id: L2
+      file: scripts/security/vault.py
+      line: 52
+      pattern: '_log = logging.getLogger(__name__)'
+      expected: 'logger = logging.getLogger(__name__)'
+      severity: LOW
+      reason: "Variable named '_log' instead of 'logger'. Functionally correct but inconsistent with codebase convention."
+      needs_fixing: false
+      note: "Also has _audit_log at line 51 — this dual-logger pattern is intentional for PHI audit separation"
+
+    - id: L3
+      file: scripts/security/phi_vault_cli.py
+      line: 62
+      pattern: 'logger = logging.getLogger("reportalin.phi_vault_cli")'
+      expected: 'logger = logging.getLogger(__name__)'
+      severity: LOW
+      reason: "Hardcodes logger name instead of using __name__. Located inside a function, not at module level. CLI tool — acceptable but inconsistent."
+      needs_fixing: false
+
+  files_without_logger_acceptable:
+    - file: scripts/rag/agent_state.py
+      reason: "Pure TypedDict definitions — no runtime logic, no log sites"
+
+    - file: scripts/rag/agent_prompts.py
+      reason: "Pure string constants — no runtime logic"
+
+    - file: scripts/artifact_versions.py
+      reason: "Pure version registry — no runtime logic"
+
+    - file: scripts/security/phi_rules.py
+      reason: "Pure regex/pattern definitions — no runtime logic beyond data structure construction"
+
+    - file: scripts/extraction/io/jsonl_reader.py
+      reason: "Pure stateless parser — raises exceptions on failure, caller handles logging"
+
+    - file: "All __init__.py files"
+      reason: "Package init files — not expected to have loggers"
+
+  files_without_logger_could_benefit:
+    - id: L4
+      file: scripts/security/secure_env.py
+      severity: LOW
+      reason: "Zone enforcement module. Zone violations raise exceptions — no silent failures. A logger could help trace path resolution, but not critical."
+      needs_fixing: false
+
+    - id: L5
+      file: scripts/extraction/io/clinical_dates.py
+      severity: LOW
+      reason: "Date parsing module. Returns ParsedDate or None — caller handles failures. Logger not critical."
+      needs_fixing: false
+
+    - id: L6
+      file: scripts/extraction/io/file_discovery.py
+      severity: LOW
+      reason: "File scanning helper. Pure function returning sorted paths. Logger not critical."
+      needs_fixing: false
+
+    - id: L7
+      file: scripts/extraction/io/file_io.py
+      severity: LOW
+      reason: "Atomic write helpers. Raises on failure. Could log temp file cleanup events but not critical."
+      needs_fixing: false
+
+  print_usage:
+    - file: scripts/rag/cli.py
+      count: 16
+      context: "Interactive REPL — all print() calls are user-facing terminal output"
+      severity: ACCEPTABLE
+      needs_fixing: false
+
+    - file: scripts/security/phi_vault_cli.py
+      count: 30
+      context: "CLI tool — all print() calls are user-facing command output (list, decode, rotate, show-key)"
+      severity: ACCEPTABLE
+      needs_fixing: false
+
+    - file: scripts/security/vault.py
+      count: 1
+      line: 273
+      context: "Inside a docstring (usage example), not executable code"
+      severity: ACCEPTABLE
+      needs_fixing: false
+
+
+# ============================================================================
+# AREA 3: __init__.py AUDIT
+# ============================================================================
+
+init_py_audit:
+  - package: scripts/
+    file: scripts/__init__.py
+    present: true
+    style: "Lazy __getattr__ with __all__"
+    exports: ["__version__", "extract_datasets_to_session_tmp", "extract_pdfs_to_jsonl", "load_study_dictionary"]
+    status: CORRECT
+
+  - package: scripts/rag/
+    file: scripts/rag/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["stream_query"]
+    status: CORRECT
+
+  - package: scripts/vector_db/
+    file: scripts/vector_db/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["build_and_save_index", "chunk_trio_bundle", "load_index"]
+    status: CORRECT
+
+  - package: scripts/utils/
+    file: scripts/utils/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["logging_system helpers", "__version__"]
+    status: CORRECT
+
+  - package: scripts/extraction/
+    file: scripts/extraction/__init__.py
+    present: true
+    style: "TYPE_CHECKING guard + lazy __getattr__"
+    exports: ["load_study_dictionary", "extract_datasets_to_session_tmp", "process_datasets", "extract_pdfs_to_jsonl", "clean_duplicate_variables", "clean_existing_jsons", "validate_depends_on", "clean_duplicate_columns", "remove_within_file_duplicates"]
+    status: CORRECT
+
+  - package: scripts/extraction/io/
+    file: scripts/extraction/io/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["atomic_write_* helpers", "discover_files", "ParsedDate", "parse_date", "is_dmy_variable", "value_looks_like_date", "load_json_object_line", "JSONLParseError"]
+    status: CORRECT
+
+  - package: scripts/intake/
+    file: scripts/intake/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["TrioBundleError", "TrioBundleManifest", "TrioBundleRecord", "build_initial_trio_bundle", "load_trio_bundle_manifest"]
+    status: CORRECT
+
+  - package: scripts/security/
+    file: scripts/security/__init__.py
+    present: true
+    style: "Direct import with __all__"
+    exports: ["PHI rules, gate, sanitizer, zone guards, vault"]
+    status: CORRECT
+
+
+# ============================================================================
+# AREA 4: CONFIG CONSTANTS REFERENCED BUT UNDEFINED
+# ============================================================================
+
+config_constant_references:
+  summary: "All config.CONSTANT references across the entire codebase resolve to defined constants in config.py. Zero undefined references."
+  status: CLEAN
+
+  constants_verified:
+    # Paths
+    - constant: config.BASE_DIR
+      defined_at: "config.py:92"
+      referenced_by: []
+
+    - constant: config.DATA_DIR
+      defined_at: "config.py:93"
+      referenced_by: ["secure_env.py"]
+
+    - constant: config.RAW_DATA_DIR
+      defined_at: "config.py:94"
+      referenced_by: ["secure_env.py"]
+
+    - constant: config.OUTPUT_DIR
+      defined_at: "config.py:96"
+      referenced_by: ["dataset_pipeline.py", "secure_env.py"]
+
+    - constant: config.LOGS_DIR
+      defined_at: "config.py:97"
+      referenced_by: []
+
+    - constant: config.TMP_DIR
+      defined_at: "config.py:98"
+      referenced_by: ["dataset_pipeline.py"]
+
+    - constant: config.STUDY_NAME
+      defined_at: "config.py:130"
+      referenced_by: ["dataset_pipeline.py", "extract_pdf_data.py", "agent_graph.py", "cli.py", "main.py"]
+
+    - constant: config.DATASETS_DIR
+      defined_at: "config.py:137"
+      referenced_by: ["dataset_pipeline.py", "main.py"]
+
+    - constant: config.ANNOTATED_PDFS_DIR
+      defined_at: "config.py:138"
+      referenced_by: ["extract_pdf_data.py", "main.py"]
+
+    - constant: config.DATA_DICTIONARY_DIR
+      defined_at: "config.py:139"
+      referenced_by: ["load_dictionary.py", "main.py"]
+
+    - constant: config.TRIO_BUNDLE_DIR
+      defined_at: "config.py:143"
+      referenced_by: ["agent_tools.py", "indexer.py", "secure_env.py", "main.py"]
+
+    - constant: config.TRIO_DATASETS_DIR
+      defined_at: "config.py:144"
+      referenced_by: ["dataset_pipeline.py", "agent_tools.py", "main.py"]
+
+    - constant: config.DICTIONARY_JSON_OUTPUT_DIR
+      defined_at: "config.py:147"
+      referenced_by: ["load_dictionary.py", "main.py"]
+
+    - constant: config.PDF_EXTRACTIONS_DIR
+      defined_at: "config.py:148"
+      referenced_by: ["extract_pdf_data.py", "agent_tools.py", "main.py"]
+
+    - constant: config.STUDY_AUDIT_DIR
+      defined_at: "config.py:150"
+      referenced_by: ["main.py"]
+
+    - constant: config.STUDY_KEYVAULT_DIR
+      defined_at: "config.py:152"
+      referenced_by: ["secure_env.py", "main.py"]
+
+    - constant: config.VECTOR_DB_DIR
+      defined_at: "config.py:153"
+      referenced_by: ["indexer.py", "retriever.py"]
+
+    # Extraction
+    - constant: config.TEMP_PREFIX_DATASET
+      defined_at: "config.py:161"
+      referenced_by: ["dataset_pipeline.py"]
+
+    - constant: config.TEMP_PREFIX_PDF
+      defined_at: "config.py:162"
+      referenced_by: ["extract_pdf_data.py"]
+
+    - constant: config.TEMP_PREFIX_DICT
+      defined_at: "config.py:163"
+      referenced_by: ["load_dictionary.py"]
+
+    - constant: config.TEMP_PREFIX_TRIO_BUNDLE
+      defined_at: "config.py:165"
+      referenced_by: ["trio_bundle.py"]
+
+    - constant: config.TEMP_PREFIX_KEYVAULT
+      defined_at: "config.py:167"
+      referenced_by: ["vault.py"]
+
+    - constant: config.SECURE_TEMP_PREFIX
+      defined_at: "config.py:171"
+      referenced_by: ["dataset_pipeline.py"]
+
+    - constant: config.DUPLICATE_COLUMN_PATTERN
+      defined_at: "config.py:178"
+      referenced_by: ["dedup.py"]
+
+    - constant: config.PDF_EXTRACTION_INTER_DELAY
+      defined_at: "config.py:174"
+      referenced_by: ["extract_pdf_data.py"]
+
+    - constant: config.PDF_EXTRACTION_MAX_TOKENS
+      defined_at: "config.py:175"
+      referenced_by: ["extract_pdf_data.py"]
+
+    # Security
+    - constant: config.PHI_JURISDICTION
+      defined_at: "config.py:200"
+      referenced_by: ["phi_gate.py (imported directly)"]
+
+    - constant: config.LOG_NAME
+      defined_at: "config.py:84"
+      referenced_by: ["trio_bundle.py", "main.py"]
+
+    - constant: config.LOG_LEVEL
+      defined_at: "config.py:85"
+      referenced_by: ["main.py"]
+
+    # RAG
+    - constant: config.LLM_MODEL
+      defined_at: "config.py:205"
+      referenced_by: ["agent_graph.py"]
+
+    - constant: config.LLM_PROVIDER
+      defined_at: "config.py:204"
+      referenced_by: ["agent_graph.py"]
+
+    - constant: config.AGENT_MAX_TOKENS
+      defined_at: "config.py:228"
+      referenced_by: ["agent_graph.py"]
+
+    - constant: config.AGENT_TIMEOUT
+      defined_at: "config.py:229"
+      referenced_by: ["agent_graph.py"]
+
+    - constant: config.AGENT_EVIDENCE_CHUNKS
+      defined_at: "config.py:230"
+      referenced_by: ["agent_graph.py", "retriever.py"]
+
+    - constant: config.FAISS_WEIGHT
+      defined_at: "config.py:215"
+      referenced_by: ["retriever.py"]
+
+    - constant: config.BM25_WEIGHT
+      defined_at: "config.py:216"
+      referenced_by: ["retriever.py"]
+
+    - constant: config.EMBEDDING_MODEL
+      defined_at: "config.py:221"
+      referenced_by: ["indexer.py"]
+
+    - constant: config.TELEMETRY_SINK
+      defined_at: "config.py:212"
+      referenced_by: ["telemetry.py"]
+
+  undefined_references: []
+
+
+# ============================================================================
+# SUMMARY OF ISSUES
+# ============================================================================
+
+issues_summary:
+  - id: C1
+    area: config-yaml-consistency
+    severity: MEDIUM
+    description: "20 YAML keys in config.yaml are orphaned — config.py defines matching constants but uses hardcoded defaults or env vars, never cascading from YAML"
+    files: ["config.py", "config/config.yaml"]
+    needs_fixing: true
+    recommendation: "Either wire yaml_get() fallbacks into config.py for security.phi.*, rag.agent.*, paths.*, rag.telemetry.* keys, OR remove orphaned keys from config.yaml to eliminate silent config drift. The security.* and rag.agent.* groups are highest priority."
+
+  - id: C2
+    area: config-yaml-consistency
+    severity: LOW
+    description: "app.version in config.yaml ('0.14.0') duplicates __version__.py — risk of version drift"
+    files: ["config/config.yaml"]
+    needs_fixing: false
+    recommendation: "Remove app.version from YAML or add a startup cross-check"
+
+  - id: L1
+    area: logging-consistency
+    severity: LOW
+    description: "trio_bundle.py uses config.LOG_NAME for logger instead of __name__"
+    files: ["scripts/intake/trio_bundle.py"]
+    line: 42
+    needs_fixing: true
+
+  - id: L2
+    area: logging-consistency
+    severity: LOW
+    description: "vault.py uses '_log' variable name instead of 'logger'"
+    files: ["scripts/security/vault.py"]
+    line: 52
+    needs_fixing: false
+
+  - id: L3
+    area: logging-consistency
+    severity: LOW  
+    description: "phi_vault_cli.py uses hardcoded logger name inside function, not module-level"
+    files: ["scripts/security/phi_vault_cli.py"]
+    line: 62
+    needs_fixing: false
+
+  - id: I1
+    area: init-py-audit
+    severity: NONE
+    description: "All 8 __init__.py files are present and correctly structured"
+    needs_fixing: false
+
+  - id: R1
+    area: config-constants
+    severity: NONE
+    description: "All config.CONSTANT references resolve to defined constants — zero undefined"
+    needs_fixing: false
+
+
+open_questions: []
+
+gaps: []

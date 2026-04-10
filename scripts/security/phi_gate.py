@@ -95,7 +95,7 @@ class PHIGateResult:
 
 def _normalize_threshold(threshold: float) -> float:
     """Validate and normalize the Presidio score threshold."""
-    if not isinstance(threshold, (int, float)):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
+    if not isinstance(threshold, int | float):  # type: ignore[reportUnnecessaryIsinstance]  # runtime guard
         raise PHIGateConfigError("threshold must be numeric")
     value = float(threshold)
     if not 0.0 <= value <= 1.0:

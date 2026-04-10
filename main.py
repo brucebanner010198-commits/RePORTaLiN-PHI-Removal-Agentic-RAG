@@ -287,7 +287,12 @@ For detailed documentation, see the Sphinx docs or README.md
     parser.add_argument(
         "--build-index",
         action="store_true",
-        help="Build vector DB (Agentic RAG phase 3)",
+        help="Build FAISS + BM25 vector index from the trio bundle",
+    )
+    parser.add_argument(
+        "--chat",
+        action="store_true",
+        help="Start the interactive RAG chat REPL",
     )
 
     # Dataset processing + Bundle
@@ -317,9 +322,29 @@ For detailed documentation, see the Sphinx docs or README.md
 
     args = parser.parse_args()
 
+    if getattr(args, "chat", False):
+        from scripts.rag.cli import run_repl
+
+        log.setup_logger(
+            name=config.LOG_NAME,
+            log_level=logging.DEBUG if args.verbose else logging.INFO,
+            simple_mode=not args.verbose,
+            verbose=args.verbose,
+        )
+        run_repl()
+        return
+
     if getattr(args, "build_index", False):
-        log.warning("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
-        print("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
+        from scripts.vector_db.indexer import build_and_save_index
+
+        log.setup_logger(
+            name=config.LOG_NAME,
+            log_level=logging.DEBUG if args.verbose else logging.INFO,
+            simple_mode=not args.verbose,
+            verbose=args.verbose,
+        )
+        config.ensure_directories()
+        run_step("Build Vector Index", build_and_save_index)
         return
 
     # --build-bundle: dictionary + bundle only, NO dataset processing.
@@ -372,12 +397,6 @@ For detailed documentation, see the Sphinx docs or README.md
     print("=" * 70 + "\n")
 
     force = args.force
-
-    if args.build_index:
-        log.warning(
-            "🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet."
-        )
-        print("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
 
     # ── Step 0: Dictionary Loading ──
     if not args.skip_dictionary:

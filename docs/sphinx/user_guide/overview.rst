@@ -39,8 +39,8 @@ RePORTaLiN follows a multi-stage data processing pipeline for one study:
 3. **Dataset Extraction**: Extract Excel/CSV datasets to JSONL
 4. **PHI Sanitization**: Two-layer sanitization (field-name-aware + regex/Presidio)
 5. **Variable Registry**: Deterministic variable catalog with presence flags
-6. **Chunking**: Structure-aware chunking for downstream retrieval
-7. **Retrieval & RAG**: Grounded Q&A with citations (user provides LLM)
+6. **Chunking & Indexing**: Structure-aware chunking with FAISS + BM25 hybrid index
+7. **Agentic RAG**: 5-node LangGraph agent with grounded Q&A, self-check, and tiered disclosure
 
 Text Chunking
 ~~~~~~~~~~~~~~
@@ -51,20 +51,21 @@ The toolkit includes a text chunking system for:
 * PDF document chunking with section awareness
 * Producing JSONL output for downstream search or LLM ingestion
 
-.. note::
-
-   FAISS indexing and sentence-transformers are planned for a future phase.
-   ``make build-index`` will produce a FAISS ``IndexFlatIP`` index alongside
-   chunked JSONL once implemented.
+The system uses FAISS (dense, MMR diversity) and BM25 (sparse keyword) hybrid
+retrieval, powered by sentence-transformers embeddings.
 
 LLM Integration
 ~~~~~~~~~~~~~~~
 
-RePORTaLiN supports multiple LLM providers through a flexible adapter pattern:
+RePORTaLiN supports multiple LLM providers via ``init_chat_model()``:
 
-* Configurable LLM backends
-* Streaming response support
-* JSON mode for structured extraction
+* **OpenAI** (GPT-4o, GPT-4o-mini)
+* **Anthropic** (Claude)
+* **Google Generative AI** (Gemini)
+* **Ollama** (local models)
+
+Provider and model are configured in ``config/config.yaml`` under ``rag.llm_model``
+and via ``LLM_PROVIDER`` / ``LLM_MODEL`` environment variables.
 
 Use Cases
 ---------
@@ -81,8 +82,12 @@ Project Status
 
 Current Version: |version|
 
-The project is in **single-study mode** with ongoing development of:
+The project is in **single-study mode** with all core components implemented:
 
-* Documentation & stale-reference cleanup (Phase 12A)
-* UI wiring and minor code fixes (Phase 12B)
-* Local production-style validation (Phase 13)
+* Extraction pipeline (dictionary, datasets, PDFs)
+* PHI sanitization with audit reporting
+* Trio bundle consolidation
+* Vector index building (FAISS + BM25)
+* Agentic RAG with 5-node LangGraph agent
+* Self-improvement telemetry
+* Tiered privacy disclosure

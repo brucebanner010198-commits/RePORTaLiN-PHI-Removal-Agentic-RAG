@@ -108,14 +108,6 @@ Keyvault
    :undoc-members:
    :show-inheritance:
 
-Auth Utilities
-~~~~~~~~~~~~~~
-
-.. automodule:: scripts.security.auth_utils
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Utility Modules
 ---------------
 
@@ -130,135 +122,88 @@ Logging System
 Vector Database
 ---------------
 
-.. note::
-
-   The ``scripts.vector_db`` package is **planned for a future phase** and
-   is not yet implemented. The ``automodule`` directives below are commented
-   out until the modules exist.
-
 Clean Chunker
 ~~~~~~~~~~~~~
 
-.. Planned — uncomment when scripts/vector_db/clean_chunker.py exists:
-..
-..    .. automodule:: scripts.vector_db.clean_chunker
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.vector_db.clean_chunker
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-PDF Chunking
-~~~~~~~~~~~~
+Indexer
+~~~~~~~
 
-.. Planned — uncomment when scripts/vector_db/pdf_chunking.py exists:
-..
-..    .. automodule:: scripts.vector_db.pdf_chunking
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
-
-Embedder / Indexing
-~~~~~~~~~~~~~~~~~~~
-
-.. Planned — uncomment when scripts/vector_db/embedder.py exists:
-..
-..    .. automodule:: scripts.vector_db.embedder
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.vector_db.indexer
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 RAG Modules
 -----------
 
-.. note::
+Agent Graph
+~~~~~~~~~~~
 
-   The ``scripts.rag`` package is **planned for a future phase** and is not
-   yet implemented.
+.. automodule:: scripts.rag.agent_graph
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-Evidence Retriever
-~~~~~~~~~~~~~~~~~~
+Agent Prompts
+~~~~~~~~~~~~~
 
-.. Planned — uncomment when scripts/rag/evidence_retriever.py exists:
-..
-..    .. automodule:: scripts.rag.evidence_retriever
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.rag.agent_prompts
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-LLM Modules
------------
+Agent State
+~~~~~~~~~~~
 
-.. note::
+.. automodule:: scripts.rag.agent_state
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-   The ``scripts.llm`` package is **planned for a future phase** and is not
-   yet implemented.
+Agent Tools
+~~~~~~~~~~~
 
-Base Adapter
-~~~~~~~~~~~~
+.. automodule:: scripts.rag.agent_tools
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-.. Planned — uncomment when scripts/llm/base_adapter.py exists:
-..
-..    .. automodule:: scripts.llm.base_adapter
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+Retriever
+~~~~~~~~~
 
-Provider Utilities
-~~~~~~~~~~~~~~~~~~
+.. automodule:: scripts.rag.retriever
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-.. Planned — uncomment when scripts/llm/_provider_utils.py exists:
-..
-..    .. automodule:: scripts.llm._provider_utils
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
-
-LLM Client
+Disclosure
 ~~~~~~~~~~
 
-.. Planned — uncomment when scripts/llm/llm_client.py exists:
-..
-..    .. automodule:: scripts.llm.llm_client
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.rag.disclosure
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-Prompt Pack
-~~~~~~~~~~~
+CLI
+~~~
 
-.. Planned — uncomment when scripts/llm/prompt_pack.py exists:
-..
-..    .. automodule:: scripts.llm.prompt_pack
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.rag.cli
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
-API Modules
------------
+Telemetry
+---------
 
-.. note::
-
-   The ``scripts.api`` package is **planned for a future phase** and is not
-   yet implemented.
-
-FastAPI App
-~~~~~~~~~~~
-
-.. Planned — uncomment when scripts/api/app.py exists:
-..
-..    .. automodule:: scripts.api.app
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
-
-Query Pipeline
-~~~~~~~~~~~~~~
-
-.. Planned — uncomment when scripts/api/query_pipeline.py exists:
-..
-..    .. automodule:: scripts.api.query_pipeline
-..       :members:
-..       :undoc-members:
-..       :show-inheritance:
+.. automodule:: scripts.utils.telemetry
+   :members:
+   :undoc-members:
+   :show-inheritance:
 
 Indices and Tables
 ------------------

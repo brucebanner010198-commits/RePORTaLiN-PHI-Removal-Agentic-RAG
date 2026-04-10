@@ -13,20 +13,13 @@ modular pipeline with clear separation of concerns. The user provides the LLM;
 the system provides study-specific extraction, sanitization, chunking,
 retrieval, and grounded citations.
 
-.. note::
-
-   In the diagram below, components from ``vector_db.*`` through the
-   FastAPI / Streamlit surfaces are **planned for a future phase** and are
-   not yet implemented. The extraction and security layers above them are
-   active.
-
 .. code-block:: text
 
    ┌────────────────────────────────────────────────────────────────────┐
    │                         RePORTaLiN Runtime                        │
    ├────────────────────────────────────────────────────────────────────┤
    │                                                                    │
-   │   Config / Paths / Logging / Version                               │
+   │   Config / Paths / Logging / Version / Telemetry                   │
    │                                                                    │
    │   data/raw/{STUDY_NAME}/                                           │
    │        │                                                           │
@@ -38,23 +31,24 @@ retrieval, and grounded citations.
    │                        security.phi_sanitizer                      │
    │                                   │                                │
    │                                   ▼                                │
+   │                    intake.trio_bundle (consolidate)                 │
+   │                                   │                                │
+   │                                   ▼                                │
    │                      vector_db.clean_chunker                       │
-   │                      vector_db.pdf_chunking                        │
+   │                      vector_db.indexer (FAISS + BM25)              │
    │                                   │                                │
    │                                   ▼                                │
-   │                         vector_db.embedder                         │
+   │                       rag.retriever (hybrid)                       │
    │                                   │                                │
    │                                   ▼                                │
-   │                       rag.evidence_retriever                       │
+   │               rag.agent_graph (LangGraph 5-node)                   │
+   │    understand → retrieve → evaluate → answer → self_check          │
    │                                   │                                │
    │                                   ▼                                │
-   │                        api.query_pipeline                          │
-   │                     ┌──────────────┴──────────────┐                │
-   │                     ▼                             ▼                │
-   │               FastAPI surface                Streamlit UI          │
+   │                       rag.cli (interactive REPL)                   │
    │                                                                    │
    │   output/{STUDY_NAME}/                                             │
-   │      clean/   chunks/   index/   keyvault/                         │
+   │      trio_bundle/  vector_db/  telemetry/  audit/  keyvault/       │
    │                                                                    │
    └────────────────────────────────────────────────────────────────────┘
 
@@ -163,7 +157,7 @@ retrieval, indexing, or LLM-facing use.
 * **Phase 1–2** — File exclusion and column drops for high-risk data
 * **Phase 3** — Sequential tokenization (subject IDs → ``SUBJ-0001``)
 * **Phase 4** — Field-name-aware pseudonymization for structured fields
-* **Phase 5** — Date jittering, age capping, DOB/mortality masking
+* **Phase 5** — Date drop, age capping (90+), DOB/mortality masking
 * **Phase 6** — Regex + optional Presidio sweep for remaining free-text
 * **Keyvault** for encrypted mapping storage
 * **Audit output** for counts, hashes, and run metadata
@@ -179,136 +173,73 @@ retrieval, indexing, or LLM-facing use.
 Supporting Services
 -------------------
 
-.. note::
-
-   The modules described in this section (Vector Database, RAG Retrieval,
-   and LLM layers) are **planned for a future phase** and are not yet
-   implemented. The architecture below reflects the intended design.
-
 Vector Database Layer
 ~~~~~~~~~~~~~~~~~~~~~
 
 **Primary location:** ``scripts/vector_db/``
 
-**Purpose:** Convert clean JSONL into retrieval-ready chunks, embeddings, and
-FAISS indexes.
+**Purpose:** Convert trio bundle JSONL into retrieval-ready chunks and hybrid
+indices (FAISS dense + BM25 sparse).
 
 **Key modules:**
 
-* ``clean_chunker.py``: chunk clean JSONL for indexing
-* ``pdf_chunking.py``: chunk PDF-derived text with structure-aware behavior
-* ``embedder.py``: build embeddings and FAISS indexes
+* ``clean_chunker.py``: trio bundle → LangChain Document objects with contextual prefixes
+* ``indexer.py``: build, persist, and load FAISS + BM25 indices with atomic directory swap
 
 **Architecture:**
 
 .. code-block:: text
 
-   clean JSONL
+   trio_bundle JSONL + JSON + dictionary
         │
         ▼
-   chunkers
+   clean_chunker (RecursiveCharacterTextSplitter)
         │
         ▼
-   chunk JSONL
+   LangChain Documents with contextual prefixes
         │
         ▼
-   embedder / FAISS index build
+   indexer (HuggingFaceEmbeddings → FAISS + BM25)
         │
         ▼
-   output/{STUDY_NAME}/index/
+   output/{STUDY_NAME}/vector_db/
 
-**Purpose of FAISS:** FAISS is a library for efficient similarity search over
-dense vectors and supports exact and approximate index structures for vector
-retrieval. citeturn259945search2
-
-RAG Retrieval Layer
-~~~~~~~~~~~~~~~~~~~
-
-**Location:** ``scripts/rag/evidence_retriever.py``
-
-**Purpose:** Retrieve relevant clean evidence chunks from the FAISS-backed index
-for use in grounded question answering.
-
-**Responsibilities:**
-
-* search embedded chunk space
-* return chunk text plus provenance
-* support answer citation and evidence display
-
-LLM Layer
-~~~~~~~~~
-
-**Primary location:** ``scripts/llm/``
-
-**Purpose:** Abstract LLM provider interactions behind a unified adapter surface.
-
-**Key modules:**
-
-* ``base_adapter.py``: adapter interface and shared behavior
-* ``prompt_pack.py``: system and user prompt assembly
-* provider-specific adapter implementations: runtime-provider surface
-
-**Design intent:** strategy-style provider swapping without rewriting the query pipeline.
-
-Application Surfaces
---------------------
-
-.. note::
-
-   The application surfaces described below (FastAPI and Streamlit) are
-   **planned for a future phase** and are not yet implemented.
-
-FastAPI Surface
+RAG Agent Layer
 ~~~~~~~~~~~~~~~
 
-**Primary location:** ``scripts/api/``
+**Primary location:** ``scripts/rag/``
+
+**Purpose:** 5-node LangGraph agent for grounded question answering with
+hallucination detection and tiered privacy disclosure.
 
 **Key modules:**
 
-* ``app.py``: FastAPI application surface
-* ``query_pipeline.py``: query orchestration
+* ``agent_graph.py``: LangGraph state graph (understand → retrieve → evaluate → answer → self_check)
+* ``agent_prompts.py``: system and node prompt templates
+* ``agent_state.py``: TypedDict state definitions
+* ``agent_tools.py``: zone-guarded tool registry
+* ``retriever.py``: hybrid FAISS (MMR) + BM25 ensemble retriever
+* ``disclosure.py``: 3-tier privacy disclosure (availability, age-cap, PHI methodology)
+* ``cli.py``: interactive REPL with feedback commands
 
-**Responsibilities:**
+**LLM provider:** configured via ``config.LLM_PROVIDER`` and ``config.LLM_MODEL``,
+using ``langchain.chat_models.init_chat_model()`` for provider-agnostic initialization.
+Supports OpenAI, Anthropic, Google Generative AI, and Ollama.
 
-* accept study-scoped questions
-* run question-time PHI gating
-* retrieve clean evidence
-* run evidence-time PHI gating
-* invoke the selected LLM adapter
-* validate returned variables and suggestions
-* return grounded answer payloads
+Telemetry
+~~~~~~~~~
 
-Streamlit Surface
-~~~~~~~~~~~~~~~~~
+**Primary location:** ``scripts/utils/telemetry.py``
 
-**Primary location:** ``app/``
-
-**Key modules:**
-
-* ``app/main.py``: entrypoint and page routing
-* ``app/pages/chat_page.py``: API-backed chat surface
-* ``app/pages/variables_page.py``: API-backed variable search/detail surface
-* ``app/pages/settings.py``: session-scoped provider settings
-* ``app/pages/login.py``: login page
-* ``app/components/auth.py``: centralized local auth/session logic
-* ``app/components/session_state.py``: session-state management
-* ``app/components/export.py``: session export helpers
-
-**Important boundary rule:** Streamlit pages do not read raw study files directly;
-they interact through the API or centralized session helpers.
+**Purpose:** PHI-masked event logging for agent observability. Implements
+``BaseCallbackHandler`` for LangChain/LangGraph integration. Events are
+appended atomically in JSONL format.
 
 Data Flow
 ---------
 
 End-to-End Runtime Flow
 ~~~~~~~~~~~~~~~~~~~~~~~
-
-.. note::
-
-   The lower portion of this diagram (FAISS retrieval, query pipeline, LLM,
-   FastAPI, and Streamlit UI) represents the **planned Phase 3 architecture**
-   and is not yet implemented. The extraction and sanitization stages above
-   are active.
 
 .. code-block:: text
 
@@ -323,17 +254,18 @@ End-to-End Runtime Flow
                                                                         ▼
                                        output/{STUDY_NAME}/trio_bundle/...
                                                                         │
-                                       registry / schema / chunking / index  (planned)
-                                                                        │
+                                         vector_db.clean_chunker        │
+                                         vector_db.indexer (FAISS+BM25) │
                                                                         ▼
-                                                 FAISS-backed retrieval layer  (planned)
-                                                                        │
-                                                                        ▼
-                                                      query_pipeline / LLM  (planned)
-                                                                        │
-                                       ┌────────────────────────────────┴───────┐
-                                       ▼                                        ▼
-                                  FastAPI response  (planned)          Streamlit UI  (planned)
+                                              rag.retriever (hybrid)
+                                                        │
+                                                        ▼
+                                         rag.agent_graph (LangGraph)
+                                  understand → retrieve → evaluate
+                                          → answer → self_check
+                                                        │
+                                                        ▼
+                                              rag.cli (REPL)
 
 Security Boundaries
 -------------------
@@ -412,8 +344,11 @@ Core Libraries
 Retrieval / Indexing
 ~~~~~~~~~~~~~~~~~~~~
 
-* **FAISS**: dense-vector similarity search and indexing citeturn259945search2
-* embedding model/runtime: configured through the active vector DB layer
+* **FAISS** (faiss-cpu): dense-vector similarity search with MMR diversity
+* **rank-bm25**: sparse keyword retrieval
+* **sentence-transformers**: HuggingFace embedding models
+* **LangChain**: orchestration framework (core, community, provider packages)
+* **LangGraph**: stateful agent graph with 5 nodes
 
 Documentation / Developer Tooling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -445,9 +380,10 @@ Expected processed tree:
 .. code-block:: text
 
    output/{STUDY_NAME}/
-   ├── clean/
-   ├── chunks/
-   ├── index/
+   ├── trio_bundle/
+   ├── vector_db/
+   ├── telemetry/
+   ├── audit/
    └── keyvault/
 
 Resource Notes

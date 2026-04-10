@@ -19,7 +19,6 @@ from .phi_gate import PHIGateConfigError, PHIGateResult, phi_gate_check
 from .phi_rules import (
     AGE_CAP_LABEL,
     AGE_CAP_THRESHOLD,
-    DATE_JITTER_DAYS,
     FACILITY_GENERALIZATION,
     MARITAL_GENERALIZATION,
     SUPPORTED_JURISDICTIONS,
@@ -51,7 +50,6 @@ from .vault import Keyvault, KeyvaultError
 __all__ = [
     "AGE_CAP_LABEL",
     "AGE_CAP_THRESHOLD",
-    "DATE_JITTER_DAYS",
     "FACILITY_GENERALIZATION",
     "MARITAL_GENERALIZATION",
     "SUPPORTED_JURISDICTIONS",

@@ -266,7 +266,7 @@ def clean_record_for_json(record: dict[str, Any]) -> dict[str, Any]:
     for key, value in record.items():
         if pd.isna(value):
             cleaned[key] = None
-        elif isinstance(value, (bool, np.bool_)):
+        elif isinstance(value, bool | np.bool_):
             cleaned[key] = bool(value)  # type: ignore[arg-type]  # np.bool_ is bool-compatible
         elif isinstance(value, np.integer):
             cleaned[key] = value.item()
@@ -744,12 +744,12 @@ def extract_datasets_to_session_tmp(
 
     # --- summary ---
     trio_dest = Path(config.TRIO_DATASETS_DIR)
-    print("\nDataset extraction complete:")
-    print(f"  ✓ {total_records} total records extracted")
-    print(f"  ✓ {files_created}/{len(files)} files processed")
-    print(f"  → Sanitized output will be written to: {trio_dest}")
+    log.info("Dataset extraction complete:")
+    log.info("  %d total records extracted", total_records)
+    log.info("  %d/%d files processed", files_created, len(files))
+    log.info("  Sanitized output will be written to: %s", trio_dest)
     if errors:
-        print(f"  ✗ {len(errors)} errors")
+        log.warning("  %d errors", len(errors))
 
     log.info(
         f"[DATASET EXTRACTION] study={_study} files={len(files)} created={files_created} "
@@ -770,7 +770,7 @@ def extract_datasets_to_session_tmp(
 
 def _error_result(msg: str, start: float) -> ExtractionResult:
     """Return a failed-extraction result dict."""
-    print(f"ERROR: {msg}")
+    log.error("ERROR: %s", msg)
     return ExtractionResult(
         files_found=0,
         files_created=0,
@@ -850,7 +850,7 @@ def process_datasets(*, debug: bool = False) -> dict[str, Any]:
 
     if debug:
         result["temp_dir"] = str(temp_dir)
-        print(f"  🐛 Debug mode: raw JSONL preserved at {temp_dir}")
+        log.debug("Debug mode: raw JSONL preserved at %s", temp_dir)
         return result
 
     # Phase 2: Sanitize
@@ -945,76 +945,74 @@ if __name__ == "__main__":
         )
 
         _debug_output = Path(config.TMP_DIR) / "dataset_extractions"
-        print("=" * 70)
-        print("  ⚠  DEBUG MODE — dataset extraction")
-        print(f"  Study:   {config.STUDY_NAME}")
-        print(f"  Source:  {config.DATASETS_DIR}")
-        print(f"  Output:  {_debug_output}")
+        log.info("=" * 70)
+        log.info("  DEBUG MODE — dataset extraction")
+        log.info("  Study:   %s", config.STUDY_NAME)
+        log.info("  Source:  %s", config.DATASETS_DIR)
+        log.info("  Output:  %s", _debug_output)
         if _args.verbose:
-            print("  Log:     VERBOSE (DEBUG level)")
+            log.info("  Log:     VERBOSE (DEBUG level)")
         else:
-            print("  Log:     SIMPLE  (INFO level, use -v for verbose)")
-        print("=" * 70)
-        print()
+            log.info("  Log:     SIMPLE  (INFO level, use -v for verbose)")
+        log.info("=" * 70)
 
         result = extract_datasets_to_session_tmp(output_dir=str(_debug_output))
 
         # ── Summary ──
-        print()
-        print("─" * 70)
-        print("  EXTRACTION SUMMARY")
-        print("─" * 70)
-        print(f"  Files found:   {result['files_found']}")
-        print(f"  Files created: {result['files_created']}")
-        print(f"  Total records: {result['total_records']}")
-        print(f"  Errors:        {len(result['errors'])}")
-        print(f"  Time:          {result['processing_time']:.1f}s")
-        print(f"  Output dir:    {result['output_dir']}")
+        log.info("─" * 70)
+        log.info("  EXTRACTION SUMMARY")
+        log.info("─" * 70)
+        log.info("  Files found:   %s", result['files_found'])
+        log.info("  Files created: %s", result['files_created'])
+        log.info("  Total records: %s", result['total_records'])
+        log.info("  Errors:        %s", len(result['errors']))
+        log.info("  Time:          %.1fs", result['processing_time'])
+        log.info("  Output dir:    %s", result['output_dir'])
 
         if result["errors"]:
-            print("\n  ⚠ ERRORS:")
+            log.warning("  ERRORS:")
             for err in result["errors"]:
-                print(f"    • {err}")
+                log.warning("    • %s", err)
 
         # ── File listing ──
         d = _debug_output / ORIGINAL_OUTPUT_DIR
         if d.exists():
             files = sorted(d.glob(f"*{JSONL_FILE_EXTENSION}"))
             total_lines = 0
-            print(f"\n  {ORIGINAL_OUTPUT_DIR}/ ({len(files)} files):")
-            print(f"  {'File':<45s} {'Records':>8s}  {'Size':>10s}")
-            print(f"  {'─' * 45} {'─' * 8}  {'─' * 10}")
+            log.info("  %s/ (%d files):", ORIGINAL_OUTPUT_DIR, len(files))
+            log.info("  %-45s %8s  %10s", "File", "Records", "Size")
+            log.info("  %s %s  %s", "─" * 45, "─" * 8, "─" * 10)
             for f in files:
                 with open(f, encoding=FILE_ENCODING) as fh:
                     lines = sum(1 for _ in fh)
                 total_lines += lines
                 size_kb = f.stat().st_size / 1024
-                print(f"  {f.name:<45s} {lines:>8,}  {size_kb:>8.1f} KB")
-            print(f"  {'─' * 45} {'─' * 8}  {'─' * 10}")
-            print(f"  {'TOTAL':<45s} {total_lines:>8,}")
+                log.info("  %-45s %8s  %8.1f KB", f.name, f"{lines:,}", size_kb)
+            log.info("  %s %s  %s", "─" * 45, "─" * 8, "─" * 10)
+            log.info("  %-45s %8s", "TOTAL", f"{total_lines:,}")
 
         # ── Verify no cleaned/ dir was created ──
         cleaned_dir = _debug_output / "cleaned"
         if cleaned_dir.exists():
-            print("\n  ⚠ WARNING: cleaned/ directory exists — should NOT be in temp workspace!")
+            log.warning("  cleaned/ directory exists — should NOT be in temp workspace!")
         else:
-            print("\n  ✓ No cleaned/ directory in temp workspace (correct)")
+            log.info("  No cleaned/ directory in temp workspace (correct)")
 
         # ── Verify SENSITIVE marker ──
         marker = _debug_output / SENSITIVE_MARKER_NAME
         if marker.exists():
-            print(f"  ✓ {SENSITIVE_MARKER_NAME} present")
+            log.info("  %s present", SENSITIVE_MARKER_NAME)
         else:
-            print(f"  ⚠ {SENSITIVE_MARKER_NAME} missing!")
+            log.warning("  %s missing!", SENSITIVE_MARKER_NAME)
 
-        print("─" * 70)
+        log.info("─" * 70)
 
         if result["errors"]:
             sys.exit(1)
         sys.exit(0)
     except KeyboardInterrupt:
-        print("\n⚠ Extraction cancelled by user")
+        log.warning("Extraction cancelled by user")
         sys.exit(130)
     except Exception as e:
-        print(f"\n✗ Fatal error: {e}")
+        log.error("Fatal error: %s", e, exc_info=True)
         sys.exit(1)

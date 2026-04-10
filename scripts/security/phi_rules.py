@@ -11,7 +11,7 @@ Variable classification (per user requirements, 2026-04-01):
     │ Birthdate / DOB                 │ Direct   │ **drop** (column removed)  │
     │ Subject ID                      │ Direct   │ tokenize (SUBJ-0001)       │
     │ Family / Facility ID            │ Indirect │ tokenize (FAM-0001)        │
-    │ Date of visit / any date        │ Indirect │ jitter ±15 days            │
+    │ Date of visit / any date        │ Indirect │ **drop** (column removed)  │
     │ Name (patient/staff/any)        │ Direct   │ **drop** (column removed)  │
     │ Relative / guardian name        │ Direct   │ **drop** (column removed)  │
     │ Person initials (XX_INIT)       │ Direct   │ **drop** (column removed)  │
@@ -43,7 +43,6 @@ Actions:
     "pseudo"            Deterministic pseudonym: [LABEL-A1B2C3D4].
     "tokenize"          Sequential token: SUBJ-0001, SUBJ-0002, …
     "tokenize_family"   Sequential token: FAM-0001, FAM-0002, …
-    "jitter"            ± DATE_JITTER_DAYS per subject (deterministic).
     "cap"               Cap numeric age > AGE_CAP_THRESHOLD → AGE_CAP_LABEL.
     "generalize"        Map to broad category (sanitizer implements mapping).
     "suppress_small_cell"  Cap extreme counts that risk re-identification.
@@ -67,7 +66,6 @@ __all__ = [
     "COMMON_FIRST_NAMES",
     "COMMON_FIRST_NAMES_ENGLISH",
     "COMMON_FIRST_NAMES_INDIAN",
-    "DATE_JITTER_DAYS",
     "DMY_VARIABLES",
     "FACILITY_GENERALIZATION",
     "MARITAL_GENERALIZATION",
@@ -100,9 +98,6 @@ class PHIRulesError(ValueError):
 # ============================================================================
 # Global de-identification parameters
 # ============================================================================
-
-DATE_JITTER_DAYS: int = 15
-"""Maximum ± days for per-subject deterministic date jitter."""
 
 AGE_CAP_THRESHOLD: int = 89
 """Ages strictly above this value are capped."""
@@ -440,7 +435,7 @@ _COMMON_FIELD_RULES: FieldRuleList = [
     # ── Specimen tracking timestamps → drop ──
     (re.compile(r"(?:LINTIM|LOUTTIM|REPOSINTIM|COLLTIM)$", re.I), "SPECIMEN_TIMESTAMP", "drop"),
     (re.compile(r"^ST_RESPOSINDAT$", re.I), "SPECIMEN_TIMESTAMP", "drop"),
-    # ── Clinical dates → jitter ──
+    # ── Clinical dates → drop ──
     (
         re.compile(
             r"(?:VISDAT|ICFDT|COMPDAT|COMPDTE|TBTXDT|ENRDT|SCRDT|RANDDT|ONSDT|ENDDT"
@@ -461,14 +456,14 @@ _COMMON_FIELD_RULES: FieldRuleList = [
             re.I,
         ),
         "DATE_CLINICAL",
-        "jitter",
+        "drop",
     ),
     # Generic date-suffix patterns (catch-all for any field ending in DAT/DATE/DT)
-    (re.compile(r"(?:_?DAT\d*$|_DT$|DATE\d*$|_date$)", re.I), "DATE_CLINICAL", "jitter"),
-    (re.compile(r"^TST_DAT\d+$", re.I), "DATE_CLINICAL", "jitter"),
-    (re.compile(r"^TST_ENDAT\d+$", re.I), "DATE_CLINICAL", "jitter"),
+    (re.compile(r"(?:_?DAT\d*$|_DT$|DATE\d*$|_date$)", re.I), "DATE_CLINICAL", "drop"),
+    (re.compile(r"^TST_DAT\d+$", re.I), "DATE_CLINICAL", "drop"),
+    (re.compile(r"^TST_ENDAT\d+$", re.I), "DATE_CLINICAL", "drop"),
     # DATND suffix — date fields with "not done" variant (still dates when populated)
-    (re.compile(r"DATND\d*$", re.I), "DATE_CLINICAL", "jitter"),
+    (re.compile(r"DATND\d*$", re.I), "DATE_CLINICAL", "drop"),
     # ── Clinical time fields → keep (time-of-day for specimen collection) ──
     # SC_BLDTIM, CX_MBTIM, CX_STTIM, etc. — time-of-day only (HH:MM or HHMM)
     # Comprehensive pattern: any field ending in TIM, TIMA, TIMB, TIME, TMON

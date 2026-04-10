@@ -195,7 +195,7 @@ def validate_paths(
     Raises:
         ZoneViolationError: on first violation found.
     """
-    if isinstance(paths, (str, Path)):
+    if isinstance(paths, str | Path):
         raise TypeError("paths must be a sequence of path values, not a single path")
     for p in paths:
         if deny_raw:

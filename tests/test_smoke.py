@@ -70,29 +70,6 @@ def test_parse_date_invalid_returns_none() -> None:
     assert parse_date("   ") is None
 
 
-def test_jitter_date_iso() -> None:
-    """jitter_date shifts an ISO date by the expected number of days."""
-    from scripts.extraction.io.clinical_dates import jitter_date
-
-    result = jitter_date("2014-07-28", 5)
-    assert result == "2014-08-02"
-
-
-def test_jitter_date_slash() -> None:
-    """jitter_date shifts a slash-delimited date and preserves M/D/YYYY output."""
-    from scripts.extraction.io.clinical_dates import jitter_date
-
-    result = jitter_date("7/28/2014", 1)
-    assert result == "7/29/2014"
-
-
-def test_jitter_date_invalid_returns_none() -> None:
-    """jitter_date returns None for unparseable input."""
-    from scripts.extraction.io.clinical_dates import jitter_date
-
-    assert jitter_date("not-a-date", 5) is None
-
-
 def test_value_looks_like_date() -> None:
     """value_looks_like_date correctly identifies date-like strings."""
     from scripts.extraction.io.clinical_dates import value_looks_like_date
@@ -122,11 +99,9 @@ def test_phi_rules_constants() -> None:
     from scripts.security.phi_rules import (
         AGE_CAP_LABEL,
         AGE_CAP_THRESHOLD,
-        DATE_JITTER_DAYS,
         SUPPORTED_JURISDICTIONS,
     )
 
-    assert isinstance(DATE_JITTER_DAYS, int) and DATE_JITTER_DAYS > 0
     assert isinstance(AGE_CAP_THRESHOLD, int) and AGE_CAP_THRESHOLD > 0
     assert isinstance(AGE_CAP_LABEL, str) and AGE_CAP_LABEL
     assert "IN" in SUPPORTED_JURISDICTIONS

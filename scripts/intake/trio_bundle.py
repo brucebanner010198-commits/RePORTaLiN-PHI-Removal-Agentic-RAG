@@ -39,7 +39,7 @@ from scripts.extraction.io import atomic_write_jsonl
 from scripts.extraction.io.jsonl_reader import JSONLParseError, load_json_object_line
 from scripts.security.secure_env import assert_not_raw, assert_output_zone
 
-logger = logging.getLogger(config.LOG_NAME)
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "TrioBundleError",

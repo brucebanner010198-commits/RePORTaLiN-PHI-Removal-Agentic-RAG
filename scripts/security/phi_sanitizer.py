@@ -11,9 +11,7 @@ Complete de-identification pipeline for clinical research data:
 4. **Sequential tokenization** — replace subject IDs with sequential tokens
    (SUBJ-0001, SUBJ-0002, …) and family/facility IDs with a separate
    sequential series (FAM-0001, FAM-0002, …).
-5. **Date jittering** — shift clinical dates by ±N days (deterministic per
-   subject), with spurious midnight timestamps stripped from output.
-6. **Age capping** — cap ages >89 → "90+".
+5. **Age capping** — cap ages >89 → "90+".
 7. **Small-cell suppression** — cap household contact counts to prevent
    re-identification via unique household demographics.
 8. **DOB / death-date drop** — entire column removed (HIPAA Safe Harbor
@@ -50,15 +48,11 @@ from pathlib import Path
 from typing import Any, cast
 
 from scripts.extraction.io.clinical_dates import (
-    jitter_date as _io_jitter_date,
-)
-from scripts.extraction.io.clinical_dates import (
     value_looks_like_date as _value_looks_like_date,
 )
 from scripts.security.phi_rules import (
     AGE_CAP_LABEL,
     AGE_CAP_THRESHOLD,
-    DATE_JITTER_DAYS,
     FACILITY_GENERALIZATION,
     MARITAL_GENERALIZATION,
     get_all_patterns,
@@ -170,40 +164,6 @@ def _field_action(
         if pattern.search(field_name):
             return category, action
     return None
-
-
-# ============================================================================
-# Date jittering — deterministic per-subject ±N day shift
-# ============================================================================
-# All date format parsing, M/D vs D/M resolution, jittering, and masking
-# are delegated to scripts.extraction.io.clinical_dates.  The sanitizer only
-# owns the subject-specific salt → jitter-days computation.
-
-
-def _compute_jitter_days(subject_id: str, salt: str, max_days: int = DATE_JITTER_DAYS) -> int:
-    """Compute a deterministic jitter offset in [-max_days, +max_days] for a subject.
-
-    The same (subject_id, salt) pair always produces the same offset, ensuring
-    all dates for a given subject are shifted by the same amount.
-    """
-    h = hashlib.sha256(f"{salt}:jitter:{subject_id}".encode()).hexdigest()
-    # Use first 8 hex chars → 32-bit integer → map to [-max_days, +max_days]
-    raw = int(h[:8], 16)
-    offset = (raw % (2 * max_days + 1)) - max_days
-    return offset
-
-
-def _jitter_date(value: str, jitter_days: int, *, field_name: str | None = None) -> str:
-    """Apply a day offset to a date/datetime string. Returns jittered string.
-
-    Delegates to :func:`scripts.extraction.io.clinical_dates.jitter_date` for
-    format-aware parsing (including per-variable M/D vs D/M resolution).
-    Falls back to pseudonymization if the value cannot be parsed.
-    """
-    result = _io_jitter_date(value, jitter_days, field_name=field_name)
-    if result is not None:
-        return result
-    return _pseudo(value.strip(), "DATE_UNPARSED", "fallback")
 
 
 def _cap_age(
@@ -431,7 +391,6 @@ def _sanitize_record(
     drop_patterns: list[re.Pattern[str]] | None = None,
     subject_tokenizer: _SequentialTokenizer | None = None,
     family_tokenizer: _SequentialTokenizer | None = None,
-    jitter_days: int | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, str]], list[str]]:
     """Sanitize all values in a record using multi-layer de-identification.
 
@@ -443,13 +402,12 @@ def _sanitize_record(
       1.  Sequential tokenization: subject IDs → SUBJ-0001, SUBJ-0002.
       1b. Family/facility tokenization: FID → FAM-0001, FAM-0002.
       1c. Small-cell suppression: cap contact/household counts at threshold.
-      2.  Date jittering: clinical dates shifted by ±N days (deterministic).
-      3.  Age capping: ages >89 → "90+".
-      4.  Column drop for DOB, death dates, redundant IDs, timestamps, etc.
-      4b. Generalize: marital status, facility type → broad categories.
-      6.  Pseudonymize: names, lab IDs.
-      7.  Keep as-is (clinical indicators).
-      8.  Regex / Presidio text sweep: catch remaining free-text PHI.
+      2.  Age capping: ages >89 → "90+".
+      3.  Column drop for DOB, death dates, clinical dates, timestamps, etc.
+      3b. Generalize: marital status, facility type → broad categories.
+      4.  Pseudonymize: names, lab IDs.
+      5.  Keep as-is (clinical indicators).
+      6.  Regex / Presidio text sweep: catch remaining free-text PHI.
     """
     rules = field_rules if field_rules is not None else get_field_rules(_DEFAULT_JURISDICTION)
     patterns = phi_patterns if phi_patterns is not None else get_all_patterns(_DEFAULT_JURISDICTION)
@@ -494,7 +452,6 @@ def _sanitize_record(
                 drop_patterns=drops,
                 subject_tokenizer=subject_tokenizer,
                 family_tokenizer=family_tokenizer,
-                jitter_days=jitter_days,
             )
             sanitized[key] = inner
             all_findings.extend(findings)
@@ -579,33 +536,7 @@ def _sanitize_record(
                     sanitized[key] = val
                 continue
 
-            # --- Layer 2: Date jittering ---
-            if action == "jitter":
-                # Stringify non-string values (e.g. integer-encoded dates like 27092017)
-                str_val = str(val).strip() if val is not None else ""
-                if str_val and jitter_days is not None:
-                    jittered = _jitter_date(str_val, jitter_days, field_name=key)
-                    all_findings.append(
-                        {
-                            "category": phi_cat,
-                            "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
-                        }
-                    )
-                    sanitized[key] = jittered
-                elif str_val:
-                    # No jitter available (no subject ID) — pseudonymize as fallback
-                    all_findings.append(
-                        {
-                            "category": phi_cat,
-                            "original_hash": hashlib.sha256(str_val.encode()).hexdigest()[:12],
-                        }
-                    )
-                    sanitized[key] = _pseudo(str_val, phi_cat, salt)
-                else:
-                    sanitized[key] = val
-                continue
-
-            # --- Layer 3: Age capping ---
+            # --- Layer 2: Age capping ---
             if action == "cap":
                 age_capped = _cap_age(val)
                 if age_capped != val:
@@ -669,8 +600,7 @@ def _sanitize_record(
             continue
 
         # Check if value looks like a date even if field name wasn't matched.
-        # Jitter if possible (preserves clinical utility), pseudo only as
-        # last resort when no subject-specific jitter offset is available.
+        # Pseudonymize to prevent date leakage.
         if _value_looks_like_date(val):
             all_findings.append(
                 {
@@ -678,10 +608,7 @@ def _sanitize_record(
                     "original_hash": hashlib.sha256(val.encode()).hexdigest()[:12],
                 }
             )
-            if jitter_days is not None:
-                sanitized[key] = _jitter_date(val, jitter_days, field_name=key)
-            else:
-                sanitized[key] = _pseudo(val, "DATE_VALUE", salt)
+            sanitized[key] = _pseudo(val, "DATE_VALUE", salt)
             continue
 
         # --- Layer 9: Regex + Presidio text-pattern matching ---
@@ -712,7 +639,7 @@ def sanitize_raw_jsonl(
     This is the main entry point for the de-identification pipeline.
 
     Dataset records (under cleaned/ and original/ subdirs) are sanitized
-    through all layers: column drops, sequential tokenization, date jittering,
+    through all layers: column drops, sequential tokenization, date drop,
     age capping, DOB/death-date drop, pseudonymization, and regex sweep.
 
     PDF and dictionary records are forwarded unchanged — they have no PHI.
@@ -821,7 +748,7 @@ def sanitize_raw_jsonl(
         dst = clean_jsonl_dir / clean_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
 
-        # First pass: read all records to discover subject IDs for jitter computation
+        # First pass: read all records for sequential tokenization
         all_records: list[dict[str, Any]] = []
         with open(src, encoding="utf-8") as fh:
             for line in fh:
@@ -830,18 +757,8 @@ def sanitize_raw_jsonl(
                     continue
                 all_records.append(json.loads(line))
 
-        # Pre-compute jitter days per subject using the first SUBJID-like field found
-        subject_id_key = _find_subject_id_key(all_records, run_field_rules)
-
         out_lines: list[str] = []
         for record in all_records:
-            # Determine subject-specific jitter
-            jitter = None
-            if subject_id_key and subject_id_key in record:
-                subj_val = str(record[subject_id_key]).strip()
-                if subj_val:
-                    jitter = _compute_jitter_days(subj_val, run_salt)
-
             record, findings, dropped = _sanitize_record(
                 record,
                 run_salt,
@@ -851,7 +768,6 @@ def sanitize_raw_jsonl(
                 drop_patterns=run_drop_columns,
                 subject_tokenizer=subject_tokenizer,
                 family_tokenizer=family_tokenizer,
-                jitter_days=jitter,
             )
             for col in dropped:
                 columns_dropped_set.add(col)
@@ -919,7 +835,6 @@ def sanitize_raw_jsonl(
         "input_hashes": input_hashes,
         "output_hashes": output_hashes,
         "config": {
-            "date_jitter_max_days": DATE_JITTER_DAYS,
             "age_cap_threshold": AGE_CAP_THRESHOLD,
             "age_cap_label": AGE_CAP_LABEL,
         },
@@ -950,14 +865,13 @@ def sanitize_raw_jsonl(
         jur,
     )
 
-    # Print user-facing summary pointing to trio bundle output
-    print("\nPHI Sanitization complete:")
-    print(f"  ✓ {records_processed} records sanitized across {files_processed} files")
-    print(f"  ✓ {total_redactions} redactions applied, {columns_dropped_total} columns dropped")
-    print(f"  ✓ {subject_tokenizer.count} subjects tokenized")
-    print(f"  → Clean datasets written to: {clean_jsonl_dir / 'datasets'}")
-    print(f"  → Audit report: {audit_path}")
-    print(f"  → Keyvault: {keyvault_dir}")
+    log.info("PHI Sanitization complete:")
+    log.info("  %d records sanitized across %d files", records_processed, files_processed)
+    log.info("  %d redactions applied, %d columns dropped", total_redactions, columns_dropped_total)
+    log.info("  %d subjects tokenized", subject_tokenizer.count)
+    log.info("  Clean datasets written to: %s", clean_jsonl_dir / "datasets")
+    log.info("  Audit report: %s", audit_path)
+    log.info("  Keyvault: %s", keyvault_dir)
 
     phi_audit_event(
         "sanitize_run",
@@ -970,26 +884,3 @@ def sanitize_raw_jsonl(
     )
 
     return audit
-
-
-# ============================================================================
-# Helpers
-# ============================================================================
-
-
-def _find_subject_id_key(
-    records: list[dict[str, Any]],
-    field_rules: list[tuple[re.Pattern[str], str, str]],
-) -> str | None:
-    """Find the first column name that matches a 'tokenize' action (subject ID).
-
-    Scans the first record's keys to find the primary subject identifier.
-    """
-    if not records:
-        return None
-    first = records[0]
-    for key in first:
-        result = _field_action(key, field_rules)
-        if result and result[1] == "tokenize":
-            return key
-    return None

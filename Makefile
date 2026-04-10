@@ -7,6 +7,7 @@
 # One-stop command centre for the entire project lifecycle:
 #   Environment  — sync, version, clean, nuke
 #   Pipeline     — dictionary, process-datasets, bundle
+#   Agentic RAG  — build-index, chat
 #   Quality      — test, lint, typecheck, ci, verify
 #   Docs         — docs
 #
@@ -59,7 +60,7 @@ N := \033[0m
 .PHONY: \
 	help quickstart debug sync version \
 	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
-	index api chat \
+	build-index chat \
 	test lint typecheck security ci verify docs \
 	clean nuke
 
@@ -90,6 +91,10 @@ help:
 	@printf "  $(C)make bundle$(N)           Step 2   — Build Trio bundle (dict + pdf + datasets)\n"
 	@printf "  $(C)make pdf-extract$(N)      Standalone — Extract annotated PDFs → JSON\n"
 	@printf "  $(C)make sanitize$(N)         Step 3   — (alias for extract-datasets)\n"
+	@printf "\n"
+	@printf "$(B)$(G)  Agentic RAG$(N)\n"
+	@printf "  $(C)make build-index$(N)      Build FAISS + BM25 vector index from trio bundle\n"
+	@printf "  $(C)make chat$(N)             Start interactive RAG chat\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Quality$(N)\n"
 
@@ -178,17 +183,17 @@ sanitize:
 
 
 # ═══════════════════════════════════════════════════════════════════════
-# PHASE 3: AGENTIC RAG (Placeholders)
+# AGENTIC RAG
 # ═══════════════════════════════════════════════════════════════════════
 
-index:
-	@printf "$(Y)🚧 Target 'index' is a placeholder for Agentic RAG Phase 3$(N)\n"
-
-api:
-	@printf "$(Y)🚧 Target 'api' is a placeholder for Agentic RAG Phase 3$(N)\n"
+build-index:
+	@printf "$(C)Building vector index (FAISS + BM25)...$(N)\n"
+	@$(PYTHON) main.py --build-index $(VFLAG)
+	@printf "$(G)✓ Vector index built$(N)\n"
 
 chat:
-	@printf "$(Y)🚧 Target 'chat' is a placeholder for Agentic RAG Phase 3$(N)\n"
+	@printf "$(C)Starting interactive RAG chat...$(N)\n"
+	@$(PYTHON) main.py --chat $(VFLAG)
 
 # ═══════════════════════════════════════════════════════════════════════
 # QUALITY
