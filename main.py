@@ -53,7 +53,7 @@ Example:
     >>> # Would display: RePORTaLiN <version>
 
 Notes:
-    - Requires Python 3.13+ for compatibility with dependencies
+    - Requires Python 3.11+ for compatibility with dependencies
     - All data paths are configured in `config.py`
     - Shell completion available if `argcomplete` is installed
     - See README.md and Sphinx docs for detailed setup instructions
@@ -333,15 +333,15 @@ For detailed documentation, see the Sphinx docs or README.md
         args.process_datasets = True
         args.build_bundle = True
 
-    # Set log level and mode: Default = simple mode (INFO, minimal console)
+    # Set log level and mode: Default = simple mode (level from config, minimal console)
     # Only --verbose flag enables DEBUG mode with full console output
     if args.verbose:
         log_level = logging.DEBUG
         simple_mode = False
         verbose = True
     else:
-        # DEFAULT: Simple mode (INFO level, minimal console output)
-        log_level = logging.INFO
+        # DEFAULT: Simple mode (level from config.yaml / env, minimal console output)
+        log_level = getattr(logging, config.LOG_LEVEL.upper(), logging.INFO)
         simple_mode = True
         verbose = False
 

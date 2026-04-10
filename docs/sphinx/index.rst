@@ -4,10 +4,10 @@ RePORTaLiN Documentation
 ========================
 
 **RePORTaLiN** is a single-study, privacy-first, local-first RAG system for
-clinical research data. The current runtime extracts study artifacts, sanitizes
-PHI, builds a deterministic variable registry, chunks clean evidence, builds a
-FAISS index, and serves grounded question answering through FastAPI and
-Streamlit.
+clinical research data.  The current runtime extracts study artifacts (Excel
+datasets, annotated PDFs, data dictionaries), sanitizes PHI through a
+multi-phase de-identification pipeline, and packages the clean outputs into a
+consolidated Trio bundle for downstream retrieval and analysis.
 
 This root page acts as the documentation welcome page and the root of the
 project toctree.

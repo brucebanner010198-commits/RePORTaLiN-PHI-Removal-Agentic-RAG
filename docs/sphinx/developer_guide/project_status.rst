@@ -50,24 +50,34 @@ Extraction, Sanitization, and Registry
 Chunking, Embeddings, and Retrieval
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+.. note::
+
+   The modules listed below are **planned for a future phase** and are not
+   yet implemented.
+
 .. list-table::
    :header-rows: 1
 
    * - Component
      - Location
    * - Clean chunker
-     - ``scripts/vector_db/clean_chunker.py``
+     - ``scripts/vector_db/clean_chunker.py`` *(planned)*
    * - PDF chunking
-     - ``scripts/vector_db/pdf_chunking.py``
+     - ``scripts/vector_db/pdf_chunking.py`` *(planned)*
    * - Embedder (sentence-transformers)
-     - ``scripts/vector_db/embedder.py``
+     - ``scripts/vector_db/embedder.py`` *(planned)*
    * - FAISS index builder
-     - ``scripts/vector_db/embedder.py``
+     - ``scripts/vector_db/embedder.py`` *(planned)*
    * - Evidence retriever
-     - ``scripts/rag/evidence_retriever.py``
+     - ``scripts/rag/evidence_retriever.py`` *(planned)*
 
 Query Pipeline and API
 ~~~~~~~~~~~~~~~~~~~~~~
+
+.. note::
+
+   The modules listed below are **planned for a future phase** and are not
+   yet implemented.
 
 .. list-table::
    :header-rows: 1
@@ -75,14 +85,19 @@ Query Pipeline and API
    * - Component
      - Location
    * - Query pipeline (9-step)
-     - ``scripts/api/query_pipeline.py``
+     - ``scripts/api/query_pipeline.py`` *(planned)*
    * - FastAPI endpoints
-     - ``scripts/api/app.py``
+     - ``scripts/api/app.py`` *(planned)*
    * - Prompt pack
-     - ``scripts/llm/prompt_pack.py``
+     - ``scripts/llm/prompt_pack.py`` *(planned)*
 
 LLM Adapters
 ~~~~~~~~~~~~~
+
+.. note::
+
+   The LLM adapter modules listed below are **planned for a future phase**
+   and are not yet implemented.
 
 .. list-table::
    :header-rows: 1
@@ -90,18 +105,23 @@ LLM Adapters
    * - Provider
      - Location
    * - OpenAI
-     - ``scripts/llm/openai_adapter.py``
+     - ``scripts/llm/openai_adapter.py`` *(planned)*
    * - Anthropic
-     - ``scripts/llm/anthropic_adapter.py``
+     - ``scripts/llm/anthropic_adapter.py`` *(planned)*
    * - Google
-     - ``scripts/llm/google_adapter.py``
+     - ``scripts/llm/google_adapter.py`` *(planned)*
    * - Ollama
-     - ``scripts/llm/ollama_adapter.py``
+     - ``scripts/llm/ollama_adapter.py`` *(planned)*
    * - Adapter factory
-     - ``scripts/llm/adapter_factory.py``
+     - ``scripts/llm/adapter_factory.py`` *(planned)*
 
 Streamlit UI
 ~~~~~~~~~~~~
+
+.. note::
+
+   The Streamlit UI and ``app/`` directory are **planned for a future phase**
+   and are not yet implemented.
 
 .. list-table::
    :header-rows: 1
@@ -109,13 +129,13 @@ Streamlit UI
    * - Page
      - Location
    * - Login
-     - ``app/pages/login.py``
+     - ``app/pages/login.py`` *(planned)*
    * - Chat (API-backed)
-     - ``app/pages/chat_page.py``
+     - ``app/pages/chat_page.py`` *(planned)*
    * - Variables browser
-     - ``app/pages/variables_page.py``
+     - ``app/pages/variables_page.py`` *(planned)*
    * - Settings
-     - ``app/pages/settings.py``
+     - ``app/pages/settings.py`` *(planned)*
 
 Test Counts
 -----------

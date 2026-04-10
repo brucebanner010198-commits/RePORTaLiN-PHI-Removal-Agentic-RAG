@@ -66,13 +66,13 @@ Directory Structure
    ├── fixtures/                      # Test data
    │   ├── golden/
    │   └── trio_min/
-   ├── api/                           # API endpoint tests
-   ├── app/                           # Streamlit UI tests
-   ├── llm/                           # LLM client tests
-   ├── rag/                           # Evidence retriever tests
    ├── security/                      # PHI, zone guard, prompt injection tests
-   ├── variables/                     # Variable registry/matcher tests
-   └── vector_db/                     # Indexing pipeline tests
+   ├── api/                           # API endpoint tests (planned)
+   ├── app/                           # Streamlit UI tests (planned)
+   ├── llm/                           # LLM client tests (planned)
+   ├── rag/                           # Evidence retriever tests (planned)
+   ├── variables/                     # Variable registry/matcher tests (planned)
+   └── vector_db/                     # Indexing pipeline tests (planned)
 
 Naming Conventions
 ~~~~~~~~~~~~~~~~~~

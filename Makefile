@@ -60,7 +60,7 @@ N := \033[0m
 	help quickstart debug sync version \
 	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
 	index api chat \
-	lint typecheck security ci verify docs \
+	test lint typecheck security ci verify docs \
 	clean nuke
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -94,9 +94,10 @@ help:
 	@printf "$(B)$(G)  Quality$(N)\n"
 
 	@printf "  $(C)make lint$(N)             Ruff check + format\n"
+	@printf "  $(C)make test$(N)             Run pytest suite\n"
 	@printf "  $(C)make typecheck$(N)        Run mypy\n"
 	@printf "  $(C)make security$(N)         Run dependency vulnerability audit\n"
-	@printf "  $(C)make ci$(N)               lint → typecheck\n"
+	@printf "  $(C)make ci$(N)               lint → typecheck → test\n"
 	@printf "  $(C)make verify$(N)           Local readiness checks\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Docs$(N)\n"
@@ -193,6 +194,10 @@ chat:
 # QUALITY
 # ═══════════════════════════════════════════════════════════════════════
 
+test:
+	@$(PYTHON) -m pytest tests/ -v --tb=short -q
+	@printf "$(G)✓ Tests passed$(N)\n"
+
 lint:
 	@$(RUFF) check . --fix
 	@$(RUFF) format .
@@ -206,7 +211,7 @@ security:
 	@$(UV) run pip-audit
 	@printf "$(G)✓ Security audit passed$(N)\n"
 
-ci: lint typecheck
+ci: lint typecheck test
 	@printf "$(G)✓ All CI gates passed$(N)\n"
 
 verify:

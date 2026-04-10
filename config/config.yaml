@@ -4,7 +4,7 @@
 
 app:
   name: RePORTaLiN
-  version: "0.14.0-dev"
+  version: "0.14.0"
   mode: user
   log_level: INFO
 
