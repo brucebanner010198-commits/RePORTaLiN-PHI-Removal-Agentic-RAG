@@ -53,7 +53,7 @@ Example:
     >>> # Would display: RePORTaLiN <version>
 
 Notes:
-    - Requires Python 3.13+ for compatibility with dependencies
+    - Requires Python 3.11+ for compatibility with dependencies
     - All data paths are configured in `config.py`
     - Shell completion available if `argcomplete` is installed
     - See README.md and Sphinx docs for detailed setup instructions

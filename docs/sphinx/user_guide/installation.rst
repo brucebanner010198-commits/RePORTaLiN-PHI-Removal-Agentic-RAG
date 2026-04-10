@@ -47,7 +47,7 @@ Or step-by-step:
 .. code-block:: bash
 
    uv sync            # Install all dependencies (creates .venv automatically)
-   make app           # Launch the web application
+   make pipeline      # Run the full data processing pipeline
 
 Required Dependencies
 ~~~~~~~~~~~~~~~~~~~~~
@@ -58,7 +58,7 @@ The main dependencies include:
 * **openpyxl**: Excel file reading/writing
 * **pypdf/pdfplumber**: PDF processing
 * **cryptography**: AES-256-GCM keyvault encryption
-* **streamlit**: Web interface
+* **presidio-analyzer/presidio-anonymizer**: PHI/PII detection
 
 Optional Dependencies
 ~~~~~~~~~~~~~~~~~~~~~
@@ -71,10 +71,22 @@ For development:
 
 This includes:
 
-* pytest: Testing framework
+* ruff: Fast Python linter and formatter
+* mypy: Static type checking
+* pytest: Testing framework (included in dev group)
+* pip-audit: Security vulnerability auditing
+
+For documentation:
+
+.. code-block:: bash
+
+   uv sync --group docs
+
+This includes:
+
 * sphinx: Documentation generation
-* black: Code formatting
-* ruff: Fast Python linter
+* sphinx-rtd-theme: Read the Docs theme
+* sphinx-autodoc-typehints: Type hint rendering
 
 4. Verify Installation
 ~~~~~~~~~~~~~~~~~~~~~~~

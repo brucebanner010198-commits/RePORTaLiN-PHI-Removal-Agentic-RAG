@@ -40,7 +40,7 @@ def _get_env_bool(key: str, default: bool) -> bool:
 try:
     from __version__ import __version__
 except ImportError:
-    __version__ = "0.14.0-dev"
+    __version__ = "0.14.0"
 
 DEFAULT_DATASET_NAME = "Indo-VAP"
 

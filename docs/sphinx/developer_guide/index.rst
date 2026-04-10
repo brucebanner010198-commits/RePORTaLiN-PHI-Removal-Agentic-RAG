@@ -15,13 +15,14 @@ RePORTaLiN is a data pipeline system for processing clinical trial data with AI-
 
 **Key Technologies**:
 
-- Python 3.13+
-- OpenAI/Anthropic/Google/Ollama adapters
-- FAISS + sentence-transformers (vector retrieval)
+- Python 3.11+ (3.13 recommended)
 - pandas, openpyxl (data processing)
 - pypdf, pdfplumber (PDF processing)
-- ruff (linting/formatting), mypy (type checking)
-- uv (package management)
+- presidio-analyzer, presidio-anonymizer (PHI detection)
+- cryptography (encryption/keyvault)
+- ruff (linting/formatting), mypy + Pyright (type checking)
+- uv (package management), hatchling (build backend)
+- Sphinx (documentation)
 
 Contents
 --------
@@ -37,6 +38,7 @@ Contents
    data_extraction_datasets
    data_extraction_pdfs
    operations
+   versioning
    project_status
    contributing
    testing
@@ -55,9 +57,9 @@ Quick Links for Developers
 **Common Development Tasks**
 
 - **Add a new data source**: Modify :py:mod:`scripts.extraction.dataset_pipeline` and update the data dictionary loader
-- **Implement a new LLM adapter**: Extend :py:class:`scripts.llm.base_adapter.LLMAdapter`
-- **Add PHI patterns**: Update :py:mod:`scripts.security.phi_sanitizer`
-- **Customize chunking**: Modify :py:mod:`scripts.vector_db.pdf_chunking` or :py:mod:`scripts.vector_db.clean_chunker`
+- **Add PHI patterns**: Update :py:mod:`scripts.security.phi_rules` (rules) and :py:mod:`scripts.security.phi_sanitizer` (engine)
+- **Extend extraction I/O**: Modify modules under :py:mod:`scripts.extraction.io` (clinical dates, file discovery, JSONL reader)
+- **Update the trio bundle**: Modify :py:mod:`scripts.intake.trio_bundle`
 
 Architecture Principles
 -----------------------
