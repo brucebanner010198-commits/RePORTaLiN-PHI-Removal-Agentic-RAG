@@ -37,17 +37,20 @@ Architecture:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-import tempfile
-import contextlib
 import os
 import re
 import secrets
 import shutil
+import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+
+from tqdm import tqdm
 
 from scripts.extraction.io.clinical_dates import (
     jitter_date as _io_jitter_date,
@@ -103,7 +106,9 @@ _DEFAULT_JURISDICTION: str = _resolve_default_jurisdiction()
 
 def _init_presidio() -> Any:
     try:
-        from presidio_analyzer import AnalyzerEngine
+        from presidio_analyzer import (  # type: ignore[import-untyped,import-not-found]
+            AnalyzerEngine,
+        )
 
         return AnalyzerEngine()
     except Exception:
@@ -772,7 +777,15 @@ def sanitize_raw_jsonl(
         jur,
     )
 
-    for src in jsonl_files:
+    for src in tqdm(
+        jsonl_files,
+        desc="Sanitizing files",
+        unit="file",
+        file=sys.stdout,
+        dynamic_ncols=True,
+        leave=True,
+        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+    ):
         rel = src.relative_to(raw_dir)
 
         # --- File exclusion check ---
@@ -834,7 +847,15 @@ def sanitize_raw_jsonl(
         subject_id_key = _find_subject_id_key(all_records, run_field_rules)
 
         out_lines: list[str] = []
-        for record in all_records:
+        for record in tqdm(
+            all_records,
+            desc=f"  Records: {src.name}",
+            unit="rec",
+            file=sys.stdout,
+            dynamic_ncols=True,
+            leave=False,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+        ):
             # Determine subject-specific jitter
             jitter = None
             if subject_id_key and subject_id_key in record:
@@ -950,14 +971,13 @@ def sanitize_raw_jsonl(
         jur,
     )
 
-    # Print user-facing summary pointing to trio bundle output
-    print("\nPHI Sanitization complete:")
-    print(f"  ✓ {records_processed} records sanitized across {files_processed} files")
-    print(f"  ✓ {total_redactions} redactions applied, {columns_dropped_total} columns dropped")
-    print(f"  ✓ {subject_tokenizer.count} subjects tokenized")
-    print(f"  → Clean datasets written to: {clean_jsonl_dir / 'datasets'}")
-    print(f"  → Audit report: {audit_path}")
-    print(f"  → Keyvault: {keyvault_dir}")
+    log.success("PHI Sanitization complete")
+    log.info("%d records sanitized across %d files", records_processed, files_processed)
+    log.info("%d redactions applied, %d columns dropped", total_redactions, columns_dropped_total)
+    log.info("%d subjects tokenized", subject_tokenizer.count)
+    log.info("Clean datasets → %s", clean_jsonl_dir / "datasets")
+    log.info("Audit report → %s", audit_path)
+    log.info("Keyvault → %s", keyvault_dir)
 
     phi_audit_event(
         "sanitize_run",

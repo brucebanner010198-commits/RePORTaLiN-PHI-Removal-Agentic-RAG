@@ -1,0 +1,603 @@
+plan_id: tqdm-logging-audit
+objective: "Audit tqdm progress bars and logging patterns across all modules"
+focus_area: "tqdm usage, logging quality, progress reporting"
+created_at: "2026-04-09"
+created_by: "gem-researcher"
+status: completed
+
+tldr: |
+  - Gold standard (load_dictionary.py): uses tqdm with desc/unit/bar_format/dynamic_ncols/leave, imports at top-level, outputs to sys.stdout. Logging uses canonical `log.*` functions with stage-level messages, counts, and success/warning summaries.
+  - Only 3 files import tqdm: load_dictionary.py, dataset_pipeline.py, dedup.py. All other long-running modules have ZERO progress bars.
+  - Major gaps: phi_sanitizer.py (processes N files × N records with zero progress), extract_pdf_data.py (manual print-based progress instead of tqdm), trio_bundle.py (collects hundreds of records with no progress).
+  - vector_db/ and rag/ directories do NOT exist in the current workspace — only scripts/{extraction,intake,security,utils} are present.
+  - Logging quality varies: load_dictionary.py and dataset_pipeline.py have excellent logging; phi_sanitizer.py and trio_bundle.py have minimal progress visibility.
+
+research_metadata:
+  methodology: "Hybrid retrieval: grep_search (tqdm imports, progress patterns), read_file (all specified modules), file_search (directory structure)"
+  scope: "All Python modules under scripts/, main.py, config.py"
+  confidence: high
+  coverage: 95  # All specified files read, full tqdm grep, loop pattern grep
+  decision_blockers: 0
+  research_blockers: 0
+
+# ============================================================================
+# SECTION 1: GOLD STANDARD — load_dictionary.py
+# ============================================================================
+
+gold_standard:
+  file: scripts/extraction/load_dictionary.py
+  lines: 462
+
+  tqdm_pattern:
+    import_style: "from tqdm import tqdm  # top-level import, line 31"
+    usage_location: "process_excel_file(), line 275-284"
+    wrapper_pattern: |
+      for sheet_name in tqdm(
+          xls.sheet_names,
+          desc="Processing sheets",
+          unit="sheet",
+          file=sys.stdout,
+          dynamic_ncols=True,
+          leave=True,
+          bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+      ):
+    parameters:
+      desc: '"Processing sheets"'
+      unit: '"sheet"'
+      file: "sys.stdout"
+      dynamic_ncols: "True"
+      leave: "True"
+      bar_format: '"{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]"'
+    nested_bars: "None — single-level only"
+    disable_logic: "None — always enabled"
+    notes: |
+      - Wraps the sheet iteration loop in process_excel_file()
+      - No tqdm in load_study_dictionary() (iterates files without bar)
+      - No tqdm in process_csv_file()
+      - No tqdm in discover_dictionary_files()
+
+  logging_pattern:
+    logger_setup: |
+      import scripts.utils.logging_system as log (aliased as 'log')
+      Uses log.info(), log.debug(), log.warning(), log.error(), log.success()
+      __main__ block: log.setup_logger(name="scripts.extraction.load_dictionary", ...)
+    stage_logging:
+      - "log.info() at entry of each public function with source/output paths"
+      - "log.debug() for internal operations (table splitting, boundary detection)"
+      - "log.info() for discovery counts: 'Discovered N dictionary file(s)'"
+      - "log.info() per file: bullet-point list of discovered filenames"
+      - "log.info() per table save: 'Saved N rows → path'"
+      - "log.warning() for skipped files, empty tables, existing outputs"
+      - "log.error() for failures with full context"
+      - "log.success() at completion of each file and overall"
+    timing: "None — no explicit timing/elapsed tracking"
+    counts: "Row counts per saved table, file counts at discovery"
+    vlog_usage: "None — does not use VerboseLogger"
+
+# ============================================================================
+# SECTION 2: FILE-BY-FILE AUDIT
+# ============================================================================
+
+files_analyzed:
+
+  # --------------------------------------------------------------------------
+  # dataset_pipeline.py
+  # --------------------------------------------------------------------------
+  - file: dataset_pipeline.py
+    path: scripts/extraction/dataset_pipeline.py
+    lines: ~980
+    long_running_operations:
+      - name: "extract_datasets_to_session_tmp()"
+        description: "Iterates over all discovered dataset files, extracting each to JSONL"
+        loop: "for f in tqdm(files, ...)"
+      - name: "extract_single_dataset()"
+        description: "Iterates sheets within a file, then rows within each sheet"
+        loop: "for sheet_name, df in sheets"
+      - name: "_iter_clean_json_rows()"
+        description: "Yields cleaned rows from DataFrame via itertuples()"
+        loop: "for row_idx, row in enumerate(df.itertuples(...))"
+      - name: "process_datasets()"
+        description: "Orchestrates extract → sanitize → cleanup lifecycle"
+        loop: "Sequential function calls, no direct iteration"
+    tqdm_usage:
+      status: PRESENT
+      locations:
+        - line: 735
+          code: 'for f in tqdm(files, desc="Extracting datasets", unit="file", file=sys.stderr):'
+          parameters:
+            desc: '"Extracting datasets"'
+            unit: '"file"'
+            file: "sys.stderr"
+            dynamic_ncols: "NOT SET (missing)"
+            leave: "NOT SET (missing)"
+            bar_format: "NOT SET (missing — uses tqdm default)"
+        - line: 545-548
+          code: |
+            tqdm.write(
+                f"  ✓ {file_path.name} [{sheet_name}] → {count_orig} records ({len(df.columns)} cols)",
+                file=sys.stderr,
+            )
+          description: "Per-file progress message via tqdm.write()"
+      differences_from_gold:
+        - "file=sys.stderr instead of sys.stdout"
+        - "Missing dynamic_ncols=True"
+        - "Missing leave=True"
+        - "Missing custom bar_format"
+        - "No inner progress bar for rows within a file"
+    logging_quality:
+      rating: GOOD
+      details: |
+        - log.info() at discovery and per-file extraction
+        - vlog.timing() per file
+        - Comprehensive extraction summary log at end
+        - tqdm.write() for per-file status
+        - Missing: no per-row progress, no timing for individual sheets
+
+  # --------------------------------------------------------------------------
+  # extract_pdf_data.py
+  # --------------------------------------------------------------------------
+  - file: extract_pdf_data.py
+    path: scripts/extraction/extract_pdf_data.py
+    lines: ~770
+    long_running_operations:
+      - name: "extract_pdfs_to_jsonl()"
+        description: "Iterates over PDF files, sends each to LLM for extraction"
+        loop: "for idx, pdf_path in enumerate(pdf_files, 1)"
+      - name: "clean_existing_jsons()"
+        description: "Iterates over JSON files for dedup + validation"
+        loop: "for fp in json_files (within-file dedup), then cross-form dedup loop"
+      - name: "validate_depends_on()"
+        description: "Iterates JSON files checking broken references"
+        loop: "for fp in json_files, for vn, vd in variables.items()"
+    tqdm_usage:
+      status: ABSENT
+      details: |
+        No tqdm import at all. Uses manual print()-based progress:
+          print(f"  → [{idx}/{len(pdf_files)}] Extracting {pdf_path.name}")
+          print(f"  ⊙ [{idx}/{len(pdf_files)}] Skipping {pdf_path.name} ...")
+        Uses vlog.file_processing() context manager for verbose tree logging.
+    logging_quality:
+      rating: MODERATE
+      details: |
+        - log.info() for provider/model initialization
+        - log.debug() for token counts per PDF
+        - log.warning() for max_tokens truncation
+        - vlog.detail() per file result
+        - Comprehensive summary at end (log.info with all counts)
+        - Missing: no elapsed per-PDF timing in non-verbose mode, no progress bar
+
+  # --------------------------------------------------------------------------
+  # dedup.py
+  # --------------------------------------------------------------------------
+  - file: dedup.py
+    path: scripts/extraction/dedup.py
+    lines: ~400
+    long_running_operations:
+      - name: "clean_duplicate_columns()"
+        description: "Iterates DataFrame columns checking for duplicates"
+        loop: "for col in df.columns"
+      - name: "clean_cross_form_duplicates()"
+        description: "Builds cross-form variable index, identifies and removes duplicates"
+        loop: "Multiple nested loops over form_data and var_index"
+    tqdm_usage:
+      status: MINIMAL
+      details: |
+        - Imports tqdm lazily inside clean_duplicate_columns(): `from tqdm import tqdm as _tqdm`
+        - Only uses _tqdm.write() for console output (NOT as a progress bar wrapper)
+        - Line 132: _tqdm.write(f"    → Removing {len(columns_to_remove)} duplicate column(s): ...")
+        - No actual progress bar wrapping any loop
+      differences_from_gold:
+        - "Lazy import (inside function) instead of top-level"
+        - "Only tqdm.write() for messaging, no tqdm() wrapper for iteration"
+        - "No progress visibility for column comparison operations"
+    logging_quality:
+      rating: GOOD
+      details: |
+        - log.debug() per column comparison result
+        - log.info() for removal summary
+        - vlog.detail() throughout
+        - log.info() for cross-form dedup summary
+        - Good diagnostic context for debugging
+
+  # --------------------------------------------------------------------------
+  # file_io.py
+  # --------------------------------------------------------------------------
+  - file: file_io.py
+    path: scripts/extraction/io/file_io.py
+    lines: ~200
+    long_running_operations:
+      - name: "atomic_write_jsonl()"
+        description: "Iterates over records writing each as a JSON line"
+        loop: "for record in records"
+      - name: "atomic_write_dataframe_jsonl()"
+        description: "Writes entire DataFrame to JSONL"
+        loop: "df.to_json() (internal pandas iteration)"
+    tqdm_usage:
+      status: ABSENT
+      details: "No tqdm import. Pure I/O helpers — progress is caller's responsibility."
+    logging_quality:
+      rating: N/A
+      details: "No logging at all. Pure utility module. Callers handle logging."
+
+  # --------------------------------------------------------------------------
+  # file_discovery.py
+  # --------------------------------------------------------------------------
+  - file: file_discovery.py
+    path: scripts/extraction/io/file_discovery.py
+    lines: ~100
+    long_running_operations:
+      - name: "discover_files()"
+        description: "Iterates directory children filtering by extension"
+        loop: "for child in sorted(ddir.iterdir())"
+    tqdm_usage:
+      status: ABSENT
+      details: "No tqdm. Discovery is typically fast (directory listing)."
+    logging_quality:
+      rating: N/A
+      details: "No logging. Callers (load_dictionary, dataset_pipeline) log discovery results."
+
+  # --------------------------------------------------------------------------
+  # jsonl_reader.py
+  # --------------------------------------------------------------------------
+  - file: jsonl_reader.py
+    path: scripts/extraction/io/jsonl_reader.py
+    lines: ~45
+    long_running_operations: []
+    tqdm_usage:
+      status: ABSENT
+      details: "Single-line parser utility. No iteration responsibility."
+    logging_quality:
+      rating: N/A
+      details: "No logging. Raises JSONLParseError for callers to handle."
+
+  # --------------------------------------------------------------------------
+  # clinical_dates.py
+  # --------------------------------------------------------------------------
+  - file: clinical_dates.py
+    path: scripts/extraction/io/clinical_dates.py
+    lines: ~200
+    long_running_operations: []
+    tqdm_usage:
+      status: ABSENT
+      details: "Pure function module. No loops over collections."
+    logging_quality:
+      rating: N/A
+      details: "No logging. Pure parsing functions."
+
+  # --------------------------------------------------------------------------
+  # phi_sanitizer.py
+  # --------------------------------------------------------------------------
+  - file: phi_sanitizer.py
+    path: scripts/security/phi_sanitizer.py
+    lines: ~1000
+    long_running_operations:
+      - name: "sanitize_raw_jsonl()"
+        description: "Main sanitization entry — iterates ALL JSONL files, then ALL records within each file"
+        loop: |
+          for src in jsonl_files:        # outer: iterate files
+            for line in fh:              # inner: read each record
+            for record in all_records:   # inner: sanitize each record
+        record_count: "~57,000 records across ~44 files (Indo-VAP study)"
+      - name: "_sanitize_record()"
+        description: "Per-record multi-layer sanitization (column drops, tokenize, jitter, cap, pseudo, regex)"
+        loop: "for key, val in record.items()"
+      - name: "_redact_text()"
+        description: "Regex + Presidio sweep per text field (recursive)"
+        loop: "for label, pat in patterns (recursive call after each match)"
+    tqdm_usage:
+      status: ABSENT
+      details: |
+        No tqdm import at all. This is the BIGGEST GAP in the codebase.
+        ~57,000 records processed with:
+          - Zero progress bars
+          - Zero per-file progress indication
+          - Only log.info() at start ("N JSONL file(s) to process") and end (log.success summary)
+          - No visibility into which file is being processed or how many records are done
+    logging_quality:
+      rating: POOR_FOR_PROGRESS
+      details: |
+        - log.info() at start with file count and jurisdiction
+        - log.info() per excluded file
+        - log.success() at completion with full summary
+        - phi_audit_event() at completion
+        - print() summary at end
+        - MISSING: No per-file progress, no record count progress, no timing per file
+        - MISSING: No intermediate progress during potentially long sanitization runs
+
+  # --------------------------------------------------------------------------
+  # phi_gate.py
+  # --------------------------------------------------------------------------
+  - file: phi_gate.py
+    path: scripts/security/phi_gate.py
+    lines: ~210
+    long_running_operations: []
+    tqdm_usage:
+      status: ABSENT
+      details: "Query-time scan — runs on small text inputs. No batch processing."
+    logging_quality:
+      rating: ADEQUATE
+      details: "Uses log.debug() for Presidio availability. phi_audit_event() for each scan."
+
+  # --------------------------------------------------------------------------
+  # trio_bundle.py
+  # --------------------------------------------------------------------------
+  - file: trio_bundle.py
+    path: scripts/intake/trio_bundle.py
+    lines: ~420
+    long_running_operations:
+      - name: "_collect_leg()"
+        description: "Recursively reads all JSONL/JSON files for a leg, parses every line"
+        loop: |
+          for jsonl_path in jsonl_files:
+            for idx, line in enumerate(fh, start=1):
+          (or for JSON: for json_path in json_files)
+      - name: "build_initial_trio_bundle()"
+        description: "Orchestrates collection of 3 legs + sort + dedup check + manifest write"
+        loop: "Calls _collect_leg() 2-3 times, then sort + iterate"
+      - name: "_check_duplicates()"
+        description: "Iterates all records checking for hash collisions"
+        loop: "for rec in records"
+    tqdm_usage:
+      status: ABSENT
+      details: |
+        No tqdm import. Uses standard logging.getLogger() (not the log alias).
+        No progress bars during potentially slow leg collection (hundreds of files).
+    logging_quality:
+      rating: MODERATE
+      details: |
+        - logger.info() per leg collection completion (count + file count)
+        - logger.warning() for duplicate hashes and missing PDF leg
+        - logger.info() for manifest write
+        - MISSING: No per-file progress during leg collection
+        - MISSING: Uses logging.getLogger(config.LOG_NAME) directly instead of
+          `scripts.utils.logging_system as log` alias pattern
+
+  # --------------------------------------------------------------------------
+  # step_cache.py
+  # --------------------------------------------------------------------------
+  - file: step_cache.py
+    path: scripts/utils/step_cache.py
+    lines: ~300
+    long_running_operations:
+      - name: "hash_directory()"
+        description: "Recursively hashes all files in a directory"
+        loop: "for fpath in directory.rglob('*')"
+      - name: "hash_file()"
+        description: "Reads file in 64KB chunks for SHA-256"
+        loop: "while True: buf = fh.read(_BUF_SIZE)"
+    tqdm_usage:
+      status: ABSENT
+      details: |
+        No tqdm. Uses logging.getLogger(__name__) directly.
+        hash_directory() could be slow for large directories but is typically
+        called on input dirs with <50 files.
+    logging_quality:
+      rating: MINIMAL
+      details: |
+        - logger.debug() for cache hit/miss decisions
+        - logger.debug() for manifest save
+        - MISSING: No progress for directory hashing
+        - Uses logging.getLogger(__name__) instead of the canonical log alias
+
+  # --------------------------------------------------------------------------
+  # main.py
+  # --------------------------------------------------------------------------
+  - file: main.py
+    path: main.py
+    lines: ~600
+    long_running_operations:
+      - name: "main()"
+        description: "Orchestrates multi-step pipeline"
+        loop: "Sequential step execution via run_step()"
+      - name: "PDF file copy loop"
+        description: "Copies pre-extracted PDF JSONs from --pdf-source"
+        loop: "for src_file in json_files"
+    tqdm_usage:
+      status: ABSENT
+      details: |
+        No tqdm import. Uses print() for step-level progress:
+          print("  ⏭  Step 0: Dictionary — skipped (inputs unchanged)")
+          print(f"  ✓ Copied {copied} PDF extraction files")
+        Step-level progress is adequate for the orchestrator.
+    logging_quality:
+      rating: GOOD
+      details: |
+        - log.info() for each step start/completion
+        - log.success() via run_step() wrapper
+        - log.error() with sys.exit(1) on failure
+        - print() for user-facing banner and step status
+        - log.info() for cache skip decisions
+
+  # --------------------------------------------------------------------------
+  # artifact_versions.py
+  # --------------------------------------------------------------------------
+  - file: artifact_versions.py
+    path: scripts/artifact_versions.py
+    lines: ~95
+    long_running_operations: []
+    tqdm_usage:
+      status: ABSENT
+      details: "Pure utility module. No iteration."
+    logging_quality:
+      rating: N/A
+      details: "No logging. Raises ArtifactVersionError for callers."
+
+  # --------------------------------------------------------------------------
+  # secure_env.py (bonus — found in loop grep)
+  # --------------------------------------------------------------------------
+  - file: secure_env.py
+    path: scripts/security/secure_env.py
+    lines: ~280
+    long_running_operations:
+      - name: "secure_cleanup_directory()"
+        description: "Walks directory tree, overwrites files with random bytes (3-pass), then deletes"
+        loop: |
+          for root, dirs, files in os.walk(str(d), topdown=False):
+              for fname in files:
+                  for _ in range(passes):  # 3-pass overwrite
+    tqdm_usage:
+      status: ABSENT
+      details: "No tqdm. Secure cleanup runs silently."
+    logging_quality:
+      rating: MINIMAL
+      details: "No logging visible in secure_env.py for the cleanup operations."
+
+  # --------------------------------------------------------------------------
+  # phi_vault_cli.py (bonus — found in loop grep)
+  # --------------------------------------------------------------------------
+  - file: phi_vault_cli.py
+    path: scripts/security/phi_vault_cli.py
+    lines: ~200
+    long_running_operations:
+      - name: "Vault listing and lookup"
+        description: "Iterates encrypted vault files"
+        loop: "for f in enc_files"
+    tqdm_usage:
+      status: ABSENT
+      details: "CLI tool. Uses print() for output."
+    logging_quality:
+      rating: ADEQUATE
+      details: "CLI tool with print-based output. Acceptable for interactive use."
+
+# ============================================================================
+# SECTION 3: NON-EXISTENT FILES
+# ============================================================================
+
+files_not_found:
+  - path: scripts/vector_db/clean_chunker.py
+    note: "scripts/vector_db/ directory does not exist in current workspace"
+  - path: scripts/vector_db/indexer.py
+    note: "scripts/vector_db/ directory does not exist in current workspace"
+  - path: scripts/rag/agent_graph.py
+    note: "scripts/rag/ directory does not exist in current workspace"
+  - path: scripts/rag/agent_tools.py
+    note: "scripts/rag/ directory does not exist in current workspace"
+
+# ============================================================================
+# SECTION 4: LOGGING SYSTEM ANALYSIS
+# ============================================================================
+
+logging_system:
+  file: scripts/utils/logging_system.py
+  lines: ~710
+
+  architecture:
+    root_logger: "reportalin (singleton, thread-safe init)"
+    phi_audit_logger: "reportalin.phi_audit (separate, JSON formatted)"
+    custom_level: "SUCCESS (25, between INFO and WARNING)"
+    formatters:
+      - "CustomFormatter — text with SUCCESS label support"
+      - "JSONFormatter — structured JSON for machine-readable audit logging"
+    handlers:
+      - "RotatingFileHandler (10MB, 10 backups)"
+      - "StreamHandler to sys.stdout (filtered by mode)"
+    modes:
+      default: "Console: WARNING+ and SUCCESS only (SuccessOrWarningFilter)"
+      simple: "Console: INFO+ (InfoAndAboveFilter)"
+      verbose: "Console: all levels (numeric_level), DEBUG file format with PID/TID/file/line"
+
+  convenience_functions:
+    - "debug(), info(), warning(), error(), critical(), success(), exception(), step_progress()"
+    - "All delegate to get_logger() singleton"
+
+  decorators:
+    log_errors: "Wraps function, logs exceptions with stack trace, optional reraise"
+    log_time: "Wraps function, logs execution time on success/failure"
+    log_execution_time: "Context manager version of log_time"
+
+  verbose_logger:
+    class: "VerboseLogger"
+    features:
+      - "Hierarchical tree logging with indentation"
+      - "file_processing() context manager"
+      - "step() context manager"
+      - "detail(), metric(), timing(), items_list() helpers"
+    usage_in_codebase:
+      - "dataset_pipeline.py: vlog = log.get_verbose_logger()"
+      - "extract_pdf_data.py: vlog = log.get_verbose_logger()"
+      - "dedup.py: vlog = log.get_verbose_logger()"
+      - "phi_sanitizer.py: NOT used (does not import vlog)"
+      - "trio_bundle.py: NOT used"
+      - "load_dictionary.py: NOT used"
+
+  module_category_map:
+    note: |
+      MODULE_CATEGORY_MAP has STALE entries that reference non-existent modules:
+        - scripts.vector_db.pdf_chunking → "RAG/data_ingestion" (vector_db/ doesn't exist)
+        - scripts.vector_db.clean_chunker → "RAG/data_ingestion" (vector_db/ doesn't exist)
+        - scripts.vector_db.embedder → "RAG/data_ingestion" (vector_db/ doesn't exist)
+        - scripts.rag.evidence_retriever → "RAG/retrieval" (rag/ doesn't exist)
+        - scripts.llm → "llm_operations" (doesn't exist)
+        - scripts.api.app → "api" (doesn't exist)
+      MISSING entries for modules that DO exist:
+        - scripts.extraction.dataset_pipeline
+        - scripts.extraction.dedup
+        - scripts.intake.trio_bundle
+        - scripts.security.phi_gate
+        - scripts.security.secure_env
+        - scripts.security.vault
+        - scripts.utils.step_cache
+
+# ============================================================================
+# SECTION 5: SUMMARY & GAP ANALYSIS
+# ============================================================================
+
+summary:
+  tqdm_usage_matrix:
+    load_dictionary.py: "✅ Full (wrapper + desc + unit + bar_format + dynamic_ncols + leave)"
+    dataset_pipeline.py: "⚠️ Partial (wrapper + desc + unit — missing bar_format, dynamic_ncols, leave)"
+    dedup.py: "⚠️ Minimal (tqdm.write() only — no wrapper)"
+    extract_pdf_data.py: "❌ None (manual print-based [idx/total] pattern)"
+    phi_sanitizer.py: "❌ None (CRITICAL — largest batch operation, ~57K records, zero progress)"
+    trio_bundle.py: "❌ None (collects hundreds of records from 3 legs)"
+    step_cache.py: "❌ None (hash_directory could be slow)"
+    main.py: "❌ None (acceptable — orchestrator uses print for step status)"
+    secure_env.py: "❌ None (3-pass secure wipe runs silently)"
+    all_io_modules: "❌ None (acceptable — utility modules)"
+
+  consistency_issues:
+    - issue: "file= parameter inconsistency"
+      details: "load_dictionary uses sys.stdout; dataset_pipeline uses sys.stderr"
+    - issue: "tqdm parameter completeness"
+      details: "load_dictionary sets 6 params; dataset_pipeline sets only 3"
+    - issue: "tqdm.write() used as message output"
+      details: "dedup.py and dataset_pipeline.py use tqdm.write() for status messages — mixing progress bar and print concerns"
+    - issue: "Manual print-based progress"
+      details: "extract_pdf_data.py uses print(f'[{idx}/{total}]') instead of tqdm"
+    - issue: "Logger alias inconsistency"
+      details: |
+        Most modules: `import scripts.utils.logging_system as log`
+        trio_bundle.py: `logger = logging.getLogger(config.LOG_NAME)` (stdlib directly)
+        step_cache.py: `logger = logging.getLogger(__name__)` (stdlib directly)
+
+  priority_gaps:
+    critical:
+      - file: scripts/security/phi_sanitizer.py
+        reason: "Largest batch operation (~57K records × ~44 files), zero progress bars, zero per-file logging during processing"
+    high:
+      - file: scripts/extraction/extract_pdf_data.py
+        reason: "LLM API calls (slowest operation in pipeline), manual print progress instead of tqdm"
+      - file: scripts/intake/trio_bundle.py
+        reason: "Collects hundreds of records from 3 directory legs with no file-level progress"
+    medium:
+      - file: scripts/extraction/dataset_pipeline.py
+        reason: "Has tqdm but missing gold-standard parameters (bar_format, dynamic_ncols, leave)"
+      - file: scripts/extraction/dedup.py
+        reason: "Only uses tqdm.write(), no actual progress bar wrapper"
+    low:
+      - file: scripts/utils/step_cache.py
+        reason: "hash_directory() iterates files without progress — usually fast but could be slow"
+      - file: scripts/security/secure_env.py
+        reason: "3-pass secure wipe has no progress indication"
+
+open_questions: []
+
+gaps:
+  - area: "vector_db/ and rag/ directories"
+    description: "These directories do not exist in the current workspace despite being referenced in user memory as Phase 3/4/5 complete modules"
+    impact: nice_to_know
+    affects: []
+  - area: "MODULE_CATEGORY_MAP staleness"
+    description: "6 stale entries reference non-existent modules; 7 existing modules are unmapped"
+    impact: research_blocker
+    affects: []

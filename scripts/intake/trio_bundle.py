@@ -27,19 +27,20 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
-import logging
+import sys
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, cast
+
+from tqdm import tqdm
 
 import config
 from __version__ import __version__ as _pipeline_version
 from scripts.extraction.io import atomic_write_jsonl
 from scripts.extraction.io.jsonl_reader import JSONLParseError, load_json_object_line
 from scripts.security.secure_env import assert_not_raw, assert_output_zone
-
-logger = logging.getLogger(config.LOG_NAME)
+from scripts.utils import logging_system as log
 
 __all__ = [
     "TrioBundleError",
@@ -157,7 +158,15 @@ def _collect_leg(
     # dictionary and dataset legs use *.jsonl (one JSON object per line).
     if leg_name == "pdf":
         json_files = sorted(leg_dir.rglob("*_variables.json"))
-        for json_path in json_files:
+        for json_path in tqdm(
+            json_files,
+            desc=f"Collecting {leg_name} JSON",
+            unit="file",
+            file=sys.stdout,
+            dynamic_ncols=True,
+            leave=True,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+        ):
             if json_path.name.startswith(".") or json_path.name.startswith("~"):
                 continue
             relative = str(json_path.relative_to(leg_dir))
@@ -178,7 +187,7 @@ def _collect_leg(
                     content=content,
                 )
             )
-        logger.info(
+        log.info(
             "Collected %d records from %s leg (%d files)",
             len(records),
             leg_name,
@@ -186,7 +195,15 @@ def _collect_leg(
         )
     else:
         jsonl_files = sorted(leg_dir.rglob("*.jsonl"))
-        for jsonl_path in jsonl_files:
+        for jsonl_path in tqdm(
+            jsonl_files,
+            desc=f"Collecting {leg_name} JSONL",
+            unit="file",
+            file=sys.stdout,
+            dynamic_ncols=True,
+            leave=True,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+        ):
             relative = str(jsonl_path.relative_to(leg_dir))
             record_seq = 0
             with jsonl_path.open("r", encoding="utf-8") as fh:
@@ -210,7 +227,7 @@ def _collect_leg(
                         )
                     )
                     record_seq += 1
-        logger.info(
+        log.info(
             "Collected %d records from %s leg (%d files)",
             len(records),
             leg_name,
@@ -242,14 +259,14 @@ def _check_duplicates(records: list[TrioBundleRecord]) -> None:
         if rec.record_hash in seen:
             prev = seen[rec.record_hash]
             if prev.source_file == rec.source_file and prev.record_index == rec.record_index:
-                logger.warning(
+                log.warning(
                     "Exact duplicate record: hash=%s file=%s index=%d",
                     rec.record_hash,
                     rec.source_file,
                     rec.record_index,
                 )
             else:
-                logger.warning(
+                log.warning(
                     "Hash collision across provenance: hash=%s (%s:%s:%d vs %s:%s:%d)",
                     rec.record_hash,
                     prev.source_leg,
@@ -337,7 +354,7 @@ def build_initial_trio_bundle(
             f"Expected: output/{study_name}/trio_bundle/pdf_extractions/"
         )
     else:
-        logger.warning(
+        log.warning(
             "PDF output directory not found: %s — study forms will not be included in bundle",
             pdf_dir,
         )
@@ -347,7 +364,7 @@ def build_initial_trio_bundle(
     if not pdf_records and pdf_required:
         raise TrioBundleError(f"PDF directory contains no JSONL records: {pdf_dir}")
     elif not pdf_records:
-        logger.warning(
+        log.warning(
             "PDF directory contains no JSONL records: %s — study forms will not be included in bundle",
             pdf_dir,
         )
@@ -461,7 +478,18 @@ def load_trio_bundle_manifest(manifest_path: str | Path) -> TrioBundleManifest:
 
     # ── Parse records (lines 2+) ──
     records: list[TrioBundleRecord] = []
-    for idx, raw_line in enumerate(lines[1:], start=2):
+    for idx, raw_line in enumerate(
+        tqdm(
+            lines[1:],
+            desc="Loading manifest records",
+            unit="rec",
+            file=sys.stdout,
+            dynamic_ncols=True,
+            leave=True,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+        ),
+        start=2,
+    ):
         try:
             data_raw: Any = json.loads(raw_line)
         except json.JSONDecodeError as exc:

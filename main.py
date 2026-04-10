@@ -324,7 +324,6 @@ For detailed documentation, see the Sphinx docs or README.md
 
     if getattr(args, "build_index", False):
         log.warning("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
-        print("Phase 3 (Agentic RAG) - '--build-index' not implemented yet.")
         return
 
     # --build-bundle: dictionary + bundle only, NO dataset processing.
@@ -360,29 +359,27 @@ For detailed documentation, see the Sphinx docs or README.md
         config.validate_config()
         log.info("Configuration validated successfully")
     except FileNotFoundError as e:
-        log.error(f"Configuration validation failed: {e}")
-        print(f"\n❌ Configuration Error: {e}")
-        print("\nPlease ensure your data directory structure is correct:")
-        print(f"  data/raw/{config.STUDY_NAME}/datasets/")
-        print(f"  data/raw/{config.STUDY_NAME}/data_dictionary/")
-        print(f"  data/raw/{config.STUDY_NAME}/annotated_pdfs/  (optional)")
+        log.error("Configuration validation failed: %s", e)
+        log.error("Please ensure your data directory structure is correct:")
+        log.error("  data/raw/%s/datasets/", config.STUDY_NAME)
+        log.error("  data/raw/%s/data_dictionary/", config.STUDY_NAME)
+        log.error("  data/raw/%s/annotated_pdfs/  (optional)", config.STUDY_NAME)
         sys.exit(1)
 
     # Ensure required directories exist
     config.ensure_directories()
 
     # Display startup banner
-    print("\n" + "=" * 70)
-    print("RePORTaLiN - Report India Clinical Study Data Pipeline")
-    print("=" * 70 + "\n")
+    log.info("=" * 70)
+    log.info("RePORTaLiN - Report India Clinical Study Data Pipeline")
+    log.info("=" * 70)
 
     force = args.force
 
     if args.build_index:
         log.warning(
-            "🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet."
+            "--build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet."
         )
-        print("🚧 --build-index is a placeholder for Phase 3 (Agentic RAG). Not implemented yet.")
 
     # ── Step 0: Dictionary Loading ──
     if not args.skip_dictionary:
@@ -398,8 +395,7 @@ For detailed documentation, see the Sphinx docs or README.md
             input_hashes,
             required_outputs=[],  # any .jsonl in the dir is sufficient
         ):
-            log.info("⏭  Step 0: Dictionary — skipped (inputs unchanged)")
-            print("  ⏭  Step 0: Dictionary — skipped (inputs unchanged)")
+            log.info("Step 0: Dictionary — skipped (inputs unchanged)")
         else:
             run_step(
                 "Step 0: Loading Data Dictionary",
@@ -425,8 +421,7 @@ For detailed documentation, see the Sphinx docs or README.md
             sanitized_dir,
             datasets_input_hashes,
         ):
-            log.info("⏭  Step 1+3: Dataset Processing — skipped (inputs unchanged)")
-            print("  ⏭  Step 1+3: Dataset Processing — skipped (inputs unchanged)")
+            log.info("Step 1+3: Dataset Processing — skipped (inputs unchanged)")
         else:
             run_step(
                 "Step 1+3: Extract → Sanitize → Promote Datasets",
@@ -451,7 +446,6 @@ For detailed documentation, see the Sphinx docs or README.md
             source_path = Path(pdf_source)
             if not source_path.is_dir():
                 log.error("--pdf-source directory not found: %s", source_path)
-                print(f"\n❌ --pdf-source directory not found: {source_path}")
                 sys.exit(1)
 
             # Zone guard: source must NOT be raw data
@@ -459,8 +453,7 @@ For detailed documentation, see the Sphinx docs or README.md
                 assert_not_raw(source_path)
             except Exception as exc:
                 log.error("--pdf-source rejected by zone guard: %s", exc)
-                print(f"\n❌ --pdf-source is in the raw data zone: {source_path}")
-                print("   Pre-extracted PDF files should be in an output/ or external directory.")
+                log.error("Pre-extracted PDF files should be in an output/ or external directory.")
                 sys.exit(1)
 
             assert_output_zone(pdf_extractions_dir)
@@ -476,7 +469,6 @@ For detailed documentation, see the Sphinx docs or README.md
                     "--pdf-source directory contains no *_variables.json files: %s",
                     source_path,
                 )
-                print(f"\n❌ No *_variables.json files found in: {source_path}")
                 sys.exit(1)
 
             pdf_extractions_dir.mkdir(parents=True, exist_ok=True)
@@ -495,13 +487,12 @@ For detailed documentation, see the Sphinx docs or README.md
                         tmp_dest.unlink()
                     raise
 
-            log.info(
+            log.success(
                 "Copied %d pre-extracted PDF JSON files from %s → %s",
                 copied,
                 source_path,
                 pdf_extractions_dir,
             )
-            print(f"  ✓ Copied {copied} PDF extraction files from {source_path}")
         else:
             # Branch (b): Automatic PDF extraction
             annotated_pdfs_dir = Path(config.ANNOTATED_PDFS_DIR)
@@ -517,32 +508,22 @@ For detailed documentation, see the Sphinx docs or README.md
                     files_created = pdf_result.get("files_created", 0)
                     pdf_errors = pdf_result.get("errors", [])
                     if files_created > 0:
-                        log.info("PDF extraction produced %d files", files_created)
-                        print(f"  ✓ PDF extraction: {files_created} files created")
+                        log.success("PDF extraction produced %d files", files_created)
                     elif pdf_errors:
                         log.warning(
                             "PDF extraction failed with %d errors — study forms will not be included. "
                             "You can provide pre-extracted files with --pdf-source <path>",
                             len(pdf_errors),
                         )
-                        print(
-                            f"  ⚠ PDF extraction failed ({len(pdf_errors)} errors) "
-                            f"— study forms will not be included"
-                        )
                     else:
                         log.warning(
                             "PDF extraction produced no files — study forms will not be included"
                         )
-                        print("  ⚠ PDF extraction produced no files — study forms not included")
                 except Exception as exc:
                     log.warning(
                         "PDF extraction failed: %s — study forms will not be included. "
                         "You can provide pre-extracted files with --pdf-source <path>",
                         exc,
-                    )
-                    print(
-                        f"  ⚠ PDF extraction failed: {exc}\n"
-                        f"    Tip: provide pre-extracted files with --pdf-source <path>"
                     )
             else:
                 # Branch (c): No source PDFs available
@@ -550,7 +531,6 @@ For detailed documentation, see the Sphinx docs or README.md
                     "No annotated PDFs found in %s — study forms will not be included in bundle",
                     annotated_pdfs_dir,
                 )
-                print("  ⚠ No annotated PDFs found — study forms will not be included in bundle")
 
     # ── Step 2: Trio Bundle (dictionary + PDF (optional) + cleaned datasets) ──
     if args.build_bundle:
@@ -600,8 +580,7 @@ For detailed documentation, see the Sphinx docs or README.md
             bundle_input_hashes,
             required_outputs=["manifest.jsonl"],
         ):
-            log.info("⏭  Step 2: Trio Bundle — skipped (inputs unchanged)")
-            print("  ⏭  Step 2: Trio Bundle — skipped (inputs unchanged)")
+            log.info("Step 2: Trio Bundle — skipped (inputs unchanged)")
         else:
             run_step("Step 2: Building Trio Bundle", run_bundle)
             save_step_manifest("trio_bundle", bundle_output_dir, bundle_input_hashes)
@@ -609,17 +588,17 @@ For detailed documentation, see the Sphinx docs or README.md
     log.info("RePORTaLiN pipeline finished.")
 
     # ── Final summary: show all useful output locations ──
-    print("\n" + "=" * 70)
-    print("  Pipeline Complete — Output Locations")
-    print("=" * 70)
+    log.info("=" * 70)
+    log.success("Pipeline Complete — Output Locations")
+    log.info("=" * 70)
     trio = Path(config.TRIO_BUNDLE_DIR)
-    print(f"\n  Trio Bundle Root:    {trio}")
-    print(f"    Datasets (JSONL):  {config.TRIO_DATASETS_DIR}")
-    print(f"    Data Dictionary:   {config.DICTIONARY_JSON_OUTPUT_DIR}")
-    print(f"    PDF Extractions:   {config.PDF_EXTRACTIONS_DIR}")
-    print(f"    Audit Reports:     {config.STUDY_AUDIT_DIR}")
-    print(f"    Keyvault:          {config.STUDY_KEYVAULT_DIR}")
-    print("\n" + "=" * 70 + "\n")
+    log.info("Trio Bundle Root:    %s", trio)
+    log.info("  Datasets (JSONL):  %s", config.TRIO_DATASETS_DIR)
+    log.info("  Data Dictionary:   %s", config.DICTIONARY_JSON_OUTPUT_DIR)
+    log.info("  PDF Extractions:   %s", config.PDF_EXTRACTIONS_DIR)
+    log.info("  Audit Reports:     %s", config.STUDY_AUDIT_DIR)
+    log.info("  Keyvault:          %s", config.STUDY_KEYVAULT_DIR)
+    log.info("=" * 70)
 
 
 if __name__ == "__main__":

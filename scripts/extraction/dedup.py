@@ -25,7 +25,10 @@ Usage:
 from __future__ import annotations
 
 import re
+import sys
 from typing import TYPE_CHECKING, Any
+
+from tqdm import tqdm
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -64,15 +67,21 @@ def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         A copy of *df* with duplicate columns removed.
     """
-    from tqdm import tqdm as _tqdm
-
     pattern = config.DUPLICATE_COLUMN_PATTERN
 
     columns_to_keep: list[str] = []
     columns_to_remove: list[str] = []
     removal_reasons: dict[str, str] = {}
 
-    for col in df.columns:
+    for col in tqdm(
+        df.columns,
+        desc="Checking duplicate columns",
+        unit="col",
+        file=sys.stdout,
+        dynamic_ncols=True,
+        leave=False,
+        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]",
+    ):
         match = re.match(pattern, str(col))
         if match:
             base_name = match.group(1)
@@ -129,10 +138,6 @@ def clean_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
 
     if columns_to_remove:
         removal_summary = [f"{col} ({removal_reasons[col]})" for col in columns_to_remove]
-        _tqdm.write(
-            f"    → Removing {len(columns_to_remove)} duplicate column(s): "
-            f"{', '.join(columns_to_remove)}"
-        )
         log.info(
             "Removed %d duplicate columns: %s", len(columns_to_remove), ", ".join(removal_summary)
         )
