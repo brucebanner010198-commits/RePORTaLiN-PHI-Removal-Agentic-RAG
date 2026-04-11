@@ -445,12 +445,14 @@ Adding a New Pipeline Stage
 Adding LLM Provider Support
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-1. Create adapter in ``scripts/llm/``
-2. Inherit from ``BaseAdapter``
-3. Implement required methods
-4. Add provider to configuration
-5. Add integration tests
-6. Document in configuration guide
+LLM providers are configured via ``init_chat_model()`` from LangChain.
+To add a new provider:
+
+1. Install the provider's LangChain integration package
+2. Add the provider name to ``config.py`` (``LLM_PROVIDER``)
+3. Update ``config/config.yaml`` with any provider-specific settings
+4. Add integration tests
+5. Document in configuration guide
 
 Adding PHI Detection Pattern
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

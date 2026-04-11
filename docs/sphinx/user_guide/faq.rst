@@ -196,7 +196,7 @@ automatically using a multi-phase approach:
 * **Phase 1–2** — File exclusion and column drops
 * **Phase 3** — Sequential tokenization (subject IDs)
 * **Phase 4** — Field-name-aware pseudonymization (authoritative for structured data)
-* **Phase 5** — Date jittering, age capping, DOB/mortality masking
+* **Phase 5** — Date drop (clinical dates removed), age capping, DOB/mortality masking
 * **Phase 6** — Regex + optional Presidio sweep (for remaining free-text PHI)
 
 Is de-identification reversible?

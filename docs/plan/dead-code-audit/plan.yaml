@@ -1,0 +1,134 @@
+plan_id: dead-code-audit
+objective: |
+  Remove verified dead code, stale artifact version keys, unused config constants,
+  and fix stale Sphinx documentation references. Scope limited to items confirmed
+  by grep-verified research (zero callers, zero consumers).
+created_at: "2026-04-10T00:00:00Z"
+created_by: gem-planner
+status: in_progress
+research_confidence: high
+
+plan_metrics:
+  total_items: 14
+  high_items: 3
+  medium_items: 6
+  low_items: 5
+  wave_count: 4
+
+tldr: |
+  4-wave execution plan for 14 dead-code and stale-reference removals.
+  Wave 1 (3 items): artifact_versions.py stale keys + config.py stale constants.
+  Wave 2 (5 items): Sphinx jitter/mask_year/module references.
+  Wave 3 (2 items): Plan YAML status updates.
+  Wave 4 (4 items): Dead function notation (defer removal pending user decision —
+    functions are public API surface even if unused).
+
+# =============================================================================
+# ITEMS
+# =============================================================================
+
+items:
+  # --- Wave 1: Code cleanup (already executed in this session) ---
+  - id: D1
+    severity: HIGH
+    description: "Remove stale 'prompt_pack' key from artifact_versions.py"
+    file: scripts/artifact_versions.py
+    status: completed
+    wave: 1
+
+  - id: D2
+    severity: HIGH
+    description: "Remove stale 'api_response_schema' key from artifact_versions.py"
+    file: scripts/artifact_versions.py
+    status: completed
+    wave: 1
+
+  - id: D3
+    severity: MEDIUM
+    description: "Remove 3 stale config.py constants (DATASET_EXTRACTIONS_DIR, DATASET_EXTRACTION_SUBDIR, TEMP_PREFIX_CLEAN_PDF)"
+    file: config.py
+    status: pending
+    wave: 1
+
+  # --- Wave 2: Sphinx documentation fixes ---
+  - id: D4
+    severity: HIGH
+    description: "Rewrite project_status.rst — mark implemented modules, remove phantom planned modules"
+    file: docs/sphinx/developer_guide/project_status.rst
+    status: pending
+    wave: 2
+
+  - id: D5
+    severity: MEDIUM
+    description: "Fix security.rst — remove DATE_JITTER_DAYS reference"
+    file: docs/sphinx/developer_guide/security.rst
+    status: pending
+    wave: 2
+
+  - id: D6
+    severity: MEDIUM
+    description: "Fix security_review.rst — remove 'date jitter reminders' reference"
+    file: docs/sphinx/developer_guide/security_review.rst
+    status: pending
+    wave: 2
+
+  - id: D7
+    severity: MEDIUM
+    description: "Fix data_pipeline.rst — change jitter to date drop"
+    file: docs/sphinx/user_guide/data_pipeline.rst
+    status: pending
+    wave: 2
+
+  - id: D8
+    severity: MEDIUM
+    description: "Fix faq.rst — update Phase 5 description"
+    file: docs/sphinx/user_guide/faq.rst
+    status: pending
+    wave: 2
+
+  - id: D9
+    severity: LOW
+    description: "Fix contributing.rst — remove scripts/llm/ adapter reference"
+    file: docs/sphinx/developer_guide/contributing.rst
+    status: pending
+    wave: 2
+
+  # --- Wave 3: Plan hygiene ---
+  - id: D10
+    severity: LOW
+    description: "Update dataset-pipeline-hardening/plan.yaml status to completed"
+    file: docs/plan/dataset-pipeline-hardening/plan.yaml
+    status: pending
+    wave: 3
+
+  - id: D11
+    severity: LOW
+    description: "Update trio-bundle-hardening/plan.yaml status to completed"
+    file: docs/plan/trio-bundle-hardening/plan.yaml
+    status: pending
+    wave: 3
+
+  # --- Wave 4: Dead function inventory (defer removal) ---
+  - id: D12
+    severity: LOW
+    description: "Note: cleanup_old_logs() in logging_system.py — zero callers, public API"
+    file: scripts/utils/logging_system.py
+    status: deferred
+    wave: 4
+    note: "Exported in __all__. Intentional public API for future consumers. Defer removal."
+
+  - id: D13
+    severity: LOW
+    description: "Note: log_execution_time() in logging_system.py — zero callers, public API"
+    file: scripts/utils/logging_system.py
+    status: deferred
+    wave: 4
+    note: "Exported in __all__. Decorator for future use. Defer removal."
+
+  - id: D14
+    severity: LOW
+    description: "Note: validate_paths() in secure_env.py — zero callers, public API"
+    file: scripts/security/secure_env.py
+    status: deferred
+    wave: 4
+    note: "Exported in __all__. Security utility for future consumers. Defer removal."

@@ -71,7 +71,7 @@ Verify system prompts enforce:
 - PHI denial (names, birthdates, raw IDs)
 - Staff information denial
 - Prompt injection resistance
-- Date jitter reminders for event dates
+- Date drop reminders for clinical dates (columns removed, not jittered)
 - ``"90+"`` age cap handling in code blocks
 
 Operational Recommendations

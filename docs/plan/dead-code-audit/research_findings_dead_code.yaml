@@ -1,0 +1,447 @@
+plan_id: dead-code-audit
+objective: "Identify dead code, unused functions, stale imports, vestigial modules, and orphaned config across the RePORTaLiN-RAG codebase"
+focus_area: full-codebase
+created_at: "2026-04-10"
+created_by: gem-researcher
+status: completed
+
+tldr: |
+  - 3 dead functions found: cleanup_old_logs(), log_execution_time(), validate_paths() — defined, exported, never called.
+  - 3 stale config keys: DATASET_EXTRACTIONS_DIR, DATASET_EXTRACTION_SUBDIR, TEMP_PREFIX_CLEAN_PDF — defined in config.py, zero consumers in scripts/.
+  - 12 orphaned config.yaml keys (security.*, paths.*, app.name, app.mode, rag.agent.*, rag.telemetry.*) — never read via yaml_get().
+  - 6 Sphinx docs files still reference removed jitter/DATE_JITTER_DAYS/mask_year concepts + 3 files still list non-existent modules (embedder.py, evidence_retriever.py, prompt_pack.py, scripts.api, scripts.llm).
+  - artifact_versions.py module is self-contained — get_version() and snapshot_versions() are never called externally (only internal validation on import).
+  - tmp/ scripts are all standalone ad-hoc tools; none are imported from main code paths.
+  - typings/ stubs are correctly required — anthropic, google.genai, presidio_analyzer all imported in scripts/.
+  - phi_vault_cli.py is a legitimate standalone CLI with __main__ block — NOT dead code.
+
+research_metadata:
+  methodology: "hybrid retrieval: semantic_search for function inventory, grep_search for exact caller/import tracing, read_file for line-level verification"
+  scope: "All scripts/**/*.py, config.py, config/config.yaml, docs/sphinx/**/*.rst, typings/, tmp/"
+  confidence: high
+  coverage: 95
+  decision_blockers: 0
+  research_blockers: 0
+
+# =============================================================================
+# FINDINGS — structured by category
+# =============================================================================
+
+findings:
+
+  # ---------------------------------------------------------------------------
+  # 1. DEAD FUNCTIONS (defined, exported, never called)
+  # ---------------------------------------------------------------------------
+  - category: dead function
+    file: scripts/utils/logging_system.py
+    line: 514
+    item: "cleanup_old_logs()"
+    evidence: >
+      Defined at line 514, listed in __all__ (line 44).
+      grep for 'cleanup_old_logs(' across entire codebase returns ONLY the definition line.
+      Never called from any module, main.py, or test.
+    risk: LOW
+
+  - category: dead function
+    file: scripts/utils/logging_system.py
+    line: 691
+    item: "log_execution_time()"
+    evidence: >
+      Defined at line 691, listed in __all__ (line 55).
+      grep for 'log_execution_time(' returns ONLY the definition line.
+      Never imported or called from any module.
+    risk: LOW
+
+  - category: dead function
+    file: scripts/security/secure_env.py
+    line: 177
+    item: "validate_paths()"
+    evidence: >
+      Defined at line 177, listed in __all__ (line 41), re-exported from
+      scripts/security/__init__.py (line 46, 81). However, grep for
+      'validate_paths(' across entire codebase returns ONLY definition and
+      __init__.py import/export lines. Zero callers anywhere.
+    risk: LOW
+
+  - category: dead function
+    file: scripts/utils/logging_system.py
+    line: 365
+    item: "reset_logging()"
+    evidence: >
+      Defined at line 365, listed in __all__ (line 58), re-exported from
+      scripts/utils/__init__.py (line 29, 46). grep for 'reset_logging('
+      returns ONLY definition and export lines. Zero callers.
+    risk: LOW
+
+  - category: dead function
+    file: scripts/utils/logging_system.py
+    line: 643
+    item: "step_progress()"
+    evidence: >
+      Defined at line 643, listed in __all__ (line 61), re-exported from
+      scripts/utils/__init__.py (line 32, 49). grep for 'log.step_progress'
+      and 'step_progress(' returns ONLY definition and export lines. Zero callers.
+    risk: LOW
+
+  - category: dead function
+    file: scripts/utils/logging_system.py
+    line: 412
+    item: "get_log_file_path()"
+    evidence: >
+      Defined at line 412, listed in __all__ (line 49), re-exported from
+      scripts/utils/__init__.py (line 26, 43). grep for 'get_log_file_path('
+      returns ONLY the definition. Zero external callers.
+    risk: LOW
+
+  # ---------------------------------------------------------------------------
+  # 2. DEAD MODULE (never imported externally)
+  # ---------------------------------------------------------------------------
+  - category: dead file
+    file: scripts/artifact_versions.py
+    line: 1-87
+    item: "Entire module: get_version(), snapshot_versions() never called externally"
+    evidence: >
+      grep for 'from scripts.artifact_versions import' and 'import scripts.artifact_versions'
+      returns zero matches. get_version() has zero callers outside the file.
+      snapshot_versions() has zero callers outside the file. VERSIONS constant
+      is never imported. The module only self-validates on import (validate_versions()
+      at line 62). step_cache.py accepts artifact_versions as a parameter but
+      never actually imports from this module — callers in main.py never pass it.
+    risk: MEDIUM
+
+  # ---------------------------------------------------------------------------
+  # 3. STALE CONFIG KEYS (config.py — defined, never consumed by scripts/)
+  # ---------------------------------------------------------------------------
+  - category: stale config
+    file: config.py
+    line: 103
+    item: "DATASET_EXTRACTIONS_DIR"
+    evidence: >
+      Defined as TMP_DIR / 'dataset_extractions'. grep across scripts/ returns
+      zero matches. Only reference is in docs/sphinx (data_extraction_datasets.rst
+      line 95). The unified dataset pipeline uses SECURE_TEMP_PREFIX with
+      tempfile.mkdtemp() instead.
+    risk: LOW
+
+  - category: stale config
+    file: config.py
+    line: 194
+    item: "DATASET_EXTRACTION_SUBDIR"
+    evidence: >
+      Defined as 'original'. grep across scripts/ returns zero matches.
+      Zero references anywhere outside config.py itself.
+    risk: LOW
+
+  - category: stale config
+    file: config.py
+    line: 177
+    item: "TEMP_PREFIX_CLEAN_PDF"
+    evidence: >
+      Defined as 'reportalin_clean_pdf_'. grep across scripts/ returns zero matches.
+      No module uses this temp prefix. extract_pdf_data.py uses its own approach.
+    risk: LOW
+
+  # ---------------------------------------------------------------------------
+  # 4. ORPHANED config.yaml KEYS (never read via yaml_get())
+  # ---------------------------------------------------------------------------
+  - category: stale config
+    file: config/config.yaml
+    line: 6
+    item: "app.name"
+    evidence: "No yaml_get('app', 'name', ...) call exists in config.py or anywhere else."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: 8
+    item: "app.mode"
+    evidence: "No yaml_get('app', 'mode', ...) call exists anywhere."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: 7
+    item: "app.version"
+    evidence: "No yaml_get('app', 'version', ...) call exists. Version comes from __version__.py."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: "16-21"
+    item: "security.encryption.* (enabled, log_encryption, public_key_path)"
+    evidence: "No yaml_get('security', 'encryption', ...) call exists in config.py."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: "23-24"
+    item: "security.rbac.enabled"
+    evidence: "No yaml_get('security', 'rbac', ...) call exists."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: "26-27"
+    item: "security.audit.* (enabled, log_file)"
+    evidence: "No yaml_get('security', 'audit', ...) call exists."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: "30-32"
+    item: "security.phi.* (jurisdiction, presidio_enabled, presidio_threshold)"
+    evidence: >
+      config.py reads these via _get_env() with hardcoded defaults, NOT via yaml_get().
+      The yaml keys exist but are never consulted.
+    risk: MEDIUM
+
+  - category: stale config
+    file: config/config.yaml
+    line: "40-42"
+    item: "paths.* (data_dir, output_dir, logs_dir)"
+    evidence: "config.py derives all paths from BASE_DIR / hardcoded relative paths. No yaml_get('paths', ...) call exists."
+    risk: LOW
+
+  - category: stale config
+    file: config/config.yaml
+    line: "57-59"
+    item: "rag.agent.* (max_tokens, timeout_seconds, evidence_chunks)"
+    evidence: "config.py reads AGENT_MAX_TOKENS, AGENT_TIMEOUT, AGENT_EVIDENCE_CHUNKS via _get_env_int() with hardcoded defaults. No yaml_get('rag', 'agent', ...) fallback."
+    risk: MEDIUM
+
+  - category: stale config
+    file: config/config.yaml
+    line: "60-62"
+    item: "rag.telemetry.* (enabled, sink)"
+    evidence: "config.py defines TELEMETRY_DIR and TELEMETRY_SINK from hardcoded paths. No yaml_get('rag', 'telemetry', ...) call."
+    risk: LOW
+
+  # ---------------------------------------------------------------------------
+  # 5. STALE SPHINX DOC REFERENCES
+  # ---------------------------------------------------------------------------
+
+  # 5a. References to non-existent modules
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: "67-68"
+    item: "scripts/vector_db/embedder.py (planned)"
+    evidence: "File never existed. Replaced by scripts/vector_db/indexer.py during Phase 3."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: "69-70"
+    item: "scripts/vector_db/embedder.py (planned) — duplicate FAISS row"
+    evidence: "Same non-existent file listed again for FAISS index builder."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: "71-72"
+    item: "scripts/rag/evidence_retriever.py (planned)"
+    evidence: "File never existed. Replaced by scripts/rag/retriever.py during Phase 3."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: "63-64"
+    item: "scripts/vector_db/clean_chunker.py (planned)"
+    evidence: "File EXISTS and is fully implemented. '(planned)' annotation is stale."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: 92
+    item: "scripts/llm/prompt_pack.py (planned)"
+    evidence: "scripts/llm/ directory never existed. Prompt functionality lives in scripts/rag/agent_prompts.py."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/project_status.rst
+    line: "83-90"
+    item: "scripts/api/ (query_pipeline.py, app.py) listed as planned"
+    evidence: "scripts/api/ directory never existed. RAG access is via scripts/rag/cli.py and agent_graph.py."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/user_guide/quickstart.rst
+    line: "94-99"
+    item: "scripts.api planned note + 'from scripts.api.query_pipeline import execute_query'"
+    evidence: "scripts/api/ never existed. Should reference scripts.rag.cli.run_repl or 'python main.py --chat'."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/operations.rst
+    line: 144
+    item: "tests/security/test_zone_guard.py"
+    evidence: "File is test_zone_guard.py but the module was renamed to secure_env.py. Test file may not exist or has stale path."
+    risk: LOW
+
+  # 5b. References to removed jitter/date jitter
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security.rst
+    line: "38-39"
+    item: "Indirect Identifiers — jittered, ±15 day jitter"
+    evidence: "Date jitter was fully removed in the date-drop migration. Dates are now DROPPED, not jittered."
+    risk: MEDIUM
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security.rst
+    line: 99
+    item: "Action list includes 'jitter'"
+    evidence: "jitter action no longer exists in phi_rules.py. All former jitter fields now use 'drop'."
+    risk: MEDIUM
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security.rst
+    line: 107
+    item: "DATE_JITTER_DAYS = 15"
+    evidence: "Constant was removed from phi_rules.py during date-drop migration."
+    risk: MEDIUM
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security.rst
+    line: "148-149"
+    item: "jitter action in field actions table"
+    evidence: "jitter action was replaced by drop in all field rules."
+    risk: MEDIUM
+
+  - category: stale reference
+    file: docs/sphinx/user_guide/data_pipeline.rst
+    line: "125-127"
+    item: "jitter in field actions list + 'Date jitter: +/-15 days'"
+    evidence: "jitter action removed. Line 127 describes a process that no longer happens."
+    risk: MEDIUM
+
+  - category: stale reference
+    file: docs/sphinx/user_guide/faq.rst
+    line: 199
+    item: "Phase 5 — Date jittering"
+    evidence: "Date jittering was replaced by date dropping."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security_review.rst
+    line: 74
+    item: "Date jitter reminders for event dates"
+    evidence: "Dates are now dropped, not jittered. Disclosure tier 2a (date drop) was also removed."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security_jurisdictions.rst
+    line: 61
+    item: "'jitter' in field rules description"
+    evidence: "jitter action no longer exists in the phi_rules registry."
+    risk: LOW
+
+  # 5c. References to removed mask_year action
+  - category: stale reference
+    file: docs/sphinx/developer_guide/security.rst
+    line: "150-151"
+    item: "mask_year action in field actions table"
+    evidence: "mask_to_year()/mask_year action was removed as dead code per R03 of the 20-item overhaul. No field rule uses this action."
+    risk: LOW
+
+  - category: stale reference
+    file: docs/sphinx/user_guide/data_pipeline.rst
+    line: 126
+    item: "mask_year in field actions list"
+    evidence: "mask_year action was removed from codebase."
+    risk: LOW
+
+  # ---------------------------------------------------------------------------
+  # 6. tmp/ SCRIPTS — standalone ad-hoc tools, not dead code per se
+  # ---------------------------------------------------------------------------
+  - category: dead file
+    file: tmp/build_summaries.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "grep across scripts/ and main.py for 'build_summaries' returns zero matches. Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/pdf_independent_verify.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/phi_accuracy_append.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/phi_accuracy_audit_all.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/phi_accuracy_audit.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/variable_audit_9_to_16.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  - category: dead file
+    file: tmp/variable_audit.py
+    line: all
+    item: "Standalone ad-hoc script"
+    evidence: "Not imported from any main code path."
+    risk: LOW
+
+  # ---------------------------------------------------------------------------
+  # 7. CONFIRMED NOT DEAD (investigated, vindicated)
+  # ---------------------------------------------------------------------------
+  # phi_vault_cli.py — has __main__ block (line 355), standalone CLI tool, NOT dead
+  # typings/ stubs — anthropic (extract_pdf_data.py:182), google.genai (extract_pdf_data.py:191), presidio_analyzer (phi_gate.py:73, phi_sanitizer.py:100) — all actively imported
+  # clinical_dates.py — jitter_date() was ALREADY removed; all 4 current functions have callers
+  # is_dmy_variable — called internally by parse_date (line 213) and exported via __init__.py, imported by phi_sanitizer.py
+  # All phi_rules.py accessor functions (get_field_rules, get_drop_columns, get_file_exclusions, get_blocking_patterns, get_warn_patterns, get_all_patterns) — all have callers
+  # is_clinical_phrase, is_clinical_free_text, looks_like_real_name — all actively used by phi_sanitizer.py
+  # phi_audit_event — called by phi_gate.py:209 and phi_sanitizer.py:876
+  # get_phi_audit_logger — called by phi_audit_event() at line 482
+  # get_verbose_logger — called by dataset_pipeline.py:75, dedup.py:36, extract_pdf_data.py:49
+  # hash_file — internal helper called by hash_directory loop
+  # verify_sensitivity_marker / write_sensitivity_marker — both called within dataset_pipeline.py
+
+# =============================================================================
+# SUMMARY COUNTS
+# =============================================================================
+
+summary:
+  dead_functions: 6
+  dead_modules: 1
+  stale_config_py_keys: 3
+  orphaned_config_yaml_keys: 12
+  stale_sphinx_references: 19
+  standalone_tmp_scripts: 7
+  confirmed_not_dead: 15
+
+open_questions:
+  - question: "Should artifact_versions.py be wired into main.py's step-cache calls?"
+    context: "The module exists and self-validates but get_version()/snapshot_versions() are never called externally. step_cache.py has an artifact_versions parameter that's never populated."
+    type: nice_to_know
+    affects: []
+
+  - question: "Should the 12 orphaned config.yaml keys be removed or wired into config.py via yaml_get()?"
+    context: "Previous research (foundation-pipeline-hardening) already identified this gap and recommended wiring yaml_get() fallbacks."
+    type: nice_to_know
+    affects: []
+
+gaps:
+  - area: "Unused __init__.py re-exports"
+    description: "scripts/security/__init__.py and scripts/utils/__init__.py re-export functions that are never used via the package import path (callers import directly from submodules). Not dead per se, but adds maintenance surface."
+    impact: nice_to_know
+    affects: []

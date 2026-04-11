@@ -98,10 +98,6 @@ OUTPUT_DIR = BASE_DIR / "output"
 LOGS_DIR = BASE_DIR / ".logs"
 TMP_DIR = BASE_DIR / "tmp"
 
-# Fallback path for dataset extractions (legacy / manual sanitize path)
-# Used only when no secure temp workspace was created in the current session.
-DATASET_EXTRACTIONS_DIR = TMP_DIR / "dataset_extractions"
-
 
 # ----------------------------------------------------------------------------
 # STUDY DETECTION
@@ -174,7 +170,6 @@ VECTOR_DB_DIR = STUDY_OUTPUT_DIR / "vector_db"
 TEMP_PREFIX_DATASET: str = "reportalin_dataset_"
 TEMP_PREFIX_PDF: str = "reportalin_pdf_extract_"
 TEMP_PREFIX_DICT: str = "reportalin_dict_"
-TEMP_PREFIX_CLEAN_PDF: str = "reportalin_clean_pdf_"
 TEMP_PREFIX_TRIO_BUNDLE: str = "reportalin_trio_bundle_"
 TEMP_PREFIX_DEDUP: str = "reportalin_dedup_"
 TEMP_PREFIX_KEYVAULT: str = "reportalin_keyvault_"
@@ -189,9 +184,6 @@ PDF_EXTRACTION_MAX_TOKENS: int = _get_env_int("PDF_MAX_TOKENS", 64000)
 
 # Duplicate-column detection regex for dataset extraction
 DUPLICATE_COLUMN_PATTERN: str = r"^(.+?)_?(\d+)$"
-
-# Dataset extraction subdirectory name (temp workspace holds originals only)
-DATASET_EXTRACTION_SUBDIR: str = "original"
 
 
 # ----------------------------------------------------------------------------

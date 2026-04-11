@@ -122,9 +122,9 @@ PHI de-identification is **mandatory** and runs automatically.
 
   1. Field-name-aware detection (authoritative for structured data)
   2. Regex + Presidio NER sweep (for free-text PHI)
-  3. Apply field actions: ``drop``, ``pseudo``, ``tokenize``, ``jitter``,
-     ``mask_year``, ``cap``, ``generalize``
-  4. Date jitter: +/-15 days on event dates
+  3. Apply field actions: ``drop``, ``pseudo``, ``tokenize``, ``cap``,
+     ``generalize``
+  4. Date drop: clinical date columns are removed entirely
   5. Age capping: ages > 89 become ``"90+"``
   6. Write encrypted keyvault (AES-256-GCM)
 

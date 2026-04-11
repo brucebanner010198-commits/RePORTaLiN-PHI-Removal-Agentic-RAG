@@ -92,5 +92,4 @@ Key Files
 
 - ``scripts/extraction/dataset_pipeline.py`` — main extraction logic
 - ``scripts/extraction/io/`` — atomic write helpers, file discovery
-- ``config.py`` — ``DATASETS_DIR``, ``DATASET_EXTRACTIONS_DIR``,
-  ``SECURE_TEMP_PREFIX``
+- ``config.py`` — ``DATASETS_DIR``, ``SECURE_TEMP_PREFIX``

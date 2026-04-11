@@ -58,7 +58,7 @@ Multi-Phase Offline Sanitization
 The offline sanitizer (``scripts/security/phi_sanitizer.py``) uses
 jurisdiction to select:
 
-1. **Field rules** — which columns to drop, pseudo, tokenize, jitter, cap, or
+1. **Field rules** — which columns to drop, pseudo, tokenize, cap, or
    generalize
 2. **Blocking patterns** — high-confidence regex patterns for the jurisdiction
 3. **Warn patterns** — lower-confidence patterns logged but not blocked

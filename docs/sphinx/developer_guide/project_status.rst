@@ -47,73 +47,55 @@ Extraction, Sanitization, and Registry
    * - Keyvault (AES-GCM)
      - ``scripts/security/vault.py``
 
-Chunking, Embeddings, and Retrieval
+Chunking, Indexing, and Retrieval
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. note::
+.. list-table::
+   :header-rows: 1
 
-   The modules listed below are **planned for a future phase** and are not
-   yet implemented.
+   * - Component
+     - Location
+   * - Clean chunker (contextual prefix)
+     - ``scripts/vector_db/clean_chunker.py``
+   * - FAISS + BM25 index builder
+     - ``scripts/vector_db/indexer.py``
+   * - Hybrid retriever (ensemble)
+     - ``scripts/rag/retriever.py``
+
+Agentic RAG
+~~~~~~~~~~~~~~
 
 .. list-table::
    :header-rows: 1
 
    * - Component
      - Location
-   * - Clean chunker
-     - ``scripts/vector_db/clean_chunker.py`` *(planned)*
-   * - PDF chunking
-     - ``scripts/vector_db/pdf_chunking.py`` *(planned)*
-   * - Embedder (sentence-transformers)
-     - ``scripts/vector_db/embedder.py`` *(planned)*
-   * - FAISS index builder
-     - ``scripts/vector_db/embedder.py`` *(planned)*
-   * - Evidence retriever
-     - ``scripts/rag/evidence_retriever.py`` *(planned)*
+   * - 5-node LangGraph agent
+     - ``scripts/rag/agent_graph.py``
+   * - Agent prompts & schemas
+     - ``scripts/rag/agent_prompts.py``
+   * - Agent state (TypedDict)
+     - ``scripts/rag/agent_state.py``
+   * - Agent tools (study reference, PHI coverage)
+     - ``scripts/rag/agent_tools.py``
+   * - Interactive REPL CLI
+     - ``scripts/rag/cli.py``
+   * - Tiered disclosure (availability/integrity/confidentiality)
+     - ``scripts/rag/disclosure.py``
+   * - Self-improvement telemetry
+     - ``scripts/utils/telemetry.py``
 
-Query Pipeline and API
-~~~~~~~~~~~~~~~~~~~~~~
+LLM Provider Integration
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. note::
+LLM providers are configured via LangChain's ``init_chat_model()`` and
+the ``LLM_PROVIDER`` / ``LLM_MODEL`` settings in ``config.py``.
+No bespoke adapter modules are required.
 
-   The modules listed below are **planned for a future phase** and are not
-   yet implemented.
+Supported providers: OpenAI, Anthropic, Google, Ollama, vLLM.
 
-.. list-table::
-   :header-rows: 1
-
-   * - Component
-     - Location
-   * - Query pipeline (9-step)
-     - ``scripts/api/query_pipeline.py`` *(planned)*
-   * - FastAPI endpoints
-     - ``scripts/api/app.py`` *(planned)*
-   * - Prompt pack
-     - ``scripts/llm/prompt_pack.py`` *(planned)*
-
-LLM Adapters
-~~~~~~~~~~~~~
-
-.. note::
-
-   The LLM adapter modules listed below are **planned for a future phase**
-   and are not yet implemented.
-
-.. list-table::
-   :header-rows: 1
-
-   * - Provider
-     - Location
-   * - OpenAI
-     - ``scripts/llm/openai_adapter.py`` *(planned)*
-   * - Anthropic
-     - ``scripts/llm/anthropic_adapter.py`` *(planned)*
-   * - Google
-     - ``scripts/llm/google_adapter.py`` *(planned)*
-   * - Ollama
-     - ``scripts/llm/ollama_adapter.py`` *(planned)*
-   * - Adapter factory
-     - ``scripts/llm/adapter_factory.py`` *(planned)*
+Planned (Not Yet Implemented)
+-----------------------------
 
 Streamlit UI
 ~~~~~~~~~~~~
@@ -140,6 +122,5 @@ Streamlit UI
 Test Counts
 -----------
 
-- **680+ tests** passing (``make test``)
-- Security-focused tests cover zone guards, PHI gate, keyvault, auth
-- All LLM adapter tests use mocks
+- **13 smoke tests** passing (``make test``)
+- Full test suite expansion planned for next hardening phase

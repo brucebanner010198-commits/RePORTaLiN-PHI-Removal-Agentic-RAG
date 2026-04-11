@@ -35,8 +35,8 @@ The system classifies identifiers into five categories:
   Patient name, date of birth, government ID, phone, email, address, contact
   information, emergency contacts.
 
-**Indirect Identifiers** — jittered, capped, or generalized:
-  Event dates (±15 day jitter), age (capped at 89 → ``"90+"``), geographic
+**Indirect Identifiers** — dropped, capped, or generalized:
+  Event dates (dropped entirely), age (capped at 89 → ``"90+"``), geographic
   info (generalized to region).
 
 **Sensitive Demographics** — generalized:
@@ -96,7 +96,7 @@ It uses a two-layer approach:
 **Layer 1 — Field-Name-Aware Detection:**
   The authoritative layer for structured data. Field names are matched against
   the PHI rules registry (``phi_rules.py``) and the configured action
-  (drop/pseudo/tokenize/jitter/cap/generalize) is applied.
+  (drop/pseudo/tokenize/cap/generalize) is applied.
 
 **Layer 2 — Regex + Presidio Sweep:**
   Catches residual PHI in free-text fields. Runs blocking regex patterns
@@ -104,7 +104,6 @@ It uses a two-layer approach:
 
 **Key constants:**
 
-- ``DATE_JITTER_DAYS = 15`` — event dates shifted ±15 days
 - ``AGE_CAP_THRESHOLD = 89`` — ages > 89 → ``"90+"``
 - ``AGE_CAP_LABEL = "90+"``
 
@@ -145,10 +144,6 @@ patterns and field action rules.
      - Hash-based pseudonymization
    * - ``tokenize``
      - Sequential token replacement
-   * - ``jitter``
-     - ±15 day date shift
-   * - ``mask_year``
-     - Retain year only
    * - ``cap``
      - Age > 89 → ``"90+"``
    * - ``generalize``

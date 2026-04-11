@@ -37,10 +37,6 @@ _VERSIONS: dict[str, str] = {
     "clean_jsonl_schema": "1.0.0",  # De-identified dataset JSONL record shape
     # --- Pipeline strategies ---
     "chunking_strategy": "1.0.0",  # clean chunker logic + chunk_id contract
-    # --- LLM / prompt contracts ---
-    "prompt_pack": "1.0.0",  # prompt_pack.py JSON contract and prompting rules
-    # --- API contracts ---
-    "api_response_schema": "1.0.0",  # Query/API response payload contract
 }
 
 
