@@ -82,12 +82,14 @@ def get_dataset_summary() -> dict[str, Any]:
                 except json.JSONDecodeError:
                     continue
 
-        summary["datasets"].append({
-            "file": jsonl_file.name,
-            "records": record_count,
-            "columns": sorted(columns),
-            "column_count": len(columns),
-        })
+        summary["datasets"].append(
+            {
+                "file": jsonl_file.name,
+                "records": record_count,
+                "columns": sorted(columns),
+                "column_count": len(columns),
+            }
+        )
         summary["total_records"] += record_count
         summary["total_files"] += 1
 

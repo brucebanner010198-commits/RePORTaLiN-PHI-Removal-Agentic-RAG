@@ -71,7 +71,9 @@ def retrieve_evidence(
     # FAISS MMR retrieval (diversity-aware)
     faiss_k = int(num_results * config.FAISS_WEIGHT * 2)
     faiss_docs = faiss_store.max_marginal_relevance_search(
-        query, k=faiss_k, fetch_k=faiss_k * 3,
+        query,
+        k=faiss_k,
+        fetch_k=faiss_k * 3,
     )
     for doc in faiss_docs:
         doc.metadata["retriever"] = "faiss"

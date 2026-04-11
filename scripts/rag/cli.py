@@ -74,6 +74,7 @@ def run_repl() -> None:
     callbacks: list[Any] = []
     try:
         from scripts.utils.telemetry import TelemetryLogger
+
         callbacks.append(TelemetryLogger())
         logger.debug("Telemetry logger attached")
     except ImportError:
@@ -91,7 +92,9 @@ def run_repl() -> None:
 
         if user_input.startswith(":"):
             messages, last_run_id, should_continue = _handle_command(
-                user_input, messages=messages, last_run_id=last_run_id,
+                user_input,
+                messages=messages,
+                last_run_id=last_run_id,
             )
             if not should_continue:
                 break
@@ -101,7 +104,9 @@ def run_repl() -> None:
         try:
             answer = ""
             for state_update in stream_query(
-                user_input, messages=messages, callbacks=callbacks,
+                user_input,
+                messages=messages,
+                callbacks=callbacks,
             ):
                 # Each node returns a partial state dict
                 if "answer" in state_update.get("answer", {}):
@@ -131,6 +136,7 @@ def run_repl() -> None:
 def main() -> None:
     """Entry point for the CLI."""
     from scripts.utils.logging_system import setup_logging
+
     setup_logging()
     run_repl()
 

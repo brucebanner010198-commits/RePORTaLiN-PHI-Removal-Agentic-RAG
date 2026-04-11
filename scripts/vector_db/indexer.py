@@ -78,17 +78,20 @@ def build_and_save_index(
             backup = final_path.with_suffix(".old")
             if backup.exists():
                 import shutil
+
                 shutil.rmtree(backup)
             final_path.rename(backup)
 
         tmp_path.rename(final_path)
         logger.info(
             "Index saved: %d documents, FAISS + BM25 at %s",
-            len(docs), final_path,
+            len(docs),
+            final_path,
         )
     except Exception:
         # Cleanup temp on failure
         import shutil
+
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
 

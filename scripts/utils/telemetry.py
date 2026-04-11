@@ -53,7 +53,9 @@ def _append_event(event: dict[str, Any]) -> None:
 
     # Atomic append: write to temp, fsync, then append
     fd, tmp_path = tempfile.mkstemp(
-        prefix="telem_", suffix=".tmp", dir=sink_path.parent,
+        prefix="telem_",
+        suffix=".tmp",
+        dir=sink_path.parent,
     )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

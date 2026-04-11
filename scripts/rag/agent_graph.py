@@ -68,14 +68,21 @@ def node_understand(state: AgentState) -> dict[str, Any]:
     # Parse intent (simple extraction)
     intent = "general_question"
     for candidate in (
-        "variable_lookup", "statistical_analysis", "study_overview",
-        "methodology", "data_quality",
+        "variable_lookup",
+        "statistical_analysis",
+        "study_overview",
+        "methodology",
+        "data_quality",
     ):
         if candidate in content.lower():
             intent = candidate
             break
 
-    is_follow_up = "true" in content.lower().split("follow-up")[-1][:20] if "follow-up" in content.lower() else False
+    is_follow_up = (
+        "true" in content.lower().split("follow-up")[-1][:20]
+        if "follow-up" in content.lower()
+        else False
+    )
 
     logger.info("Intent: %s | Follow-up: %s", intent, is_follow_up)
 
@@ -127,10 +134,13 @@ def node_answer(state: AgentState) -> dict[str, Any]:
     messages = state.get("messages", [])
 
     # Format evidence for the prompt
-    evidence_text = "\n\n---\n\n".join(
-        f"[Source: {e.get('metadata', {}).get('source_file', 'unknown')}]\n{e.get('content', '')}"
-        for e in evidence
-    ) or "No evidence retrieved."
+    evidence_text = (
+        "\n\n---\n\n".join(
+            f"[Source: {e.get('metadata', {}).get('source_file', 'unknown')}]\n{e.get('content', '')}"
+            for e in evidence
+        )
+        or "No evidence retrieved."
+    )
 
     # Disclosure
     is_first = len(messages) < 2
@@ -146,10 +156,12 @@ def node_answer(state: AgentState) -> dict[str, Any]:
     )
 
     llm = _init_llm()
-    response = llm.invoke([
-        {"role": "system", "content": system},
-        {"role": "user", "content": prompt},
-    ])
+    response = llm.invoke(
+        [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+    )
     answer = response.content if hasattr(response, "content") else str(response)
 
     # Prepend disclosure if any
@@ -187,14 +199,21 @@ def node_self_check(state: AgentState) -> dict[str, Any]:
     response = llm.invoke(prompt)
     content = response.content if hasattr(response, "content") else str(response)
 
-    hallucination = "true" in content.lower().split("hallucination_detected")[-1][:20] if "hallucination_detected" in content.lower() else False
+    hallucination = (
+        "true" in content.lower().split("hallucination_detected")[-1][:20]
+        if "hallucination_detected" in content.lower()
+        else False
+    )
 
     if hallucination:
         logger.warning("Hallucination detected in answer")
-        dispatch_custom_event("hallucination_detected", {
-            "query": query,
-            "answer_preview": answer[:200],
-        })
+        dispatch_custom_event(
+            "hallucination_detected",
+            {
+                "query": query,
+                "answer_preview": answer[:200],
+            },
+        )
 
     return {"hallucination_flag": hallucination}
 
@@ -258,11 +277,9 @@ def stream_query(
         "error": "",
     }
 
-    config_dict: dict[str, Any] = {"configurable": {"thread_id": run_id}}
+    runnable_config = RunnableConfig(configurable={"thread_id": run_id})
     if callbacks:
-        config_dict["callbacks"] = callbacks
-
-    runnable_config = RunnableConfig(**config_dict)
+        runnable_config["callbacks"] = callbacks
 
     logger.info("Agent run %s: %.60s", run_id, query)
     return cast(

@@ -665,7 +665,9 @@ def extract_pdfs_to_jsonl(
                 files_skipped += 1
                 log.info(
                     "  [%d/%d] Skipping %s (valid output exists)",
-                    idx, len(pdf_files), pdf_path.name,
+                    idx,
+                    len(pdf_files),
+                    pdf_path.name,
                 )
                 continue
 

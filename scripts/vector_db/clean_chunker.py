@@ -41,14 +41,16 @@ def _load_jsonl_documents(jsonl_dir: Path) -> list[Document]:
                     if value is not None and str(value).strip():
                         text_parts.append(f"{key}: {value}")
 
-                docs.append(Document(
-                    page_content="\n".join(text_parts),
-                    metadata={
-                        "source_file": jsonl_file.name,
-                        "source_type": "dataset",
-                        "line_number": line_num,
-                    },
-                ))
+                docs.append(
+                    Document(
+                        page_content="\n".join(text_parts),
+                        metadata={
+                            "source_file": jsonl_file.name,
+                            "source_type": "dataset",
+                            "line_number": line_num,
+                        },
+                    )
+                )
     logger.info("Loaded %d dataset documents from %s", len(docs), jsonl_dir)
     return docs
 
@@ -78,26 +80,30 @@ def _load_json_documents(json_dir: Path, source_type: str, prefix_key: str) -> l
                             text_parts.append(f"{key}: {value}")
                 else:
                     text_parts.append(str(item))
-                docs.append(Document(
-                    page_content="\n".join(text_parts),
-                    metadata={
-                        "source_file": json_file.name,
-                        "source_type": source_type,
-                        "item_index": idx,
-                    },
-                ))
+                docs.append(
+                    Document(
+                        page_content="\n".join(text_parts),
+                        metadata={
+                            "source_file": json_file.name,
+                            "source_type": source_type,
+                            "item_index": idx,
+                        },
+                    )
+                )
         elif isinstance(data, dict):
             text_parts = [f"{source_type.title()}: {json_file.stem}"]
             for key, value in data.items():
                 if value is not None and str(value).strip():
                     text_parts.append(f"{key}: {value}")
-            docs.append(Document(
-                page_content="\n".join(text_parts),
-                metadata={
-                    "source_file": json_file.name,
-                    "source_type": source_type,
-                },
-            ))
+            docs.append(
+                Document(
+                    page_content="\n".join(text_parts),
+                    metadata={
+                        "source_file": json_file.name,
+                        "source_type": source_type,
+                    },
+                )
+            )
 
     logger.info("Loaded %d %s documents from %s", len(docs), source_type, json_dir)
     return docs
@@ -120,12 +126,20 @@ def chunk_trio_bundle(trio_bundle_dir: str | Path) -> list[Document]:
     # Load from all three sources
     raw_docs: list[Document] = []
     raw_docs.extend(_load_jsonl_documents(bundle_path / "datasets"))
-    raw_docs.extend(_load_json_documents(
-        bundle_path / "pdf_extractions", "pdf", "form_name",
-    ))
-    raw_docs.extend(_load_json_documents(
-        bundle_path / "data_dictionary_mappings", "dictionary", "variable_name",
-    ))
+    raw_docs.extend(
+        _load_json_documents(
+            bundle_path / "pdf_extractions",
+            "pdf",
+            "form_name",
+        )
+    )
+    raw_docs.extend(
+        _load_json_documents(
+            bundle_path / "data_dictionary_mappings",
+            "dictionary",
+            "variable_name",
+        )
+    )
 
     if not raw_docs:
         logger.warning("No documents found in trio bundle")

@@ -962,12 +962,12 @@ if __name__ == "__main__":
         log.info("─" * 70)
         log.info("  EXTRACTION SUMMARY")
         log.info("─" * 70)
-        log.info("  Files found:   %s", result['files_found'])
-        log.info("  Files created: %s", result['files_created'])
-        log.info("  Total records: %s", result['total_records'])
-        log.info("  Errors:        %s", len(result['errors']))
-        log.info("  Time:          %.1fs", result['processing_time'])
-        log.info("  Output dir:    %s", result['output_dir'])
+        log.info("  Files found:   %s", result["files_found"])
+        log.info("  Files created: %s", result["files_created"])
+        log.info("  Total records: %s", result["total_records"])
+        log.info("  Errors:        %s", len(result["errors"]))
+        log.info("  Time:          %.1fs", result["processing_time"])
+        log.info("  Output dir:    %s", result["output_dir"])
 
         if result["errors"]:
             log.warning("  ERRORS:")
