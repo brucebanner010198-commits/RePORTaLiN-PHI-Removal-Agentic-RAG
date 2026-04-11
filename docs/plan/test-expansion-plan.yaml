@@ -1,0 +1,606 @@
+# =============================================================================
+# RePORTaLiN-RAG — Test Expansion Plan
+# Generated: 2026-04-10
+# Baseline: 13 smoke tests in tests/test_smoke.py
+# Quality gates: ruff 0 | mypy 0 | Pylance 0 | pytest 13/13 pass
+# =============================================================================
+#
+# PRIORITY KEY:
+#   P0 — PHI-touching modules (data loss / exposure risk)
+#   P1 — Core pipeline modules (correctness risk)
+#   P2 — RAG / agent modules (quality risk)
+#   P3 — Utility / infrastructure (low risk)
+#
+# SECURITY DIRECTIVE (non-negotiable):
+#   - Tests NEVER read raw data from data/raw/
+#   - ALL test data is synthetic / fixture-generated
+#   - No PHI values in assertions or fixture files
+# =============================================================================
+
+modules:
+
+  # ===========================================================================
+  # P0 — PHI-TOUCHING (data loss / exposure risk)
+  # ===========================================================================
+
+  - module: scripts/security/phi_sanitizer.py
+    priority: P0
+    risk: >
+      Central PHI engine. A missed rule or broken action leaks patient data
+      into the trio bundle. Every action type (drop, tokenize, cap, generalize,
+      keep, redact) must be verified independently.
+    test_file: tests/test_phi_sanitizer.py
+    existing_coverage: none
+    key_test_cases:
+      - "column drop — columns matching drop rules are completely removed from output"
+      - "sequential tokenization — subject IDs replaced with SUBJ-NNNN, family IDs with FAM-NNNN, deterministic within run"
+      - "age capping — ages >89 become '90+', ages ≤89 pass through unchanged"
+      - "date drop — all date columns are removed (not jittered), column absent from output"
+      - "generalization — marital status and facility type mapped to broad categories per phi_rules"
+      - "file exclusion — files matching staff/junk patterns are skipped entirely"
+      - "metadata passthrough — fields prefixed with _ are forwarded untouched"
+      - "Presidio sweep — free-text fields scanned; real names redacted, clinical terms preserved"
+      - "relative time expression guard — 'Month 12', '5-10 years ago' NOT redacted as DATE_TIME"
+      - "audit report — per-file audit JSON produced with correct column manifest schema"
+      - "keyvault integration — encrypted mappings are written and loadable via Keyvault"
+      - "end-to-end — synthetic JSONL in → sanitized JSONL out with zero PHI leakage"
+    dependencies:
+      - "tmp_dir fixture (pytest tmp_path) for all I/O"
+      - "synthetic JSONL fixtures with known PHI patterns (names, dates, IDs, free text)"
+      - "Keyvault instance backed by tmp_path (no real keyvault)"
+      - "monkeypatch config paths (TRIO_DATASETS_DIR, STUDY_AUDIT_DIR, STUDY_KEYVAULT_DIR)"
+      - "Presidio can be slow — mark Presidio tests with @pytest.mark.slow"
+    estimated_tests: 18
+
+  - module: scripts/security/vault.py
+    priority: P0
+    risk: >
+      AES-256-GCM keyvault guards encrypted PHI mappings. A bug here means
+      data loss (can't decrypt) or data exposure (weak crypto). Path traversal
+      in artifact names could escape the vault directory.
+    test_file: tests/test_vault.py
+    existing_coverage: none
+    key_test_cases:
+      - "round-trip — save then load returns identical dict"
+      - "wrong key — load with different key raises authentication error"
+      - "path traversal — artifact names with '../' or '/' are rejected"
+      - "empty / dot names — '.', '..' rejected"
+      - "key persistence — new vault auto-generates .vault_key; second Keyvault instance loads it"
+      - "env key injection — REPORTALIN_VAULT_KEY env var overrides on-disk key"
+      - "env key wrong length — non-32-byte hex raises KeyvaultError"
+      - "permissions — .vault_key gets 0o600 on POSIX"
+      - "zone guard — vault_dir inside data/raw raises ZoneViolationError"
+    dependencies:
+      - "tmp_path for vault_dir"
+      - "monkeypatch or environment override for REPORTALIN_VAULT_KEY"
+    estimated_tests: 12
+
+  - module: scripts/security/phi_gate.py
+    priority: P0
+    risk: >
+      Query-time PHI gate. If this passes a query containing real PHI to
+      the LLM, the model may echo it back to the user — breaking the
+      trust boundary.
+    test_file: tests/test_phi_gate.py
+    existing_coverage: none
+    key_test_cases:
+      - "blocking patterns — SSN, email, MRN formats trigger blocked=True"
+      - "clean queries — normal clinical research questions return blocked=False"
+      - "warn-only patterns — low-confidence patterns appear in findings but don't block"
+      - "multi-text — list of texts is scanned; one blocked input blocks all"
+      - "jurisdiction routing — IN vs US may have different pattern sets"
+      - "threshold validation — out-of-range threshold raises PHIGateConfigError"
+      - "invalid inputs — non-string items in texts raises PHIGateConfigError"
+      - "Presidio integration — Presidio hits treated as blocking (mark slow)"
+    dependencies:
+      - "no filesystem needed — pure function tests"
+      - "Presidio tests marked @pytest.mark.slow"
+    estimated_tests: 12
+
+  - module: scripts/security/secure_env.py
+    priority: P0
+    risk: >
+      Zone guards are the last line of defense preventing processed outputs
+      from reading raw data or writing into data/. A bypass here breaks
+      the entire security model.
+    test_file: tests/test_secure_env.py
+    existing_coverage: none
+    key_test_cases:
+      - "assert_not_raw — path under data/raw/ raises ZoneViolationError"
+      - "assert_not_raw — path under output/ passes"
+      - "assert_clean_zone — path outside trio_bundle raises"
+      - "assert_not_keyvault — keyvault path raises"
+      - "assert_output_zone — path outside output/ raises; path inside raw within output raises"
+      - "assert_output_not_in_data — path under data/ raises"
+      - "validate_paths — batch validation with all flags"
+      - "validate_paths — single Path (not list) raises TypeError"
+      - "secure_overwrite — file overwritten with random bytes, then truncated"
+      - "secure_cleanup_directory — recursively overwrites and removes all files"
+    dependencies:
+      - "tmp_path for creating test file trees"
+      - "monkeypatch for _RAW_MARKER, _CLEAN_MARKER, _OUTPUT_MARKER if needed"
+    estimated_tests: 14
+
+  # ===========================================================================
+  # P1 — CORE PIPELINE (correctness risk)
+  # ===========================================================================
+
+  - module: scripts/extraction/dedup.py
+    priority: P1
+    risk: >
+      Silent duplicate column removal or incorrect richness scoring discards
+      valid clinical variables. Cross-form dedup with wrong tie-break loses
+      the richer definition.
+    test_file: tests/test_dedup.py
+    existing_coverage: none
+    key_test_cases:
+      - "clean_duplicate_columns — DataFrame with 'col' and 'col_1' retains only 'col'"
+      - "clean_duplicate_columns — no duplicates → DataFrame unchanged"
+      - "variable_richness_score — fully-populated variable scores higher than sparse one"
+      - "remove_within_file_duplicates — case-insensitive collision keeps richer entry"
+      - "remove_within_file_duplicates — dry_run=True reports but does not modify"
+      - "clean_cross_form_duplicates — KNOWN_HEADER_VARIABLES kept across forms"
+      - "clean_cross_form_duplicates — non-header dup → richer form wins"
+    dependencies:
+      - "synthetic pd.DataFrame fixtures with known duplicate columns"
+      - "synthetic variables.json dicts with duplicate variable entries"
+    estimated_tests: 10
+
+  - module: scripts/extraction/dataset_pipeline.py
+    priority: P1
+    risk: >
+      Orchestrator for the entire extraction phase. A bug here can silently
+      skip files, write to wrong directories, or leave temp dirs behind.
+    test_file: tests/test_dataset_pipeline.py
+    existing_coverage: none
+    key_test_cases:
+      - "extract_single_dataset — valid Excel/CSV → JSONL with correct record count"
+      - "extract_single_dataset — corrupt file → error in result, no crash"
+      - "extract_datasets_to_session_tmp — uses OS temp dir, not output/"
+      - "extract_datasets_to_session_tmp — refuses to extract into permanent output tree"
+      - "extract_datasets_to_session_tmp — missing datasets_dir → graceful error result"
+      - "sensitivity marker — write_sensitivity_marker creates .sensitive file"
+      - "process_datasets lifecycle — extraction → sanitization → trio promotion (mock sanitizer)"
+    dependencies:
+      - "tmp_path with synthetic .xlsx/.csv dataset files (openpyxl for Excel)"
+      - "monkeypatch config.DATASETS_DIR, config.TRIO_DATASETS_DIR"
+      - "mock phi_sanitizer.sanitize_raw_jsonl for lifecycle test"
+    estimated_tests: 10
+
+  - module: scripts/extraction/extract_pdf_data.py
+    priority: P1
+    risk: >
+      LLM-dependent extraction. Without mocking, can't test locally. Key risk
+      is malformed LLM JSON response handling and dedup integration.
+    test_file: tests/test_extract_pdf_data.py
+    existing_coverage: none
+    key_test_cases:
+      - "discover_variable_jsons — finds *_variables.json, skips hidden/lock files"
+      - "load_variables_json — valid JSON loads correctly"
+      - "load_variables_json — invalid JSON raises JSONDecodeError"
+      - "LLM response parsing — well-formed JSON → variables dict (mock LLM)"
+      - "LLM response parsing — malformed response → graceful error (mock LLM)"
+    dependencies:
+      - "tmp_path with synthetic _variables.json files"
+      - "mock LLM client (Anthropic/Google) — never call real API in tests"
+    estimated_tests: 6
+
+  - module: scripts/extraction/load_dictionary.py
+    priority: P1
+    risk: >
+      Incorrect table boundary detection or column dedup silently corrupts
+      the data dictionary, which propagates to the chunker and retriever.
+    test_file: tests/test_load_dictionary.py
+    existing_coverage: none
+    key_test_cases:
+      - "process_csv_file — simple CSV → JSONL with correct columns and rows"
+      - "process_excel_file — multi-sheet Excel → one JSONL per table"
+      - "_deduplicate_columns — duplicate column names get _1, _2 suffixes"
+      - "ignore-below marker — rows after marker go to extras/ subdir"
+      - "load_study_dictionary — end-to-end with synthetic dict files (mock I/O)"
+    dependencies:
+      - "tmp_path with synthetic .csv and .xlsx files (openpyxl)"
+      - "monkeypatch config paths"
+    estimated_tests: 8
+
+  - module: scripts/extraction/io/file_io.py
+    priority: P1
+    risk: >
+      Atomic write helpers underpin every pipeline output. A partial-write
+      bug here corrupts any downstream artifact.
+    test_file: tests/test_file_io.py
+    existing_coverage: none
+    key_test_cases:
+      - "atomic_write_jsonl — records written, file valid JSONL"
+      - "atomic_write_json — dict written as pretty JSON, readable"
+      - "atomic_write_jsonl — crash mid-write does NOT leave partial file (simulate via mock)"
+      - "atomic_write_jsonl — parent dir auto-created"
+      - "atomic_write_dataframe_jsonl — DataFrame → valid JSONL"
+    dependencies:
+      - "tmp_path"
+      - "small synthetic records / DataFrames"
+    estimated_tests: 7
+
+  - module: scripts/extraction/io/file_discovery.py
+    priority: P1
+    risk: >
+      discover_files is called by every extraction module. Missing a valid
+      file or including junk files corrupts the pipeline.
+    test_file: tests/test_file_discovery.py
+    existing_coverage: none
+    key_test_cases:
+      - "discover_files — returns only files matching extensions"
+      - "discover_files — skips .DS_Store, hidden files, Excel lock files"
+      - "discover_files — missing directory raises FileNotFoundError"
+      - "discover_files — no matching files raises ValueError"
+      - "discover_files — results are sorted deterministically"
+    dependencies:
+      - "tmp_path with synthetic file trees"
+    estimated_tests: 6
+
+  - module: scripts/extraction/io/jsonl_reader.py
+    priority: P1
+    risk: >
+      Single-point parser for all JSONL ingestion. Malformed lines must
+      be caught here or they propagate garbage downstream.
+    test_file: tests/test_jsonl_reader.py
+    existing_coverage: none
+    key_test_cases:
+      - "valid JSON object line → parsed dict"
+      - "malformed JSON → JSONLParseError with file/line context"
+      - "JSON array (not object) → JSONLParseError"
+      - "JSON primitive (string, number) → JSONLParseError"
+    dependencies:
+      - "pure function — no fixtures needed"
+    estimated_tests: 5
+
+  # ===========================================================================
+  # P2 — RAG / AGENT (quality risk)
+  # ===========================================================================
+
+  - module: scripts/rag/disclosure.py
+    priority: P2
+    risk: >
+      Missing a disclosure tier on sensitive queries erodes user trust;
+      false-positive triggers add noise to every response.
+    test_file: tests/test_disclosure.py
+    existing_coverage: none
+    key_test_cases:
+      - "first turn → Tier 1 preamble included"
+      - "age keyword query → Tier 2 age-cap notice"
+      - "PHI keyword query → Tier 3 methodology"
+      - "combined — age + phi keywords → both Tier 2 and Tier 3"
+      - "no keywords, not first turn → empty string"
+      - "case insensitivity — 'AGE', 'Age', 'age' all trigger Tier 2"
+    dependencies:
+      - "pure function — no mocks needed"
+    estimated_tests: 8
+
+  - module: scripts/rag/agent_tools.py
+    priority: P2
+    risk: >
+      Tools expose trio bundle data to the agent. A zone guard bypass
+      or incorrect regex filter returns wrong or forbidden data.
+    test_file: tests/test_agent_tools.py
+    existing_coverage: none
+    key_test_cases:
+      - "get_study_variables — returns matching variables from synthetic JSON files"
+      - "get_study_variables — regex pattern filters correctly"
+      - "get_study_variables — missing directory returns empty list"
+      - "get_dataset_summary — returns structural summary (record counts, column names)"
+      - "get_pdf_forms — returns form list from synthetic directory"
+      - "zone guard — all tools call assert_output_zone; data/raw/ path raises"
+    dependencies:
+      - "tmp_path with synthetic trio_bundle/data_dictionary_mappings/*.json"
+      - "tmp_path with synthetic trio_bundle/datasets/*.jsonl"
+      - "monkeypatch config.TRIO_BUNDLE_DIR, config.TRIO_DATASETS_DIR"
+    estimated_tests: 8
+
+  - module: scripts/vector_db/clean_chunker.py
+    priority: P2
+    risk: >
+      Chunking logic determines retrieval quality. Wrong chunk size,
+      missing documents, or broken metadata propagates to every query.
+    test_file: tests/test_clean_chunker.py
+    existing_coverage: none
+    key_test_cases:
+      - "chunk_trio_bundle — produces Documents with correct metadata"
+      - "_load_jsonl_documents — valid JSONL → Documents with source_file metadata"
+      - "_load_jsonl_documents — malformed line skipped with warning"
+      - "_load_json_documents — valid JSON → Documents"
+      - "zone guard — input path outside output/ raises ZoneViolationError"
+    dependencies:
+      - "tmp_path with synthetic JSONL and JSON files"
+      - "monkeypatch trio bundle paths"
+    estimated_tests: 7
+
+  - module: scripts/vector_db/indexer.py
+    priority: P2
+    risk: >
+      Index build/load cycle. A broken index means zero retrieval or
+      stale results. Pickle deserialization of BM25 is a known risk surface.
+    test_file: tests/test_indexer.py
+    existing_coverage: none
+    key_test_cases:
+      - "build_and_save_index — creates FAISS, BM25, and corpus files"
+      - "load_index — loads previously saved index, returns (faiss, bm25, corpus)"
+      - "load_index — missing index dir returns None gracefully"
+      - "atomic swap — old index backed up as .old during rebuild"
+      - "empty corpus — build aborts without crashing"
+    dependencies:
+      - "tmp_path for vector_db_dir"
+      - "synthetic trio_bundle with a few documents (use clean_chunker)"
+      - "sentence-transformers model download (mark @pytest.mark.slow)"
+    estimated_tests: 6
+
+  - module: scripts/rag/retriever.py
+    priority: P2
+    risk: >
+      Hybrid retrieval is the core RAG quality lever. Incorrect weight
+      merging or broken BM25 scoring degrades answers silently.
+    test_file: tests/test_retriever.py
+    existing_coverage: none
+    key_test_cases:
+      - "retrieve_evidence — returns ranked list of evidence dicts"
+      - "_bm25_retrieve — scores sorted descending, zero-score docs excluded"
+      - "retrieve_evidence — missing index returns empty list"
+      - "zone guard — vector_db_dir outside output/ raises"
+    dependencies:
+      - "pre-built test index in tmp_path (or mock load_index)"
+      - "mark @pytest.mark.slow if using real embeddings"
+    estimated_tests: 5
+
+  - module: scripts/rag/agent_graph.py
+    priority: P2
+    risk: >
+      5-node LangGraph agent. Integration bugs between nodes cause
+      infinite loops, dropped context, or hallucinated answers.
+    test_file: tests/test_agent_graph.py
+    existing_coverage: none
+    key_test_cases:
+      - "node_understand — sets is_follow_up correctly"
+      - "node_retrieve — calls retriever, stores evidence in state"
+      - "node_self_check — emits hallucination event on low confidence"
+      - "stream_query — end-to-end with mocked LLM returns structured output"
+    dependencies:
+      - "mock init_chat_model (never call real LLM in unit tests)"
+      - "mock retriever.retrieve_evidence"
+      - "mock disclosure.get_disclosure"
+    estimated_tests: 6
+
+  - module: scripts/rag/cli.py
+    priority: P2
+    risk: >
+      REPL CLI. Lower risk since it's a thin wrapper, but feedback
+      commands (:good/:bad) must write telemetry correctly.
+    test_file: tests/test_cli.py
+    existing_coverage: none
+    key_test_cases:
+      - ":good and :bad commands record feedback event"
+      - ":reset resets thread state"
+      - "normal query dispatches to stream_query"
+    dependencies:
+      - "mock stream_query, TelemetryLogger"
+      - "monkeypatch sys.stdin for input simulation"
+    estimated_tests: 4
+
+  # ===========================================================================
+  # P3 — UTILITY / INFRASTRUCTURE (low risk)
+  # ===========================================================================
+
+  - module: scripts/utils/telemetry.py
+    priority: P3
+    risk: >
+      Telemetry is append-only observability. A bug loses analytics
+      but does not affect correctness. PHI mask is security-relevant
+      but operates on free text only.
+    test_file: tests/test_telemetry.py
+    existing_coverage: none
+    key_test_cases:
+      - "_mask_phi — SSN, email, date patterns replaced with [REDACTED]"
+      - "_mask_phi — clean text passes through unchanged"
+      - "_append_event — event written to JSONL sink as valid JSON line"
+      - "TelemetryLogger.on_llm_end — extracts token usage from AIMessage"
+    dependencies:
+      - "tmp_path for telemetry sink"
+      - "monkeypatch config.TELEMETRY_SINK"
+      - "mock AIMessage with usage_metadata"
+    estimated_tests: 6
+
+  - module: scripts/utils/step_cache.py
+    priority: P3
+    risk: >
+      Cache miss → rerun (slow but correct). Cache false-hit → stale
+      output (correctness). The hash-comparison logic must be exact.
+    test_file: tests/test_step_cache.py
+    existing_coverage: none
+    key_test_cases:
+      - "hash_file — known content → known SHA-256"
+      - "hash_directory — deterministic, sorted, skips hidden/__pycache__"
+      - "save → is_step_fresh → True (matching hashes)"
+      - "is_step_fresh → False when input file changes"
+      - "is_step_fresh → False when required_outputs missing"
+      - "corrupt manifest → cache miss (not crash)"
+    dependencies:
+      - "tmp_path for manifest I/O"
+    estimated_tests: 8
+
+  - module: scripts/artifact_versions.py
+    priority: P3
+    risk: >
+      Version registry is read-only after import. Low risk but a bad
+      semver string here breaks cache invalidation.
+    test_file: tests/test_artifact_versions.py
+    existing_coverage: none
+    key_test_cases:
+      - "VERSIONS is a read-only MappingProxy"
+      - "get_version — valid key returns semver string"
+      - "get_version — unknown key raises ArtifactVersionError"
+      - "validate_versions — invalid semver raises"
+      - "snapshot_versions — returns mutable copy"
+    dependencies:
+      - "pure function — no mocks"
+    estimated_tests: 5
+
+  - module: scripts/utils/logging_system.py
+    priority: P3
+    risk: >
+      Logging is foundational but failures are visible immediately.
+      The PHI audit logger and SUCCESS level are the only non-trivial parts.
+    test_file: tests/test_logging_system.py
+    existing_coverage: none
+    key_test_cases:
+      - "setup_logging — creates logger with handlers"
+      - "SUCCESS level — logs at level 25 between INFO and WARNING"
+      - "phi_audit_event — emits JSON-formatted audit record"
+      - "log_time decorator — calls wrapped function and logs elapsed time"
+    dependencies:
+      - "tmp_path for log file output"
+      - "caplog fixture for asserting log records"
+    estimated_tests: 5
+
+  - module: config.py
+    priority: P3
+    risk: >
+      Config is loaded at import. Env var overrides and YAML overlay
+      are the main risk areas.
+    test_file: tests/test_config.py
+    existing_coverage: none
+    key_test_cases:
+      - "detect_study_name — finds study with datasets/ subdir"
+      - "detect_study_name — no valid study → default"
+      - "_get_env_int — invalid int raises ValueError"
+      - "_get_env_bool — 'true'/'1'/'yes' → True; 'false'/'0' → False"
+      - "ensure_directories — creates all required directories"
+    dependencies:
+      - "tmp_path for directory creation"
+      - "monkeypatch os.environ for env var tests"
+      - "monkeypatch RAW_DATA_DIR for study detection"
+    estimated_tests: 6
+
+  - module: scripts/extraction/io/clinical_dates.py
+    priority: P3
+    risk: >
+      Already has 6 tests. Expansion only needed for edge cases
+      (ambiguous dates, timezone-aware inputs, boundary years).
+    test_file: tests/test_smoke.py  # expand in-place or split out
+    existing_coverage: partial (6 tests)
+    key_test_cases:
+      - "parse_date — ambiguous date 01/02/2014 resolved by field_name"
+      - "parse_date — datetime with time component (has_time=True)"
+      - "parse_date — boundary years (1900, 2099)"
+    dependencies:
+      - "pure function"
+    estimated_tests: 3
+
+  - module: scripts/security/phi_rules.py
+    priority: P3
+    risk: >
+      Already has 5 tests. Expand for is_relative_time_expression,
+      is_clinical_phrase, looks_like_real_name, and generalization maps.
+    test_file: tests/test_phi_rules.py  # split from smoke
+    existing_coverage: partial (5 tests)
+    key_test_cases:
+      - "is_relative_time_expression — 'Month 12', '5-10 years ago' → True"
+      - "is_relative_time_expression — '2014-07-28' → False"
+      - "is_clinical_phrase — clinical terms pass, names don't"
+      - "looks_like_real_name — 'John Smith' → True, 'SUBJID' → False"
+      - "FACILITY_GENERALIZATION / MARITAL_GENERALIZATION — expected mappings exist"
+    dependencies:
+      - "pure function"
+    estimated_tests: 8
+
+# =============================================================================
+# SUMMARY
+# =============================================================================
+
+summary:
+  total_new_tests: 182
+  by_priority:
+    P0: 56   # phi_sanitizer(18) + vault(12) + phi_gate(12) + secure_env(14)
+    P1: 52   # dedup(10) + dataset_pipeline(10) + extract_pdf(6) + load_dict(8) + file_io(7) + file_discovery(6) + jsonl_reader(5)
+    P2: 44   # disclosure(8) + agent_tools(8) + chunker(7) + indexer(6) + retriever(5) + agent_graph(6) + cli(4)
+    P3: 41   # telemetry(6) + step_cache(8) + artifact_versions(5) + logging(5) + config(6) + clinical_dates(3) + phi_rules(8)
+
+  implementation_order:
+    - wave: 1
+      label: "Security foundation"
+      modules:
+        - scripts/security/secure_env.py
+        - scripts/security/vault.py
+        - scripts/security/phi_gate.py
+      rationale: >
+        Zone guards and keyvault are dependencies for almost every other
+        test. Establishing them first lets downstream tests use real
+        secure_env assertions rather than mocking them.
+
+    - wave: 2
+      label: "PHI sanitizer"
+      modules:
+        - scripts/security/phi_sanitizer.py
+      rationale: >
+        Highest single-module risk. Depends on vault + phi_rules + secure_env
+        from wave 1.
+
+    - wave: 3
+      label: "I/O primitives"
+      modules:
+        - scripts/extraction/io/file_io.py
+        - scripts/extraction/io/file_discovery.py
+        - scripts/extraction/io/jsonl_reader.py
+      rationale: >
+        Atomic writes, file discovery, and JSONL parsing underpin all
+        extraction modules. Test them before the modules that call them.
+
+    - wave: 4
+      label: "Extraction pipeline"
+      modules:
+        - scripts/extraction/dedup.py
+        - scripts/extraction/load_dictionary.py
+        - scripts/extraction/extract_pdf_data.py
+        - scripts/extraction/dataset_pipeline.py
+      rationale: >
+        Full extraction chain tests. Dedup + dictionary + PDF + orchestrator.
+
+    - wave: 5
+      label: "RAG chain"
+      modules:
+        - scripts/rag/disclosure.py
+        - scripts/rag/agent_tools.py
+        - scripts/vector_db/clean_chunker.py
+        - scripts/vector_db/indexer.py
+        - scripts/rag/retriever.py
+        - scripts/rag/agent_graph.py
+        - scripts/rag/cli.py
+      rationale: >
+        Agent world modules. All depend on trio bundle outputs from waves 1-4.
+
+    - wave: 6
+      label: "Utilities & expand smoke"
+      modules:
+        - scripts/utils/telemetry.py
+        - scripts/utils/step_cache.py
+        - scripts/artifact_versions.py
+        - scripts/utils/logging_system.py
+        - config.py
+        - scripts/extraction/io/clinical_dates.py
+        - scripts/security/phi_rules.py
+      rationale: >
+        Lowest risk. Fill remaining coverage gaps and expand existing smoke tests.
+
+  shared_fixtures:
+    conftest_py:
+      - "synthetic_jsonl_records — list[dict] with known PHI fields (fake names, fake dates, fake IDs)"
+      - "trio_bundle_dir — tmp_path with datasets/*.jsonl + data_dictionary_mappings/*.json + pdf_extractions/*.json"
+      - "keyvault_fixture — Keyvault(tmp_path, key=os.urandom(32))"
+      - "monkeypatch_config — patches config.TRIO_BUNDLE_DIR / TRIO_DATASETS_DIR / STUDY_AUDIT_DIR / STUDY_KEYVAULT_DIR / VECTOR_DB_DIR to tmp_path-based locations"
+      - "synthetic_excel — openpyxl workbook with known columns/rows for dataset/dictionary tests"
+
+  pytest_markers:
+    - "slow — tests requiring Presidio NER, sentence-transformers model download, or real embedding computation"
+    - "security — PHI-touching tests (P0 modules)"
+
+  ci_integration:
+    - "Run full suite on every PR: pytest -x --tb=short"
+    - "Nightly: pytest --run-slow for Presidio + embedding tests"
+    - "Coverage target: 80% line coverage for P0 modules, 70% for P1, 60% for P2"
