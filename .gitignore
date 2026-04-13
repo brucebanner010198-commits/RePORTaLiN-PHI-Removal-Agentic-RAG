@@ -206,6 +206,8 @@ output/datasets/
 
 # PHI audit artifacts (generated during sanitization)
 phi_report.json
+phi_summary.json
+*.audit.json
 phi_report_*.json
 
 # ============================================================================
@@ -253,11 +255,8 @@ data/raw/**
 # explicit for clarity and to survive selective .gitignore edits.
 #
 #   output/{STUDY}/clean/       — de-identified JSONL, audit, variables
-#   output/{STUDY}/chunks/      — chunked JSONL for indexing
-#   output/{STUDY}/index/       — search indexes (reserved)
 #   output/{STUDY}/keyvault/    — encrypted PHI mappings (NEVER mount into LLM runtime)
 #   output/session_tmp/         — ephemeral session data (shared)
-#   output/vector_db/           — shared vector DB backend (reserved)
 
 # ============================================================================
 # 15. Project-Specific

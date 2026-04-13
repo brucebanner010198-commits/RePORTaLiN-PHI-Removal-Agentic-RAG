@@ -1,7 +1,7 @@
 """Shared JSONL line-parsing helper for RePORTaLiN.
 
 This module provides the canonical line-level JSONL parser used across the
-pipeline: trio bundle, chunker, and embedder.  Centralizing this eliminates
+pipeline: trio bundle and downstream processing.  Centralizing this eliminates
 duplicate copies and provides a single place to fix JSON-parsing edge cases.
 """
 

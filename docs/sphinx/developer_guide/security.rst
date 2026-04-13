@@ -15,15 +15,15 @@ The Six Non-Negotiable Invariants
 Every code change must preserve these invariants. Violations are blocking bugs.
 
 1. **Raw data never reaches the LLM** — ``secure_env.assert_not_raw()`` in
-   chunker and retriever
-2. **Only clean evidence sent to LLM** — ``clean_chunker.py`` zone checks all
-   inputs
-3. **Keyvault never readable at runtime** — not imported by ``api/``, ``rag/``,
-   or ``llm/``
+   agent tools and the RAG pipeline
+2. **Only clean evidence sent to LLM** — agent tools enforce zone checks on
+   all data paths
+3. **Keyvault never readable at runtime** — not imported by ``rag/``
+   or agent modules
 4. **Two PHI gates fire before every LLM call** — question gate + evidence gate
 5. **Logs never contain raw PHI** — use ``phi_audit_event()`` with counts/labels
    only
-6. **Indexer/retriever hard-fail on raw data** — ``assert_not_raw()`` +
+6. **Agent tools hard-fail on raw data** — ``assert_not_raw()`` +
    ``assert_output_zone()``
 
 PHI Classification
@@ -66,7 +66,7 @@ and at every I/O operation.
      - Extraction scripts only — **never** LLM, retrieval, or UI
    * - Clean
      - ``output/{STUDY}/trio_bundle/``
-     - Chunking, indexing, retrieval, LLM evidence
+     - Agent tools, LLM evidence
    * - Keyvault
      - ``output/{STUDY}/keyvault/``
      - ``phi_sanitizer.py`` only — AES-256-GCM encrypted

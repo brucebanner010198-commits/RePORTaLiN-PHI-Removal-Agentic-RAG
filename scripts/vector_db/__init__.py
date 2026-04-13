@@ -1,10 +1,5 @@
 """Vector database subsystem for RePORTaLiN.
 
-Provides document chunking (clean_chunker) and index building (indexer)
-for the hybrid FAISS (dense) + BM25 (sparse) retrieval backend.
+Reserved package — no active modules. The ReAct agent uses direct
+structured-data tools instead of chunking/embedding/retrieval.
 """
-
-from .clean_chunker import chunk_trio_bundle
-from .indexer import build_and_save_index, load_index
-
-__all__ = ["build_and_save_index", "chunk_trio_bundle", "load_index"]

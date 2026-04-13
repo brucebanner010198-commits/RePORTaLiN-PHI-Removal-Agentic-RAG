@@ -57,27 +57,19 @@ Individual Steps
      - Dataset extraction to secure temp
    * - ``make sanitize``
      - PHI de-identification
-   * - ``make registry``
-     - Variable registry build *(planned — not yet implemented)*
-   * - ``make chunk``
-     - Chunking for retrieval *(planned — not yet implemented)*
-   * - ``make build-index``
-     - Build FAISS vector index *(planned — not yet implemented)*
 
 Serve
 ~~~~~
 
 .. note::
 
-   The following serve commands are **planned for a future phase** and are not
-   yet implemented. See the ``make index``, ``make api``, and ``make chat``
-   placeholders in the Makefile for Phase 3 status.
+   The agentic RAG chat interface is available via ``python main.py --chat``
+   (CLI) or ``python main.py --web`` (Streamlit). See Agentic RAG below.
 
 .. code-block:: bash
 
-   make local       # FastAPI :8000 + Streamlit :8501  (planned)
-   make serve       # FastAPI only → http://localhost:8000  (planned)
-   make app         # Streamlit only → http://localhost:8501  (planned)
+   python main.py --chat   # CLI Research Assistant (interactive REPL)
+   python main.py --web    # Streamlit Research Assistant UI
 
 Quickstart
 ~~~~~~~~~~
@@ -95,15 +87,6 @@ When schemas or chunking strategy change:
 
    # Full rebuild
    make nuke && make quickstart
-
-   # Re-chunk only (after chunking strategy change — planned, not yet implemented)
-   make build-index
-
-.. note::
-
-   ``make build-index`` is planned for a future phase. After it is
-   implemented, inspect ``output/{STUDY}/index/version_manifest.json``
-   for artifact provenance.
 
 Cleanup
 -------
@@ -128,7 +111,8 @@ PHI Verification Protocol
 After ``make pipeline`` produces clean JSONL:
 
 1. Manually inspect ``output/{STUDY}/trio_bundle/`` for PHI leakage
-2. Check audit report: ``cat output/{STUDY}/audit/phi_report.json``
+2. Check audit summary: ``cat output/{STUDY}/audit/phi_summary.json``
+3. Check per-file audits: ``ls output/{STUDY}/audit/*.audit.json``
 3. Spot-check dataset records:
    ``head -20 output/{STUDY}/trio_bundle/datasets/*.jsonl``
 4. If PHI found: fix ``phi_sanitizer.py``, re-run ``make pipeline``
@@ -185,17 +169,16 @@ Known Limitations
 - LLM provider must be explicitly configured (no default)
 
 
-Agentic RAG & UI (Phase 3)
---------------------------
+Agentic RAG
+-----------
 
-.. note::
-
-   The commands below are **planned for a future phase**. The Makefile
-   targets exist as placeholders but are not yet functional.
+The agentic RAG research assistant uses LangGraph with a ReAct agent
+pattern. It reads from the trio bundle and provides study-specific
+answers grounded in the data dictionary, PDF extractions, and dataset
+metadata.
 
 .. code-block:: bash
 
-    make index   # Build the FAISS vector database from the Trio Bundle (placeholder)
-    make api     # Start the FastAPI backend on 0.0.0.0:8000 (placeholder)
-    make chat    # Start the Streamlit Research Assistant UI on :8501 (placeholder)
+    python main.py --chat   # CLI interactive REPL
+    python main.py --web    # Streamlit web UI
 

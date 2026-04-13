@@ -1,39 +1,22 @@
-"""LangGraph agent state definitions for RePORTaLiN."""
+"""Agent configuration types for RePORTaLiN.
+
+The ReAct agent (``create_react_agent``) manages its own internal state
+(messages, tool calls, etc.).  This module defines only the lightweight
+configuration types passed at invocation time.
+"""
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
-
-from langchain_core.messages import BaseMessage
+from typing import TypedDict
 
 
-class AgentState(TypedDict, total=False):
-    """State passed between LangGraph nodes.
+class AgentConfig(TypedDict, total=False):
+    """Invocation-time configuration for the ReAct agent.
 
     Attributes:
-        messages: Conversation history (LangChain message objects).
-        query: The current user query (raw text).
-        intent: Classified intent from node_understand.
-        evidence: Retrieved document chunks from node_retrieve.
-        evidence_score: Quality score from node_evaluate (0.0-1.0).
-        answer: Final answer text from node_answer.
-        hallucination_flag: True if self-check detects unsupported claims.
-        is_follow_up: True if query is a follow-up to the previous turn.
-        evidence_locked: If True, skip retrieval (reuse prior evidence).
-        disclosure_text: Tiered disclosure preamble to prepend.
-        run_id: Unique run identifier for telemetry.
-        error: Error message if a node fails.
+        thread_id: Unique conversation thread ID for MemorySaver persistence.
+        study_name: Name of the active study (for prompt formatting).
     """
 
-    messages: list[BaseMessage]
-    query: str
-    intent: str
-    evidence: list[dict[str, Any]]
-    evidence_score: float
-    answer: str
-    hallucination_flag: bool
-    is_follow_up: bool
-    evidence_locked: bool
-    disclosure_text: str
-    run_id: str
-    error: str
+    thread_id: str
+    study_name: str

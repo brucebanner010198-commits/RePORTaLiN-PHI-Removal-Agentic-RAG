@@ -35,8 +35,6 @@ class ArtifactVersionError(ValueError):
 _VERSIONS: dict[str, str] = {
     # --- Data schemas ---
     "clean_jsonl_schema": "1.0.0",  # De-identified dataset JSONL record shape
-    # --- Pipeline strategies ---
-    "chunking_strategy": "1.0.0",  # clean chunker logic + chunk_id contract
 }
 
 

@@ -207,47 +207,28 @@ No, by design. De-identification is one-way to ensure privacy. The mapping betwe
 Vector Database
 ---------------
 
-What is the chunking pipeline used for?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+How does the agent access study data?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* Breaking extracted data into text chunks for downstream processing
-* Producing JSONL suitable for ingestion by an external search backend
-* Providing context windows for LLM extraction
-
-.. note::
-
-   FAISS indexing and sentence-transformers are planned for a future phase.
-   ``make build-index`` will chunk clean JSONL, embed with sentence-transformers,
-   and write a FAISS ``IndexFlatIP`` index once implemented.
-
-How do I chunk clean JSONL?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. note::
-
-   Chunking and indexing are planned for a future phase.  Once available, the
-   commands below will work:
+The ReAct agent uses 9 structured-data tools to query the trio bundle directly.
+There is no chunking, embedding, or vector index. Tools include variable
+search, form listing, dataset querying, descriptive statistics, and sandboxed
+Python analysis.
 
 .. code-block:: bash
 
-   # Full pipeline (extract → sanitize → chunk)
-   make pipeline STUDY=Indo-VAP
+   # Start the interactive chat
+   make chat
 
-   # Just the chunking step (planned)
-   # make build-index STUDY=Indo-VAP
+   # Or launch the Streamlit web UI
+   make web
 
-How do I add a custom search backend?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+How do I add a custom tool?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. note::
-
-   The retrieval subsystem (``scripts/rag/``) is planned for a future phase.
-
-The ``retrieve_evidence`` function (planned in ``scripts/rag/evidence_retriever.py``)
-will perform similarity search over the index built by
-``make build-index``. To add a different backend, implement a retrieval
-adapter and wire it into the evidence retriever. See the developer guide
-for architecture details.
+Add a new ``@tool``-decorated function in ``scripts/rag/agent_tools.py`` and
+register it in the tool list in ``scripts/rag/agent_graph.py``. Ensure the tool
+enforces zone guards via ``assert_not_raw()`` and ``assert_output_zone()``.
 
 Troubleshooting
 ---------------

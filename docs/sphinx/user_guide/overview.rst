@@ -13,13 +13,12 @@ under ``data/raw/{STUDY_NAME}/`` and provides:
 * **PDF Extraction**: Annotated PDF forms to structured JSONL
 * **De-identification**: Country-aware two-layer PHI sanitization (field-name-aware + regex/Presidio)
 * **Variable Registry**: Deterministic variable catalog with presence flags and warnings
-* **Chunking**: Structure-aware chunking for retrieval
-* **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific RAG, grounded retrieval, citations, and deterministic warnings
+* **Pluggable LLM Interface**: User provides the LLM provider; system provides study-specific agentic RAG, grounded answers, and deterministic warnings
 * **Security**: Encryption by default, secure key management, zone guards, and audit trails
 
 The **user** provides the LLM (OpenAI, Anthropic, Google, Ollama).
-The **system** provides extraction, sanitization, registry, chunking, vector DB,
-retrieval, grounding, and deterministic warnings for the one active study.
+The **system** provides extraction, sanitization, registry, agentic tools,
+and deterministic warnings for the one active study.
 
 .. note::
 
@@ -39,20 +38,14 @@ RePORTaLiN follows a multi-stage data processing pipeline for one study:
 3. **Dataset Extraction**: Extract Excel/CSV datasets to JSONL
 4. **PHI Sanitization**: Two-layer sanitization (field-name-aware + regex/Presidio)
 5. **Variable Registry**: Deterministic variable catalog with presence flags
-6. **Chunking & Indexing**: Structure-aware chunking with FAISS + BM25 hybrid index
-7. **Agentic RAG**: 5-node LangGraph agent with grounded Q&A, self-check, and tiered disclosure
+6. **Agentic RAG**: ReAct agent (``create_react_agent``) with 9 structured-data tools, sandboxed code execution, and privacy-aware prompts
 
-Text Chunking
-~~~~~~~~~~~~~~
+Agentic RAG
+~~~~~~~~~~~
 
-The toolkit includes a text chunking system for:
-
-* Breaking extracted data into processable text chunks
-* PDF document chunking with section awareness
-* Producing JSONL output for downstream search or LLM ingestion
-
-The system uses FAISS (dense, MMR diversity) and BM25 (sparse keyword) hybrid
-retrieval, powered by sentence-transformers embeddings.
+The ReAct agent uses 9 direct structured-data tools to answer questions
+about the study. Tools provide variable search, form listing, dataset
+querying, descriptive statistics, and sandboxed Python analysis.
 
 LLM Integration
 ~~~~~~~~~~~~~~~
@@ -87,7 +80,8 @@ The project is in **single-study mode** with all core components implemented:
 * Extraction pipeline (dictionary, datasets, PDFs)
 * PHI sanitization with audit reporting
 * Trio bundle consolidation
-* Vector index building (FAISS + BM25)
-* Agentic RAG with 5-node LangGraph agent
+* ReAct agent with 9 structured-data tools
+* Sandboxed Python code execution
+* CLI and Streamlit web interfaces
 * Self-improvement telemetry
-* Tiered privacy disclosure
+* Privacy-aware system prompts

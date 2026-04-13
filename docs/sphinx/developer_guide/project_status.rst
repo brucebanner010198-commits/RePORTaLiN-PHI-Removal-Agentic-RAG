@@ -17,10 +17,10 @@ Implemented and Verified
 
 Phase 3 Agentic RAG PREP
 ------------------------
-The foundational modules (`config.py`, `main.py`, `Makefile`, `dedup.py`, `logging_system.py`) and typing bounds have been hardened for strict boundaries.
-* ``VECTOR_DB_DIR``, ``LLM_PROVIDER`` configs structured.
-* CLI ``--build-index`` and Makefile targets added.
-* Migration to `pathlib` strict enforcement.
+The foundational modules (``config.py``, ``main.py``, ``Makefile``, ``dedup.py``, ``logging_system.py``) and typing bounds have been hardened for strict boundaries.
+* ``LLM_PROVIDER`` config structured.
+* CLI ``--chat`` and ``--web`` Makefile targets added.
+* Migration to ``pathlib`` strict enforcement.
 
 
 
@@ -47,21 +47,6 @@ Extraction, Sanitization, and Registry
    * - Keyvault (AES-GCM)
      - ``scripts/security/vault.py``
 
-Chunking, Indexing, and Retrieval
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. list-table::
-   :header-rows: 1
-
-   * - Component
-     - Location
-   * - Clean chunker (contextual prefix)
-     - ``scripts/vector_db/clean_chunker.py``
-   * - FAISS + BM25 index builder
-     - ``scripts/vector_db/indexer.py``
-   * - Hybrid retriever (ensemble)
-     - ``scripts/rag/retriever.py``
-
 Agentic RAG
 ~~~~~~~~~~~~~~
 
@@ -70,18 +55,20 @@ Agentic RAG
 
    * - Component
      - Location
-   * - 5-node LangGraph agent
+   * - ReAct agent (create_react_agent + 9 tools)
      - ``scripts/rag/agent_graph.py``
-   * - Agent prompts & schemas
+   * - Agent prompts (system prompt with disclosure rules)
      - ``scripts/rag/agent_prompts.py``
    * - Agent state (TypedDict)
      - ``scripts/rag/agent_state.py``
-   * - Agent tools (study reference, PHI coverage)
+   * - Agent tools (9 structured-data tools)
      - ``scripts/rag/agent_tools.py``
+   * - Per-session LRU tool cache
+     - ``scripts/rag/tool_cache.py``
    * - Interactive REPL CLI
      - ``scripts/rag/cli.py``
-   * - Tiered disclosure (availability/integrity/confidentiality)
-     - ``scripts/rag/disclosure.py``
+   * - Streamlit web UI
+     - ``scripts/rag/web_ui.py``
    * - Self-improvement telemetry
      - ``scripts/utils/telemetry.py``
 
@@ -97,7 +84,7 @@ Supported providers: OpenAI, Anthropic, Google, Ollama, vLLM.
 Planned (Not Yet Implemented)
 -----------------------------
 
-Streamlit UI
+*No major planned features at this time. All core components are implemented.*
 ~~~~~~~~~~~~
 
 .. note::

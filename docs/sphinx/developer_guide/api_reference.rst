@@ -119,21 +119,21 @@ Logging System
    :undoc-members:
    :show-inheritance:
 
-Vector Database
----------------
+Extraction Modules (continued)
+------------------------------
 
-Clean Chunker
+Deduplication
 ~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.clean_chunker
+.. automodule:: scripts.extraction.dedup
    :members:
    :undoc-members:
    :show-inheritance:
 
-Indexer
-~~~~~~~
+Dataset Cleanup
+~~~~~~~~~~~~~~~
 
-.. automodule:: scripts.vector_db.indexer
+.. automodule:: scripts.extraction.dataset_cleanup
    :members:
    :undoc-members:
    :show-inheritance:
@@ -173,18 +173,18 @@ Agent Tools
    :undoc-members:
    :show-inheritance:
 
-Retriever
-~~~~~~~~~
+Tool Cache
+~~~~~~~~~~
 
-.. automodule:: scripts.rag.retriever
+.. automodule:: scripts.rag.tool_cache
    :members:
    :undoc-members:
    :show-inheritance:
 
-Disclosure
-~~~~~~~~~~
+Web UI
+~~~~~~
 
-.. automodule:: scripts.rag.disclosure
+.. automodule:: scripts.rag.web_ui
    :members:
    :undoc-members:
    :show-inheritance:

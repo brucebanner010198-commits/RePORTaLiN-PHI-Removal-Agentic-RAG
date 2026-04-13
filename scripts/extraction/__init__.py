@@ -7,6 +7,7 @@ active single-study, local-first pipeline:
 - ``extract_datasets_to_session_tmp``: extract sensitive tabular study data into
   a secure temporary workspace for sanitization
 - ``process_datasets``: unified entry point — extract, sanitize, and promote datasets
+- ``clean_trio_datasets``: post-promotion cleanup — remove junk, merge duplicates
 - ``extract_pdfs_to_jsonl``: extract annotated study PDFs into structured JSON files
 
 This package is the only supported extraction namespace. Legacy root-level

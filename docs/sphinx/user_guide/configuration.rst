@@ -22,7 +22,7 @@ read env vars directly.
 config/config.yaml
 ~~~~~~~~~~~~~~~~~~
 
-Runtime LLM and embedding settings. The LLM provider defaults to ``null`` and
+Runtime LLM and agent settings. The LLM provider defaults to ``null`` and
 must be set explicitly (no silent fallback).
 
 .. code-block:: yaml
@@ -68,12 +68,6 @@ All paths are derived from ``BASE_DIR`` in ``config.py``:
    * - ``STUDY_KEYVAULT_DIR``
      - ``output/{STUDY}/keyvault/``
      - Encrypted mappings
-   * - ``STUDY_INDEX_DIR``
-     - ``output/{STUDY}/index/``
-     - FAISS index
-   * - ``STUDY_CHUNKS_DIR``
-     - ``output/{STUDY}/chunks/``
-     - Chunked evidence
 
 LLM Configuration
 -----------------
@@ -99,31 +93,6 @@ LLM Configuration
    * - ``OLLAMA_BASE_URL``
      - ``http://localhost:11434``
      - Ollama server URL
-
-Embedding Configuration
------------------------
-
-.. list-table::
-   :header-rows: 1
-
-   * - Variable
-     - Default
-     - Description
-   * - ``EMBEDDING_MODEL``
-     - ``sentence-transformers/all-MiniLM-L6-v2``
-     - Sentence transformer model
-   * - ``EMBEDDING_BATCH_SIZE``
-     - ``64``
-     - Batch size for embedding
-   * - ``CHUNK_SIZE``
-     - ``1024``
-     - Chunk size in characters
-   * - ``CHUNK_OVERLAP``
-     - ``150``
-     - Overlap between chunks
-   * - ``DEFAULT_SEARCH_LIMIT``
-     - ``10``
-     - Top-k retrieval limit
 
 Security Configuration
 ----------------------

@@ -10,8 +10,8 @@ System Overview
 RePORTaLiN is a **single-study, privacy-first, local-first RAG system**. It
 processes one fixed study under ``data/raw/{STUDY_NAME}/`` and is built as a
 modular pipeline with clear separation of concerns. The user provides the LLM;
-the system provides study-specific extraction, sanitization, chunking,
-retrieval, and grounded citations.
+the system provides study-specific extraction, sanitization, agentic tools,
+and grounded answers.
 
 .. code-block:: text
 
@@ -34,21 +34,14 @@ retrieval, and grounded citations.
    │                    intake.trio_bundle (consolidate)                 │
    │                                   │                                │
    │                                   ▼                                │
-   │                      vector_db.clean_chunker                       │
-   │                      vector_db.indexer (FAISS + BM25)              │
+   │               rag.agent_graph (ReAct agent)                      │
+   │    create_react_agent → 9 structured-data tools                  │
    │                                   │                                │
    │                                   ▼                                │
-   │                       rag.retriever (hybrid)                       │
-   │                                   │                                │
-   │                                   ▼                                │
-   │               rag.agent_graph (LangGraph 5-node)                   │
-   │    understand → retrieve → evaluate → answer → self_check          │
-   │                                   │                                │
-   │                                   ▼                                │
-   │                       rag.cli (interactive REPL)                   │
+   │                  rag.cli / rag.web_ui (REPL / Streamlit)          │
    │                                                                    │
    │   output/{STUDY_NAME}/                                             │
-   │      trio_bundle/  vector_db/  telemetry/  audit/  keyvault/       │
+   │      trio_bundle/  telemetry/  audit/  keyvault/                   │
    │                                                                    │
    └────────────────────────────────────────────────────────────────────┘
 
@@ -121,7 +114,7 @@ sensitive temporary JSONL workspace for downstream sanitization.
 * hand off extracted output to the PHI sanitizer
 
 **Important boundary rule:** dataset extraction output is still sensitive and is
-not part of the permanent clean retrieval/indexing surface.
+not part of the permanent clean output surface.
 
 PDF Extraction
 ~~~~~~~~~~~~~~
@@ -173,54 +166,23 @@ retrieval, indexing, or LLM-facing use.
 Supporting Services
 -------------------
 
-Vector Database Layer
-~~~~~~~~~~~~~~~~~~~~~
-
-**Primary location:** ``scripts/vector_db/``
-
-**Purpose:** Convert trio bundle JSONL into retrieval-ready chunks and hybrid
-indices (FAISS dense + BM25 sparse).
-
-**Key modules:**
-
-* ``clean_chunker.py``: trio bundle → LangChain Document objects with contextual prefixes
-* ``indexer.py``: build, persist, and load FAISS + BM25 indices with atomic directory swap
-
-**Architecture:**
-
-.. code-block:: text
-
-   trio_bundle JSONL + JSON + dictionary
-        │
-        ▼
-   clean_chunker (RecursiveCharacterTextSplitter)
-        │
-        ▼
-   LangChain Documents with contextual prefixes
-        │
-        ▼
-   indexer (HuggingFaceEmbeddings → FAISS + BM25)
-        │
-        ▼
-   output/{STUDY_NAME}/vector_db/
-
 RAG Agent Layer
 ~~~~~~~~~~~~~~~
 
 **Primary location:** ``scripts/rag/``
 
-**Purpose:** 5-node LangGraph agent for grounded question answering with
-hallucination detection and tiered privacy disclosure.
+**Purpose:** Autonomous ReAct agent for grounded question answering with
+9 structured-data tools, sandboxed code execution, and privacy-aware prompts.
 
 **Key modules:**
 
-* ``agent_graph.py``: LangGraph state graph (understand → retrieve → evaluate → answer → self_check)
-* ``agent_prompts.py``: system and node prompt templates
+* ``agent_graph.py``: ReAct agent via ``create_react_agent`` with 9 @tool functions
+* ``agent_prompts.py``: system prompt with baked-in disclosure rules
 * ``agent_state.py``: TypedDict state definitions
-* ``agent_tools.py``: zone-guarded tool registry
-* ``retriever.py``: hybrid FAISS (MMR) + BM25 ensemble retriever
-* ``disclosure.py``: 3-tier privacy disclosure (availability, age-cap, PHI methodology)
+* ``agent_tools.py``: zone-guarded tool registry (search_variables, get_variable_details, list_forms, get_form_variables, query_dataset, get_dataset_stats, run_python_analysis, get_study_overview, get_phi_audit_summary)
+* ``tool_cache.py``: per-session LRU result cache
 * ``cli.py``: interactive REPL with feedback commands
+* ``web_ui.py``: Streamlit web interface
 
 **LLM provider:** configured via ``config.LLM_PROVIDER`` and ``config.LLM_MODEL``,
 using ``langchain.chat_models.init_chat_model()`` for provider-agnostic initialization.
@@ -254,18 +216,11 @@ End-to-End Runtime Flow
                                                                         ▼
                                        output/{STUDY_NAME}/trio_bundle/...
                                                                         │
-                                         vector_db.clean_chunker        │
-                                         vector_db.indexer (FAISS+BM25) │
-                                                                        ▼
-                                              rag.retriever (hybrid)
+                                              rag.agent_graph (ReAct)
+                                     create_react_agent → 9 tools
                                                         │
                                                         ▼
-                                         rag.agent_graph (LangGraph)
-                                  understand → retrieve → evaluate
-                                          → answer → self_check
-                                                        │
-                                                        ▼
-                                              rag.cli (REPL)
+                                         rag.cli / rag.web_ui
 
 Security Boundaries
 -------------------
@@ -341,14 +296,12 @@ Core Libraries
 * **pypdf**: lightweight PDF text/metadata path
 * **pdfplumber**: detailed PDF text/table extraction
 
-Retrieval / Indexing
+Retrieval / Agent
 ~~~~~~~~~~~~~~~~~~~~
 
-* **FAISS** (faiss-cpu): dense-vector similarity search with MMR diversity
-* **rank-bm25**: sparse keyword retrieval
-* **sentence-transformers**: HuggingFace embedding models
 * **LangChain**: orchestration framework (core, community, provider packages)
-* **LangGraph**: stateful agent graph with 5 nodes
+* **LangGraph**: stateful ReAct agent with 9 structured-data tools
+* **Streamlit**: web interface for the agentic RAG assistant
 
 Documentation / Developer Tooling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -381,7 +334,6 @@ Expected processed tree:
 
    output/{STUDY_NAME}/
    ├── trio_bundle/
-   ├── vector_db/
    ├── telemetry/
    ├── audit/
    └── keyvault/
@@ -390,7 +342,7 @@ Resource Notes
 ~~~~~~~~~~~~~~
 
 * CPU, memory, and disk requirements depend mostly on study size, PDF volume,
-  chunk count, embedding model choice, and provider selection.
+  and provider selection.
 * Hosted-provider workflows require working provider credentials and network access.
 * Local ``ollama`` workflows require a running Ollama server and suitable host resources.
 

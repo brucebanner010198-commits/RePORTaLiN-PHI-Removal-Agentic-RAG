@@ -20,25 +20,23 @@ Each review must verify all six invariants with code evidence:
      - Verification method
    * - 1
      - Raw data never reaches the LLM
-     - Grep ``api/``, ``rag/``, ``llm/`` for raw-path imports; verify
-       ``assert_not_raw()`` in chunker and retriever
+     - Grep ``rag/`` for raw-path imports; verify
+       ``assert_not_raw()`` in agent tools
    * - 2
      - Only clean evidence sent to LLM
-     - Trace ``clean_chunker.py`` inputs; confirm zone guard calls
+     - Trace ``agent_tools.py`` inputs; confirm zone guard calls
    * - 3
      - Keyvault never readable at runtime
-     - Grep ``api/``, ``rag/``, ``llm/`` for ``keyvault`` imports
+     - Grep ``rag/`` for ``keyvault`` imports
    * - 4
-     - Two PHI gates fire before every LLM call
-     - Read ``query_pipeline.py``; confirm question-gate and evidence-gate
-       calls before LLM invocation
+     - PHI gate fires before every LLM call
+     - Read ``agent_graph.py``; confirm PHI gate in system prompt and tool guards
    * - 5
      - Logs never contain raw PHI
      - Grep all ``logger.*`` calls for string interpolation of data variables
    * - 6
-     - Indexer/retriever hard-fail on raw data
-     - Confirm ``assert_not_raw()`` + ``assert_output_zone()`` in embedder
-       and evidence retriever
+     - Agent tools hard-fail on raw data
+     - Confirm ``assert_not_raw()`` + ``assert_output_zone()`` in agent tool functions
 
 Code-Level Review
 -----------------

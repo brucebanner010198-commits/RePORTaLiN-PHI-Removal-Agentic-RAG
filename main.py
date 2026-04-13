@@ -7,8 +7,8 @@ raw study data from one fixed study under ``data/raw/{STUDY_NAME}/`` into clean,
 structured, de-identified JSONL records suitable for analysis.
 
 The system processes one study only. The user provides the LLM; the system
-provides study-specific RAG, chunking, vector DB, retrieval, grounding, and
-deterministic warnings.
+provides study-specific RAG, agentic tools, grounding, and deterministic
+warnings.
 
 The pipeline consists of the following stages:
     1. **Dictionary Loading (Step 0):** Parse and validate the data dictionary
@@ -17,10 +17,13 @@ The pipeline consists of the following stages:
        datasets via ``process_datasets()`` — extracts to secure temp workspace,
        applies two-layer PHI sanitization (field-name + regex/Presidio), promotes
        clean JSONL to trio_bundle/datasets/, and removes temp workspace.
-    3. **PDF Preparation (Step 1.5):** Copy pre-extracted PDF JSON files from
+    3. **Dataset Cleanup (Step 1.7):** Remove known junk files and merge
+       structural duplicates in trio_bundle/datasets/ so only clean, unique
+       datasets enter the trio bundle.
+    4. **PDF Preparation (Step 1.5):** Copy pre-extracted PDF JSON files from
        ``--pdf-source`` or run automatic extraction from annotated PDFs.
        If neither is available, the PDF leg is skipped with a warning.
-    4. **Trio Bundle (Step 2):** Build the Trio bundle manifest from
+    5. **Trio Bundle (Step 2):** Build the Trio bundle manifest from
        dictionary + PDF (optional) + cleaned dataset outputs.
 
 Architecture:
@@ -74,6 +77,7 @@ from typing import Any, cast
 
 import config
 from __version__ import __version__
+from scripts.extraction.dataset_cleanup import clean_trio_datasets
 from scripts.extraction.dataset_pipeline import process_datasets
 from scripts.extraction.load_dictionary import load_study_dictionary
 from scripts.intake.trio_bundle import build_initial_trio_bundle
@@ -285,14 +289,19 @@ For detailed documentation, see the Sphinx docs or README.md
         "Bypasses the incremental cache.",
     )
     parser.add_argument(
-        "--build-index",
+        "--build-variables",
         action="store_true",
-        help="Build FAISS + BM25 vector index from the trio bundle",
+        help="Build unified variables.json from dictionary + PDF extractions in the trio bundle",
     )
     parser.add_argument(
         "--chat",
         action="store_true",
         help="Start the interactive RAG chat REPL",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Launch the Streamlit web UI for the RAG assistant",
     )
 
     # Dataset processing + Bundle
@@ -322,6 +331,22 @@ For detailed documentation, see the Sphinx docs or README.md
 
     args = parser.parse_args()
 
+    if getattr(args, "web", False):
+        import subprocess
+
+        log.setup_logger(
+            name=config.LOG_NAME,
+            log_level=logging.DEBUG if args.verbose else logging.INFO,
+            simple_mode=not args.verbose,
+            verbose=args.verbose,
+        )
+        log.info("Launching Streamlit web UI…")
+        subprocess.run(
+            [sys.executable, "-m", "streamlit", "run", "scripts/rag/web_ui.py"],
+            check=True,
+        )
+        return
+
     if getattr(args, "chat", False):
         from scripts.rag.cli import run_repl
 
@@ -334,8 +359,8 @@ For detailed documentation, see the Sphinx docs or README.md
         run_repl()
         return
 
-    if getattr(args, "build_index", False):
-        from scripts.vector_db.indexer import build_and_save_index
+    if getattr(args, "build_variables", False):
+        from scripts.extraction.build_variables_reference import build_variables_reference
 
         log.setup_logger(
             name=config.LOG_NAME,
@@ -344,7 +369,14 @@ For detailed documentation, see the Sphinx docs or README.md
             verbose=args.verbose,
         )
         config.ensure_directories()
-        run_step("Build Vector Index", build_and_save_index)
+        run_step(
+            "Build Variables Reference",
+            lambda: build_variables_reference(
+                trio_bundle_dir=config.TRIO_BUNDLE_DIR,
+                audit_dir=config.STUDY_AUDIT_DIR,
+                output_path=config.VARIABLES_JSON_PATH,
+            ),
+        )
         return
 
     # --build-bundle: dictionary + bundle only, NO dataset processing.
@@ -447,6 +479,27 @@ For detailed documentation, see the Sphinx docs or README.md
                 process_datasets,
             )
             save_step_manifest("dataset_processing", sanitized_dir, datasets_input_hashes)
+
+    # ── Step 1.7: Dataset Cleanup (remove junk, merge duplicates) ──
+    # Only clean datasets remain under trio_bundle/datasets/ before the
+    # manifest is built.  Always runs after promotion; skipped only when
+    # Step 1+3 was skipped AND the directory hasn't changed.
+    if args.process_datasets and not args.skip_datasets:
+        cleanup_dir = Path(config.TRIO_DATASETS_DIR)
+        if cleanup_dir.is_dir() and any(cleanup_dir.glob("*.jsonl")):
+
+            def run_cleanup() -> None:
+                report = clean_trio_datasets(cleanup_dir)
+                if report.total_actions:
+                    log.info(
+                        "Dataset cleanup: removed %d junk, merged %d duplicates",
+                        len(report.junk_removed),
+                        len(report.duplicates_merged),
+                    )
+                else:
+                    log.info("Dataset cleanup: no actions needed")
+
+            run_step("Step 1.7: Dataset Cleanup", run_cleanup)
 
     # ── Step 1.5: PDF Preparation ──
     # Three branches:

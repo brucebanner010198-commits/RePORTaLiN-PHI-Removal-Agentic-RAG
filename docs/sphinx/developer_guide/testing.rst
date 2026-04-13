@@ -67,12 +67,8 @@ Directory Structure
    │   ├── golden/
    │   └── trio_min/
    ├── security/                      # PHI, zone guard, prompt injection tests
-   ├── api/                           # API endpoint tests (planned)
-   ├── app/                           # Streamlit UI tests (planned)
-   ├── llm/                           # LLM client tests (planned)
-   ├── rag/                           # Evidence retriever tests (planned)
-   ├── variables/                     # Variable registry/matcher tests (planned)
-   └── vector_db/                     # Indexing pipeline tests (planned)
+   ├── rag/                           # Agent & CLI tests (planned)
+   └── extraction/                    # Extraction pipeline tests (planned)
 
 Naming Conventions
 ~~~~~~~~~~~~~~~~~~

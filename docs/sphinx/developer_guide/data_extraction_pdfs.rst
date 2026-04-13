@@ -86,15 +86,12 @@ PDF extractions are consumed by:
 
 1. **Trio bundle assembly** (``scripts/intake/trio_bundle.py``) — merged with
    dictionary and dataset sources
-2. **Chunking** (``scripts/vector_db/pdf_chunking.py``) — structure-aware
-   chunking for retrieval
+2. **Agent tools** (``scripts/rag/agent_tools.py``) — accessed via structured-data tools
 
 Key Files
 ---------
 
 - ``scripts/extraction/extract_pdf_data.py`` — main PDF extraction
-- ``scripts/extraction/clean_pdf_variables.py`` — form structure parsing
-- ``scripts/vector_db/pdf_chunking.py`` — PDF-specific chunking
 - ``config.py`` — ``ANNOTATED_PDFS_DIR``, ``PDF_EXTRACTIONS_DIR``
 
 Licensing

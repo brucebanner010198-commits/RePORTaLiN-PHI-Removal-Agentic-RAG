@@ -138,15 +138,15 @@ llm = [
 rag = [
     "langchain-core>=0.3.0,<1.0.0",
     "langchain-community>=0.3.0,<1.0.0",
-    "langchain-huggingface>=0.1.0,<1.0.0",
     "langchain-openai>=0.3.0,<1.0.0",
     "langchain-anthropic>=0.3.0,<1.0.0",
     "langchain-google-genai>=2.0.0,<3.0.0",
     "langchain-ollama>=0.3.0,<1.0.0",
     "langgraph>=0.3.0,<1.0.0",
-    "faiss-cpu>=1.9.0,<2.0.0",
-    "rank-bm25>=0.2.2,<1.0.0",
-    "sentence-transformers>=3.0.0,<4.0.0",
+]
+
+web = [
+    "streamlit>=1.30.0,<2.0.0",
 ]
 
 profiling = [

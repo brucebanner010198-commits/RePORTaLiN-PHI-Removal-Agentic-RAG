@@ -40,15 +40,7 @@ This runs all steps in order:
 2. PDF extraction
 3. Dataset extraction (to secure temp dir)
 4. PHI de-identification
-
-.. note::
-
-   Steps 5–7 below are **planned for a future phase** and are not yet
-   implemented in the pipeline.
-
-5. Variable registry build *(planned)*
-6. Chunking for retrieval *(planned)*
-7. FAISS index build *(planned)*
+5. Agentic RAG (CLI or Streamlit web UI)
 
 One-Command Quickstart
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -65,47 +57,37 @@ Run individual steps when needed:
 .. code-block:: bash
 
    make dictionary         # Load data dictionary
-   make extract-pdfs       # PDF extraction to JSONL
    make extract-datasets   # Dataset extraction to secure temp
    make sanitize           # PHI de-identification
-   make registry           # Variable registry build (planned)
-   make chunk              # Chunking for retrieval (planned)
-   make build-index        # Build FAISS vector index (planned)
+   make chat               # Start interactive RAG chat
+   make web                # Launch Streamlit web UI
 
 Serving
 -------
 
-.. note::
+.. code-block:: bash
 
-   The serve commands below are **planned for a future phase** and are not
-   yet implemented. See the Phase 3 section of the Operations guide.
+   make chat   # Interactive CLI REPL
+   make web    # Streamlit web UI
+
+Querying
+~~~~~~~~
 
 .. code-block:: bash
 
-   make local   # FastAPI :8000 + Streamlit :8501  (planned)
-   make serve   # FastAPI only → http://localhost:8000  (planned)
-   make app     # Streamlit only → http://localhost:8501  (planned)
+   # Interactive CLI
+   uv run python main.py --chat
 
-Querying via API
-~~~~~~~~~~~~~~~~
-
-.. note::
-
-   The ``scripts.api`` package is **planned for a future phase** and is not
-   yet implemented. The example below shows the intended interface.
-
-.. code-block:: python
-
-   from scripts.api.query_pipeline import execute_query  # planned
-
-   result = execute_query("tuberculosis screening criteria")
+   # Streamlit web UI
+   uv run python main.py --web
 
 Verification
 ------------
 
 After the pipeline completes:
 
-1. Check the audit report: ``cat output/{STUDY}/audit/phi_report.json``
+1. Check the audit summary: ``cat output/{STUDY}/audit/phi_summary.json``
+2. Check per-file audits: ``ls output/{STUDY}/audit/*.audit.json``
 2. Spot-check clean data: ``head -20 output/{STUDY}/trio_bundle/datasets/*.jsonl``
 3. Run the test suite: ``make test``
 
@@ -119,17 +101,14 @@ Next Steps
 
 .. code-block:: bash
 
-   # Full pipeline: extract → sanitize → registry → chunk
+   # Full pipeline: extract → sanitize → bundle
    make pipeline
 
-   # Chunk existing clean JSONL only (planned — not yet implemented)
-   # make build-index
+   # Start interactive chat
+   make chat
 
    # Run tests
    make test
-
-   # Launch local stack — planned, not yet implemented
-   # make local
 
    # Run any target with DEBUG logging
    VERBOSE=1 make pipeline

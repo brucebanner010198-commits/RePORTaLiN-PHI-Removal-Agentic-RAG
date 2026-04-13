@@ -1,9 +1,9 @@
 """Agentic RAG subsystem for RePORTaLiN.
 
-Provides the 5-node LangGraph agent graph, retrieval tools, tiered disclosure,
-telemetry, and interactive CLI for clinical research question answering.
+Provides a ReAct agent with structured tools for clinical research question
+answering, session-persistent memory, telemetry, and interactive CLI.
 """
 
-from .agent_graph import stream_query
+from .agent_graph import invoke_query, stream_query
 
-__all__ = ["stream_query"]
+__all__ = ["invoke_query", "stream_query"]

@@ -1,14 +1,11 @@
 Data Pipeline
 =============
 
-RePORTaLiN processes clinical study data through a **6-phase pipeline**:
+RePORTaLiN processes clinical study data through a **3-phase pipeline**:
 
 1. **Extract** — Dictionary, dataset, and PDF extraction
 2. **Sanitize** — PHI de-identification with encrypted keyvault
-3. **Chunk** — Text chunking for retrieval
-4. **Index** — FAISS vector indexing
-5. **Retrieve** — Evidence retrieval from vector store
-6. **Answer** — LLM-grounded response generation
+3. **Answer** — ReAct agent with 9 structured-data tools for grounded Q&A
 
 .. contents:: On this page
    :local:
@@ -34,13 +31,7 @@ Pipeline Architecture
    output/{STUDY}/keyvault/         (AES-256-GCM encrypted)
             |
             v
-   output/{STUDY}/chunks/           Phase 3: Chunk
-            |
-            v
-   output/{STUDY}/index/            Phase 4: Index (FAISS)
-            |
-            v
-   API: POST /query                 Phase 5 + 6: Retrieve -> Answer
+   Agent: --chat / --web             Phase 3: ReAct agent + 9 tools
 
 Running the Pipeline
 --------------------
@@ -55,14 +46,12 @@ Individual phases:
 
 .. code-block:: bash
 
-   make extract-dictionary
+   make dictionary
    make extract-datasets
-   make extract-pdf
+   make pdf-extract
    make sanitize
-   make chunk
-   make index
 
-Quick start (first 3 phases only):
+Quick start (sync + full pipeline):
 
 .. code-block:: bash
 
@@ -134,41 +123,20 @@ PHI de-identification is **mandatory** and runs automatically.
 
 See :doc:`../developer_guide/security` for the security architecture.
 
-Phase 3: Chunk
----------------
+Phase 3: Agent (Query-Time)
+----------------------------
 
-Splits clean evidence into retrieval-sized chunks.
+At query time, the ReAct agent uses 9 structured-data tools to answer
+questions directly from the trio bundle. No chunking, embedding, or
+vector index is needed.
 
-- **Input:** Clean trio_bundle data
-- **Output:** ``output/{STUDY}/chunks/``
-- **Config:** ``CHUNK_SIZE=1024``, ``CHUNK_OVERLAP=150``
-- **Zone guard:** ``assert_not_raw()`` enforced — raw data hard-fails
-- **Command:** ``make chunk``
-
-Phase 4: Index
----------------
-
-Builds a FAISS vector index from chunks using sentence-transformer embeddings.
-
-- **Input:** Chunked evidence
-- **Output:** ``output/{STUDY}/index/``
-- **Config:** ``EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2``,
-  ``EMBEDDING_BATCH_SIZE=64``
-- **Zone guard:** ``assert_not_raw()`` + ``assert_output_zone()``
-- **Command:** ``make index``
-
-Phase 5 + 6: Retrieve and Answer
-----------------------------------
-
-These phases run at query time via the API, not as batch pipeline steps.
-
-1. **PHI gate** — scan user question for PHI
-2. **Retrieve** — FAISS similarity search (top-k = ``DEFAULT_SEARCH_LIMIT``)
-3. **PHI gate** — scan retrieved evidence for PHI
-4. **LLM answer** — grounded response with variable attribution
-5. **Validate** — check answer for grounding
-
-See :doc:`../developer_guide/api_reference` for API documentation.
+- **Tools:** search_variables, get_variable_details, list_forms, get_form_variables,
+  query_dataset, get_dataset_stats, run_python_analysis, get_study_overview,
+  get_phi_audit_summary
+- **Code execution:** Sandboxed ``exec()`` with pandas, numpy, scipy, statsmodels,
+  matplotlib
+- **Interfaces:** CLI (``--chat``) and Streamlit web UI (``--web``)
+- **PHI gate:** Scans user question before any LLM call
 
 Security Invariants
 -------------------
@@ -178,9 +146,9 @@ These hold at every pipeline boundary:
 1. Raw data never reaches the LLM
 2. Only clean evidence sent to LLM
 3. Keyvault never readable at runtime
-4. Two PHI gates fire before every LLM call
+4. PHI gate fires before every LLM call
 5. Logs never contain raw PHI
-6. Indexer/retriever hard-fail on raw data
+6. Agent tools enforce zone guards on all data access
 
 Step Cache
 ----------

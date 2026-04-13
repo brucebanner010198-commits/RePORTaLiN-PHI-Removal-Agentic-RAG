@@ -7,7 +7,7 @@ local-first pipeline. It discovers tabular study files under
 OS-managed temporary workspace for downstream PHI sanitization.
 
 Extraction output is still sensitive. It must not be treated as clean or sent
-into retrieval, indexing, or any LLM-facing path. The sanitization step owns
+into any LLM-facing path. The sanitization step owns
 promotion into permanent clean output locations.
 
 What this module does:

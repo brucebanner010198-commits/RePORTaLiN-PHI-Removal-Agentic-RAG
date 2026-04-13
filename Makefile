@@ -7,7 +7,7 @@
 # One-stop command centre for the entire project lifecycle:
 #   Environment  — sync, version, clean, nuke
 #   Pipeline     — dictionary, process-datasets, bundle
-#   Agentic RAG  — build-index, chat
+#   Agentic RAG  — chat, web
 #   Quality      — test, lint, typecheck, ci, verify
 #   Docs         — docs
 #
@@ -60,7 +60,7 @@ N := \033[0m
 .PHONY: \
 	help quickstart debug sync version \
 	pipeline dictionary extract-datasets bundle pdf-extract sanitize \
-	build-index chat \
+	chat web \
 	test lint typecheck security ci verify docs \
 	clean nuke
 
@@ -93,8 +93,8 @@ help:
 	@printf "  $(C)make sanitize$(N)         Step 3   — (alias for extract-datasets)\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Agentic RAG$(N)\n"
-	@printf "  $(C)make build-index$(N)      Build FAISS + BM25 vector index from trio bundle\n"
-	@printf "  $(C)make chat$(N)             Start interactive RAG chat\n"
+	@printf "  $(C)make chat$(N)             Start interactive RAG chat (CLI)\n"
+	@printf "  $(C)make web$(N)              Launch Streamlit web UI\n"
 	@printf "\n"
 	@printf "$(B)$(G)  Quality$(N)\n"
 
@@ -186,14 +186,13 @@ sanitize:
 # AGENTIC RAG
 # ═══════════════════════════════════════════════════════════════════════
 
-build-index:
-	@printf "$(C)Building vector index (FAISS + BM25)...$(N)\n"
-	@$(PYTHON) main.py --build-index $(VFLAG)
-	@printf "$(G)✓ Vector index built$(N)\n"
-
 chat:
 	@printf "$(C)Starting interactive RAG chat...$(N)\n"
 	@$(PYTHON) main.py --chat $(VFLAG)
+
+web:
+	@printf "$(C)Launching Streamlit web UI...$(N)\n"
+	@$(PYTHON) main.py --web $(VFLAG)
 
 # ═══════════════════════════════════════════════════════════════════════
 # QUALITY

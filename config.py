@@ -158,7 +158,9 @@ PDF_EXTRACTIONS_DIR = TRIO_BUNDLE_DIR / "pdf_extractions"
 STUDY_AUDIT_DIR = STUDY_OUTPUT_DIR / "audit"
 
 STUDY_KEYVAULT_DIR = STUDY_OUTPUT_DIR / "keyvault"
-VECTOR_DB_DIR = STUDY_OUTPUT_DIR / "vector_db"
+
+# Unified variables reference (built from dictionary + PDF extractions)
+VARIABLES_JSON_PATH = TRIO_BUNDLE_DIR / "variables.json"
 
 
 # ----------------------------------------------------------------------------
@@ -197,27 +199,15 @@ LLM_PROVIDER = _get_env("LLM_PROVIDER", None)
 LLM_MODEL = _get_env("LLM_MODEL", yaml_get("rag", "llm_model", default="gpt-4o-mini"))
 
 # ----------------------------------------------------------------------------
-# RAG / VECTOR DB
+# # RAG / AGENT
 # ----------------------------------------------------------------------------
 
 TELEMETRY_DIR = STUDY_OUTPUT_DIR / "telemetry"
 TELEMETRY_SINK = TELEMETRY_DIR / "events.jsonl"
 
-# Retrieval weights — FAISS (dense) + BM25 (sparse)
-FAISS_WEIGHT: float = float(yaml_get("rag", "faiss_weight", default=0.6))
-BM25_WEIGHT: float = float(yaml_get("rag", "bm25_weight", default=0.4))
-BM25_K: int = _get_env_int("BM25_K", int(yaml_get("rag", "bm25_k", default=15)))
-
-# Embedding model
-EMBEDDING_MODEL: str = _get_env(
-    "EMBEDDING_MODEL",
-    yaml_get("rag", "embedding_model", default="sentence-transformers/all-MiniLM-L6-v2"),
-)
-
 # Chat / agent
 AGENT_MAX_TOKENS: int = _get_env_int("AGENT_MAX_TOKENS", 8192)
 AGENT_TIMEOUT: int = _get_env_int("AGENT_TIMEOUT", 90)
-AGENT_EVIDENCE_CHUNKS: int = _get_env_int("AGENT_EVIDENCE_CHUNKS", 16)
 
 # Enforce LangChain tracing OFF by default (privacy-first)
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
@@ -238,7 +228,6 @@ def ensure_directories():
         PDF_EXTRACTIONS_DIR,
         TRIO_DATASETS_DIR,
         STUDY_AUDIT_DIR,
-        VECTOR_DB_DIR,
         TELEMETRY_DIR,
     ]:
         path.mkdir(parents=True, exist_ok=True)

@@ -258,23 +258,8 @@ modules:
   # P2 — RAG / AGENT (quality risk)
   # ===========================================================================
 
-  - module: scripts/rag/disclosure.py
-    priority: P2
-    risk: >
-      Missing a disclosure tier on sensitive queries erodes user trust;
-      false-positive triggers add noise to every response.
-    test_file: tests/test_disclosure.py
-    existing_coverage: none
-    key_test_cases:
-      - "first turn → Tier 1 preamble included"
-      - "age keyword query → Tier 2 age-cap notice"
-      - "PHI keyword query → Tier 3 methodology"
-      - "combined — age + phi keywords → both Tier 2 and Tier 3"
-      - "no keywords, not first turn → empty string"
-      - "case insensitivity — 'AGE', 'Age', 'age' all trigger Tier 2"
-    dependencies:
-      - "pure function — no mocks needed"
-    estimated_tests: 8
+  # NOTE: scripts/rag/disclosure.py was removed in the Phase 7 architecture
+  # overhaul. Disclosure logic is now integrated into the agent graph.
 
   - module: scripts/rag/agent_tools.py
     priority: P2
@@ -296,76 +281,45 @@ modules:
       - "monkeypatch config.TRIO_BUNDLE_DIR, config.TRIO_DATASETS_DIR"
     estimated_tests: 8
 
-  - module: scripts/vector_db/clean_chunker.py
-    priority: P2
-    risk: >
-      Chunking logic determines retrieval quality. Wrong chunk size,
-      missing documents, or broken metadata propagates to every query.
-    test_file: tests/test_clean_chunker.py
-    existing_coverage: none
-    key_test_cases:
-      - "chunk_trio_bundle — produces Documents with correct metadata"
-      - "_load_jsonl_documents — valid JSONL → Documents with source_file metadata"
-      - "_load_jsonl_documents — malformed line skipped with warning"
-      - "_load_json_documents — valid JSON → Documents"
-      - "zone guard — input path outside output/ raises ZoneViolationError"
-    dependencies:
-      - "tmp_path with synthetic JSONL and JSON files"
-      - "monkeypatch trio bundle paths"
-    estimated_tests: 7
+  # NOTE: scripts/vector_db/clean_chunker.py, indexer.py, and
+  # scripts/rag/retriever.py were removed in the Phase 7 architecture
+  # overhaul. The agent now uses direct tool-based data access.
 
-  - module: scripts/vector_db/indexer.py
+  - module: scripts/extraction/dataset_cleanup.py
     priority: P2
     risk: >
-      Index build/load cycle. A broken index means zero retrieval or
-      stale results. Pickle deserialization of BM25 is a known risk surface.
-    test_file: tests/test_indexer.py
+      Dataset cleanup runs between dataset promotion and trio bundle
+      manifest creation. Incorrect junk removal or duplicate merging
+      could lose real data or leave corrupt files in the bundle.
+    test_file: tests/test_dataset_cleanup.py
     existing_coverage: none
     key_test_cases:
-      - "build_and_save_index — creates FAISS, BM25, and corpus files"
-      - "load_index — loads previously saved index, returns (faiss, bm25, corpus)"
-      - "load_index — missing index dir returns None gracefully"
-      - "atomic swap — old index backed up as .old during rebuild"
-      - "empty corpus — build aborts without crashing"
+      - "removes Paste Errors.jsonl and TEST1EK.jsonl"
+      - "merges identical-schema duplicate pairs (keep larger)"
+      - "keeps files with different schemas"
+      - "missing pair file skipped gracefully"
+      - "empty directory returns zero-action report"
+      - "nonexistent directory handled gracefully"
     dependencies:
-      - "tmp_path for vector_db_dir"
-      - "synthetic trio_bundle with a few documents (use clean_chunker)"
-      - "sentence-transformers model download (mark @pytest.mark.slow)"
-    estimated_tests: 6
-
-  - module: scripts/rag/retriever.py
-    priority: P2
-    risk: >
-      Hybrid retrieval is the core RAG quality lever. Incorrect weight
-      merging or broken BM25 scoring degrades answers silently.
-    test_file: tests/test_retriever.py
-    existing_coverage: none
-    key_test_cases:
-      - "retrieve_evidence — returns ranked list of evidence dicts"
-      - "_bm25_retrieve — scores sorted descending, zero-score docs excluded"
-      - "retrieve_evidence — missing index returns empty list"
-      - "zone guard — vector_db_dir outside output/ raises"
-    dependencies:
-      - "pre-built test index in tmp_path (or mock load_index)"
-      - "mark @pytest.mark.slow if using real embeddings"
-    estimated_tests: 5
+      - "monkeypatch_config fixture"
+      - "synthetic JSONL files in trio_bundle/datasets/"
+    estimated_tests: 10
 
   - module: scripts/rag/agent_graph.py
     priority: P2
     risk: >
-      5-node LangGraph agent. Integration bugs between nodes cause
-      infinite loops, dropped context, or hallucinated answers.
+      ReAct agent with 9 structured-data tools. Integration bugs between
+      tool calls cause infinite loops, dropped context, or hallucinated answers.
     test_file: tests/test_agent_graph.py
     existing_coverage: none
     key_test_cases:
-      - "node_understand — sets is_follow_up correctly"
-      - "node_retrieve — calls retriever, stores evidence in state"
-      - "node_self_check — emits hallucination event on low confidence"
+      - "create_react_agent — returns agent with all 9 tools registered"
+      - "tool dispatch — agent calls correct tool for variable search query"
+      - "tool_cache — repeated queries return cached results"
       - "stream_query — end-to-end with mocked LLM returns structured output"
     dependencies:
       - "mock init_chat_model (never call real LLM in unit tests)"
-      - "mock retriever.retrieve_evidence"
-      - "mock disclosure.get_disclosure"
+      - "mock tool execution via agent_tools"
     estimated_tests: 6
 
   - module: scripts/rag/cli.py
@@ -515,11 +469,11 @@ modules:
 # =============================================================================
 
 summary:
-  total_new_tests: 182
+  total_new_tests: 160
   by_priority:
     P0: 56   # phi_sanitizer(18) + vault(12) + phi_gate(12) + secure_env(14)
     P1: 52   # dedup(10) + dataset_pipeline(10) + extract_pdf(6) + load_dict(8) + file_io(7) + file_discovery(6) + jsonl_reader(5)
-    P2: 44   # disclosure(8) + agent_tools(8) + chunker(7) + indexer(6) + retriever(5) + agent_graph(6) + cli(4)
+    P2: 28   # agent_tools(8) + dataset_cleanup(10) + agent_graph(6) + cli(4)
     P3: 41   # telemetry(6) + step_cache(8) + artifact_versions(5) + logging(5) + config(6) + clinical_dates(3) + phi_rules(8)
 
   implementation_order:
@@ -563,17 +517,15 @@ summary:
         Full extraction chain tests. Dedup + dictionary + PDF + orchestrator.
 
     - wave: 5
-      label: "RAG chain"
+      label: "RAG chain & dataset cleanup"
       modules:
-        - scripts/rag/disclosure.py
         - scripts/rag/agent_tools.py
-        - scripts/vector_db/clean_chunker.py
-        - scripts/vector_db/indexer.py
-        - scripts/rag/retriever.py
         - scripts/rag/agent_graph.py
         - scripts/rag/cli.py
+        - scripts/extraction/dataset_cleanup.py
       rationale: >
-        Agent world modules. All depend on trio bundle outputs from waves 1-4.
+        Agent world modules and dataset cleanup. All depend on trio bundle
+        outputs from waves 1-4.
 
     - wave: 6
       label: "Utilities & expand smoke"
@@ -593,14 +545,14 @@ summary:
       - "synthetic_jsonl_records — list[dict] with known PHI fields (fake names, fake dates, fake IDs)"
       - "trio_bundle_dir — tmp_path with datasets/*.jsonl + data_dictionary_mappings/*.json + pdf_extractions/*.json"
       - "keyvault_fixture — Keyvault(tmp_path, key=os.urandom(32))"
-      - "monkeypatch_config — patches config.TRIO_BUNDLE_DIR / TRIO_DATASETS_DIR / STUDY_AUDIT_DIR / STUDY_KEYVAULT_DIR / VECTOR_DB_DIR to tmp_path-based locations"
+      - "monkeypatch_config — patches config.TRIO_BUNDLE_DIR / TRIO_DATASETS_DIR / STUDY_AUDIT_DIR / STUDY_KEYVAULT_DIR to tmp_path-based locations"
       - "synthetic_excel — openpyxl workbook with known columns/rows for dataset/dictionary tests"
 
   pytest_markers:
-    - "slow — tests requiring Presidio NER, sentence-transformers model download, or real embedding computation"
+    - "slow — tests requiring Presidio NER or real LLM provider calls"
     - "security — PHI-touching tests (P0 modules)"
 
   ci_integration:
     - "Run full suite on every PR: pytest -x --tb=short"
-    - "Nightly: pytest --run-slow for Presidio + embedding tests"
+    - "Nightly: pytest --run-slow for Presidio + integration tests"
     - "Coverage target: 80% line coverage for P0 modules, 70% for P1, 60% for P2"

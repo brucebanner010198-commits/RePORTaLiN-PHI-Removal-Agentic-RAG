@@ -35,16 +35,15 @@ RePORTaLiN (v0.15.0) is a **single-study, privacy-first, local-first** system fo
 - **Data Dictionary Processing** — automated loading and validation of the study data dictionary
 - **Data Extraction** — Excel to JSONL conversion with validation
 - **PDF Extraction** — annotated PDF forms to structured JSONL
-- **De-identification** — advanced PHI/PII detection and pseudonymization with country-specific privacy regulations (14 countries)
+- **De-identification** — advanced PHI/PII detection and pseudonymization with jurisdiction-specific privacy regulations (IN, US)
 - **Trio Bundle** — consolidated, clean output packaging for downstream consumption
 - **Security** — encryption by default, secure key management, and audit trails
 
 ## Key Features
 
-### 🌍 Multi-Country Privacy Compliance
-- **14 countries supported**: US, IN, ID, BR, PH, ZA, EU, GB, CA, AU, KE, NG, GH, UG
-- **Regulations**: HIPAA, GDPR, LGPD, DPDPA, POPIA, and more
-- **21 PHI/PII identifier types** detected and pseudonymized
+### 🔐 Privacy Compliance
+- **2 jurisdictions supported**: IN (DPDPA), US (HIPAA)
+- **21 PHI/PII identifier types** detected and de-identified
 
 ### 🔒 Security & Performance
 - **Encryption by default** with AES-256-GCM symmetric encryption
@@ -53,12 +52,13 @@ RePORTaLiN (v0.15.0) is a **single-study, privacy-first, local-first** system fo
 - **PHI gate** enforcement at query boundaries
 
 ### 🤖 Agentic RAG
-- **5-node LangGraph agent** -- understand → retrieve → evaluate → answer → self-check
-- **Hybrid retrieval** -- FAISS (dense, MMR diversity) + BM25 (sparse) ensemble
-- **Tiered disclosure** -- automatic privacy reminders based on query intent
-- **Self-check** -- hallucination detection against evidence
+- **ReAct agent** -- autonomous `create_react_agent` with 9 structured-data tools
+- **Direct data access** -- no chunking/embedding; tools query structured data directly
+- **Privacy-aware prompts** -- disclosure rules baked into the system prompt
+- **Sandboxed code execution** -- pandas/scipy/statsmodels/matplotlib in restricted exec
 - **Telemetry** -- PHI-masked event logging for observability
 - **Multi-provider LLM** -- OpenAI, Anthropic, Google, Ollama via `init_chat_model()`
+- **Dual interface** -- CLI (`--chat`) and Streamlit web UI (`--web`)
 
 ### 📊 Data Processing
 - **Multi-table detection** from complex Excel layouts
@@ -123,12 +123,13 @@ Environment
   make version             Show version + environment info
 
 Pipeline — full
-  make pipeline            Dict → Datasets → PDF → Bundle
+  make pipeline            Dict → Datasets → Cleanup → PDF → Bundle
 
 Pipeline — individual steps
-  make dictionary          Step 0  — Load data dictionary
+  make dictionary          Step 0   — Load data dictionary
   make extract-datasets    Step 1+3 — Extract, sanitize, promote datasets
-  make bundle              Step 2  — Build Trio bundle
+                           Step 1.7 — Dataset cleanup (junk removal, duplicate merge)
+  make bundle              Step 2   — Build Trio bundle
   make pdf-extract         Standalone PDF extraction
   make sanitize            Alias for extract-datasets
 
@@ -160,7 +161,7 @@ Modifiers
 ### Pipeline Execution
 
 ```bash
-# Full pipeline (dictionary → datasets → PDF → bundle)
+# Full pipeline (dictionary → datasets → cleanup → PDF → bundle)
 make pipeline
 
 # Or run directly via Python:
@@ -170,7 +171,7 @@ uv run python main.py --pipeline
 uv run python main.py --skip-dictionary
 uv run python main.py --skip-datasets
 
-# Process datasets only (extract → sanitize → promote)
+# Process datasets only (extract → sanitize → promote → cleanup)
 uv run python main.py --process-datasets
 
 # Verbose mode (DEBUG level with detailed context — shows file:line in logs)
@@ -184,11 +185,11 @@ uv run python main.py --help
 ### RAG / Chat
 
 ```bash
-# Build the vector index from the trio bundle
-uv run python main.py --build-index
-
-# Start the interactive RAG chat
+# Start the interactive RAG chat (CLI)
 uv run python main.py --chat
+
+# Launch the Streamlit web UI
+uv run python main.py --web
 
 # Chat with verbose logging
 uv run python main.py --chat --verbose
@@ -203,23 +204,22 @@ raw study files
       ├── annotated_pdfs/
       └── data_dictionary/
 
-        ↓ extract + sanitize
+        ↓ extract + sanitize + cleanup
 
 processed artifacts
   output/{STUDY_NAME}/
       ├── trio_bundle/         # Consolidated clean outputs
-      │   ├── datasets/        # De-identified JSONL
+      │   ├── datasets/        # De-identified, deduplicated JSONL
       │   ├── pdf_extractions/ # Structured PDF forms
       │   └── data_dictionary_mappings/
-      ├── vector_db/           # FAISS + BM25 indices
       ├── telemetry/           # Agent event logs
       ├── audit/               # PHI audit reports
       └── keyvault/            # Encrypted mappings
 
-        ↓ chunk + index + retrieve
+        ↓ agent tools (direct structured-data access)
 
-  Agentic RAG (--chat)
-      understand → retrieve → evaluate → answer → self_check
+  Agentic RAG (--chat / --web)
+      ReAct agent → 9 tools → structured answers + code execution
 ```
 
 ### Logging & Debugging
@@ -255,6 +255,8 @@ RePORTaLiN/
 │   ├── artifact_versions.py         # Artifact version tracking
 │   ├── extraction/                  # Unified extraction package
 │   │   ├── __init__.py
+│   │   ├── build_variables_reference.py  # Unified variables.json builder
+│   │   ├── dataset_cleanup.py       # Post-promotion junk removal + duplicate merge
 │   │   ├── dataset_pipeline.py      # Dataset pipeline: extract, sanitize, promote
 │   │   ├── dedup.py                 # Deduplication logic
 │   │   ├── extract_pdf_data.py      # Annotated PDF to JSONL extraction
@@ -269,13 +271,13 @@ RePORTaLiN/
 │   │   └── trio_bundle.py           # Trio bundle builder
 │   ├── rag/                         # Agentic RAG system
 │   │   ├── __init__.py
-│   │   ├── agent_graph.py           # 5-node LangGraph agent
+│   │   ├── agent_graph.py           # ReAct agent (create_react_agent)
 │   │   ├── agent_prompts.py         # System + node prompt templates
 │   │   ├── agent_state.py           # TypedDict state definitions
 │   │   ├── agent_tools.py           # Zone-guarded tool registry
 │   │   ├── cli.py                   # Interactive REPL
-│   │   ├── disclosure.py            # 3-tier privacy disclosure
-│   │   └── retriever.py             # Hybrid FAISS + BM25 retriever
+│   │   ├── tool_cache.py            # In-memory LRU tool cache
+│   │   └── web_ui.py                # Streamlit web interface
 │   ├── security/                    # PHI sanitizer, PHI gate, vault
 │   │   ├── __init__.py
 │   │   ├── phi_gate.py              # PHI gate enforcement
@@ -290,13 +292,13 @@ RePORTaLiN/
 │       ├── smart-commit.sh          # Smart commit with version bump
 │       ├── step_cache.py            # Step caching for incremental runs
 │       └── telemetry.py             # Agent event telemetry
-│   ├── vector_db/                   # Vector database subsystem
-│   │   ├── __init__.py
-│   │   ├── clean_chunker.py         # Trio bundle → LangChain Documents
-│   │   └── indexer.py               # FAISS + BM25 index builder
-├── tests/                           # Test suite
+│   ├── vector_db/                   # (reserved — no active modules)
+│   │   └── __init__.py
+├── tests/                           # Test suite (183 tests)
 │   ├── __init__.py
-│   └── test_smoke.py                # Smoke tests
+│   ├── conftest.py                  # Shared fixtures + zone-guard patches
+│   ├── test_smoke.py                # Smoke tests
+│   └── test_*.py                    # Module-level unit tests
 ├── typings/                         # Custom type stubs for Pyright
 ├── docs/                            # Documentation
 │   ├── plan/                        # Pipeline hardening plans
@@ -456,7 +458,6 @@ Check file permissions and ensure you have read/write access to `data/` and `out
 
 The pipeline uses efficient streaming for large files. If issues persist:
 - Process files in smaller batches
-- Reduce `CHUNK_SIZE` in `config.py`
 - Increase available RAM
 
 ### LLM Provider Errors
@@ -484,8 +485,6 @@ Confirm that:
 - `tqdm` — progress bars
 - `pyyaml` — configuration
 - `langchain-core` / `langgraph` — agentic RAG framework
-- `faiss-cpu` — dense vector search
-- `sentence-transformers` — embedding model
 
 See `pyproject.toml` for the complete list with version constraints.
 

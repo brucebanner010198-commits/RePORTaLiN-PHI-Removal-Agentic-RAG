@@ -158,11 +158,11 @@ def _pseudo(value: str, phi_label: str, salt: str) -> str:
 def _field_action(
     field_name: str,
     rules: list[tuple[re.Pattern[str], str, str]],
-) -> tuple[str, str] | None:
-    """Return (PHI category, action) if *field_name* matches a known PHI field, else None."""
+) -> tuple[str, str, str] | None:
+    """Return (PHI category, action, matched_rule) if *field_name* matches, else None."""
     for pattern, category, action in rules:
         if pattern.search(field_name):
-            return category, action
+            return category, action, pattern.pattern
     return None
 
 
@@ -274,9 +274,12 @@ class _SequentialTokenizer:
 # ============================================================================
 
 
-def _should_drop_column(col_name: str, drop_patterns: list[re.Pattern[str]]) -> bool:
-    """Return True if *col_name* matches any drop-column pattern."""
-    return any(pat.search(col_name) for pat in drop_patterns)
+def _should_drop_column(col_name: str, drop_patterns: list[re.Pattern[str]]) -> str | None:
+    """Return matched pattern string if *col_name* should be dropped, else None."""
+    for pat in drop_patterns:
+        if pat.search(col_name):
+            return pat.pattern
+    return None
 
 
 # ============================================================================
@@ -287,6 +290,94 @@ def _should_drop_column(col_name: str, drop_patterns: list[re.Pattern[str]]) -> 
 def _should_exclude_file(filename: str, exclusion_patterns: list[re.Pattern[str]]) -> bool:
     """Return True if *filename* matches any file-exclusion pattern."""
     return any(pat.search(filename) for pat in exclusion_patterns)
+
+
+# ============================================================================
+# Per-file audit helpers
+# ============================================================================
+
+
+def _column_action_info(
+    col_name: str,
+    field_rules: list[tuple[re.Pattern[str], str, str]],
+    drop_patterns: list[re.Pattern[str]],
+) -> dict[str, str]:
+    """Return ``{action, phi_category, matched_rule}`` for a column name.
+
+    Checks drop-column patterns first (they execute before field rules),
+    then field rules.  If nothing matches, the column will go through the
+    regex/Presidio text sweep.
+    """
+    # Drop-column patterns take priority
+    for pat in drop_patterns:
+        if pat.search(col_name):
+            return {
+                "action": "drop",
+                "phi_category": "DROPPED_COLUMN",
+                "matched_rule": pat.pattern,
+            }
+    # Metadata passthrough
+    if col_name.startswith("_") or col_name in _METADATA_PASSTHROUGH_KEYS:
+        return {
+            "action": "passthrough",
+            "phi_category": "METADATA",
+            "matched_rule": "",
+        }
+    # Field rules
+    for pattern, category, action in field_rules:
+        if pattern.search(col_name):
+            return {
+                "action": action,
+                "phi_category": category,
+                "matched_rule": pattern.pattern,
+            }
+    # Unmatched — will be processed by regex/Presidio text sweep
+    return {
+        "action": "text_sweep",
+        "phi_category": "UNMATCHED",
+        "matched_rule": "",
+    }
+
+
+def _infer_data_type(value: Any) -> str:
+    """Infer a simple data type label from a Python value."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        if not value.strip():
+            return "string"
+        # Check for numeric strings
+        try:
+            float(value)
+            return "numeric_string"
+        except ValueError:
+            pass
+        return "string"
+    if isinstance(value, dict):
+        return "object"
+    if isinstance(value, list):
+        return "array"
+    return "unknown"
+
+
+def _atomic_write_json(path: Path, data: dict[str, Any]) -> None:
+    """Write *data* as JSON atomically using tempfile + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
+        tmp.write(json.dumps(data, indent=2, ensure_ascii=False))
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_name = tmp.name
+    try:
+        os.replace(tmp_name, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.remove(tmp_name)
+        raise
 
 
 # ============================================================================
@@ -419,7 +510,8 @@ def _sanitize_record(
 
     for key, val in record.items():
         # --- Layer 0: Column drop ---
-        if _should_drop_column(key, drops):
+        drop_rule = _should_drop_column(key, drops)
+        if drop_rule is not None:
             dropped_columns.append(key)
             all_findings.append(
                 {
@@ -462,7 +554,7 @@ def _sanitize_record(
         action_result = _field_action(key, rules)
 
         if action_result:
-            phi_cat, action = action_result
+            phi_cat, action, _matched_rule = action_result
 
             # --- Layer 1: Sequential tokenization ---
             if action == "tokenize":
@@ -654,7 +746,7 @@ def sanitize_raw_jsonl(
         jurisdiction: ISO 3166-1 alpha-2 country code ("IN" or "US").
 
     Returns:
-        Audit summary dict (also written to audit_dir/phi_report.json).
+        Audit summary dict (also written to audit_dir/phi_summary.json).
     """
     raw_dir = Path(raw_dir)
     clean_jsonl_dir = Path(clean_jsonl_dir)
@@ -676,7 +768,7 @@ def sanitize_raw_jsonl(
     subject_tokenizer = _SequentialTokenizer(prefix="SUBJ")
     family_tokenizer = _SequentialTokenizer(prefix="FAM")
 
-    # Audit accumulators
+    # Global audit accumulators
     counts_by_cat: dict[str, int] = {}
     total_redactions = 0
     records_processed = 0
@@ -687,6 +779,8 @@ def sanitize_raw_jsonl(
     output_hashes: dict[str, str] = {}
     mapping_log: dict[str, str] = {}
     columns_dropped_set: set[str] = set()
+    columns_by_action: dict[str, int] = {}
+    per_file_reports: list[str] = []
 
     jsonl_files = sorted(raw_dir.glob("**/*.jsonl"))
     if not jsonl_files:
@@ -757,6 +851,39 @@ def sanitize_raw_jsonl(
                     continue
                 all_records.append(json.loads(line))
 
+        # ── Pre-scan: column statistics from raw records ──
+        all_column_names: set[str] = set()
+        for raw_rec in all_records:
+            all_column_names.update(raw_rec.keys())
+
+        col_rules: dict[str, dict[str, str]] = {}
+        for col in all_column_names:
+            col_rules[col] = _column_action_info(col, run_field_rules, run_drop_columns)
+
+        col_stats: dict[str, dict[str, Any]] = {
+            col: {"non_null": 0, "null": 0, "unique_values": set(), "data_type": "unknown"}
+            for col in all_column_names
+        }
+        for raw_rec in all_records:
+            for col in all_column_names:
+                val = raw_rec.get(col)
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    col_stats[col]["null"] += 1
+                else:
+                    col_stats[col]["non_null"] += 1
+                    # Cap unique-value tracking at 100 entries for performance
+                    uv: set[str] = col_stats[col]["unique_values"]
+                    if len(uv) <= 100:
+                        uv.add(str(val)[:200])
+                    if col_stats[col]["data_type"] == "unknown":
+                        col_stats[col]["data_type"] = _infer_data_type(val)
+
+        # ── Per-file accumulators ──
+        file_counts_by_cat: dict[str, int] = {}
+        file_redactions = 0
+        file_columns_dropped: set[str] = set()
+        file_records = 0
+
         out_lines: list[str] = []
         for record in all_records:
             record, findings, dropped = _sanitize_record(
@@ -770,13 +897,17 @@ def sanitize_raw_jsonl(
                 family_tokenizer=family_tokenizer,
             )
             for col in dropped:
+                file_columns_dropped.add(col)
                 columns_dropped_set.add(col)
                 columns_dropped_total += 1
             for f in findings:
                 cat = f["category"]
+                file_counts_by_cat[cat] = file_counts_by_cat.get(cat, 0) + 1
+                file_redactions += 1
                 counts_by_cat[cat] = counts_by_cat.get(cat, 0) + 1
                 total_redactions += 1
                 mapping_log[f"redaction_{total_redactions}"] = f["original_hash"]
+            file_records += 1
             records_processed += 1
             out_lines.append(json.dumps(record, ensure_ascii=False))
 
@@ -794,6 +925,49 @@ def sanitize_raw_jsonl(
                 os.remove(tmp_name)
             raise
         output_hashes[dst.name] = _sha256_file(dst)
+
+        # ── Build per-file column manifest ──
+        column_manifest: list[dict[str, Any]] = []
+        for col in sorted(all_column_names):
+            info = col_rules[col]
+            stats = col_stats[col]
+            unique_count = len(stats["unique_values"])
+            action = info["action"]
+            # Affected count: non-null for modifying actions, 0 for keep/passthrough
+            affected = 0 if action in ("keep", "passthrough", "text_sweep") else stats["non_null"]
+            columns_by_action[action] = columns_by_action.get(action, 0) + 1
+            column_manifest.append(
+                {
+                    "column_name": col,
+                    "action": action,
+                    "phi_category": info["phi_category"],
+                    "matched_rule": info["matched_rule"],
+                    "data_type": stats["data_type"],
+                    "total_records": len(all_records),
+                    "non_null_count": stats["non_null"],
+                    "null_count": stats["null"],
+                    "unique_value_count": (unique_count if unique_count > 5 else "≤5 (suppressed)"),
+                    "affected_count": affected,
+                }
+            )
+
+        # ── Write per-file audit ──
+        file_audit: dict[str, Any] = {
+            "source_file": ds_filename,
+            "generated_at": datetime.now(UTC).isoformat(),
+            "jurisdiction": jur,
+            "pipeline_version": "3.0",
+            "total_records": len(all_records),
+            "records_sanitized": file_records,
+            "total_redactions": file_redactions,
+            "columns_dropped": sorted(file_columns_dropped),
+            "counts_by_category": file_counts_by_cat,
+            "column_manifest": column_manifest,
+            "input_hash": input_hashes.get(src.name, ""),
+        }
+        audit_filename = f"{ds_filename}.audit.json"
+        per_file_reports.append(audit_filename)
+        _atomic_write_json(audit_dir / audit_filename, file_audit)
 
     # Store full forward mappings + salt in keyvault (AES-256-GCM encrypted).
     #
@@ -819,39 +993,49 @@ def sanitize_raw_jsonl(
         vault_data["family_token_mapping"] = dict(family_tokenizer.mapping)
     vault.save("phi_mapping", vault_data)
 
-    # Build audit report
-    audit: dict[str, Any] = {
+    # Build audit summary with action glossary
+    action_glossary: dict[str, str] = {
+        "drop": "Column removed entirely — identifying or non-clinical value",
+        "tokenize": "Sequential pseudonymization (SUBJ-0001, SUBJ-0002, …)",
+        "tokenize_family": "Sequential pseudonymization for family/facility IDs (FAM-0001, …)",
+        "cap": "Numeric values above threshold replaced with label (90+)",
+        "generalize": "Granular values mapped to broad categories",
+        "pseudo": "SHA-256 hash-based pseudonymization",
+        "keep": "Retained as-is (clinical value, no PHI risk)",
+        "suppress_small_cell": "Counts capped at threshold to prevent re-identification",
+        "text_sweep": "No field rule matched — processed by regex/Presidio text sweep",
+        "passthrough": "Pipeline metadata — not PHI, passed through unchanged",
+    }
+
+    summary: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "jurisdiction": jur,
-        "pipeline_version": "2.0",
+        "pipeline_version": "3.0",
+        "schema_version": "3.0",
         "files_processed": files_processed,
         "files_excluded": files_excluded,
-        "records_sanitized": records_processed,
+        "total_records_sanitized": records_processed,
         "total_redactions": total_redactions,
-        "columns_dropped_total": columns_dropped_total,
+        "total_columns_dropped": columns_dropped_total,
         "columns_dropped_unique": sorted(columns_dropped_set),
         "subjects_tokenized": subject_tokenizer.count,
+        "families_tokenized": family_tokenizer.count,
         "counts_by_category": counts_by_cat,
-        "input_hashes": input_hashes,
-        "output_hashes": output_hashes,
+        "columns_by_action": columns_by_action,
+        "action_glossary": action_glossary,
+        "non_dataset_files_note": (
+            "PDF extractions and data dictionary files are forwarded unchanged "
+            "— they contain no PHI."
+        ),
+        "per_file_reports": sorted(per_file_reports),
         "config": {
             "age_cap_threshold": AGE_CAP_THRESHOLD,
             "age_cap_label": AGE_CAP_LABEL,
         },
+        "input_hashes": input_hashes,
+        "output_hashes": output_hashes,
     }
-    audit_path = audit_dir / "phi_report.json"
-    audit_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=audit_dir, delete=False, encoding="utf-8") as tmp:
-        tmp.write(json.dumps(audit, indent=2, ensure_ascii=False))
-        tmp.flush()
-        os.fsync(tmp.fileno())
-        tmp_name = tmp.name
-    try:
-        os.replace(tmp_name, audit_path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.remove(tmp_name)
-        raise
+    _atomic_write_json(audit_dir / "phi_summary.json", summary)
 
     log.success(
         "PHI sanitizer complete: %d files (%d excluded), %d records, %d redactions, "
@@ -870,7 +1054,8 @@ def sanitize_raw_jsonl(
     log.info("  %d redactions applied, %d columns dropped", total_redactions, columns_dropped_total)
     log.info("  %d subjects tokenized", subject_tokenizer.count)
     log.info("  Clean datasets written to: %s", clean_jsonl_dir / "datasets")
-    log.info("  Audit report: %s", audit_path)
+    log.info("  Per-file audits: %s (%d files)", audit_dir, len(per_file_reports))
+    log.info("  Summary: %s", audit_dir / "phi_summary.json")
     log.info("  Keyvault: %s", keyvault_dir)
 
     phi_audit_event(
@@ -883,4 +1068,4 @@ def sanitize_raw_jsonl(
         ),
     )
 
-    return audit
+    return summary

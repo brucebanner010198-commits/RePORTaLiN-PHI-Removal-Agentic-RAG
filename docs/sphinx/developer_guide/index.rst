@@ -9,7 +9,7 @@ Welcome to the RePORTaLiN developer guide. This section provides technical docum
 Overview
 --------
 
-RePORTaLiN is a data pipeline system for processing clinical trial data with AI-powered document analysis, privacy-preserving data deidentification, and vector database storage for semantic search.
+RePORTaLiN is a data pipeline system for processing clinical trial data with AI-powered document analysis, privacy-preserving data deidentification, and agentic RAG for study-specific research queries.
 
 **Target Audience**: Software developers, data engineers, and technical contributors.
 
@@ -67,13 +67,13 @@ Architecture Principles
 RePORTaLiN follows these architectural principles:
 
 **Modularity**
-   Each component (data extraction, PHI sanitization, vector search) is a separate, testable module.
+   Each component (data extraction, PHI sanitization, agentic RAG) is a separate, testable module.
 
 **Privacy-First**
    All data processing includes privacy checks and deidentification by default.
 
 **Extensibility**
-   LLM adapters, chunking strategies, and regulations are designed to be easily extended.
+   LLM adapters, agent tools, and regulations are designed to be easily extended.
 
 **Configuration-Driven**
    System behavior is controlled through ``config.py``, not hardcoded values.
